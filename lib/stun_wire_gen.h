@@ -23,6 +23,7 @@ constexpr uint32_t STUN_WIRE_MAGIC_COOKIE = 0x2112A442;
 enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE         = 9,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS = 32,
+    STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE           = 32802,
     STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT        = 32808,
 };
 
@@ -135,6 +136,16 @@ struct stun_wire_error_code {
 /* Size limits of an encoded ErrorCode, in bytes. */
 constexpr size_t STUN_WIRE_ERROR_CODE_MIN_SIZE = 4;
 
+/* message Software max 763 { description: u8[..]; } */
+struct stun_wire_software {
+    struct stun_wire_bytes description;
+};
+
+/* Size limits of an encoded Software, in bytes. Decode and encode
+ * reject a Software larger than STUN_WIRE_SOFTWARE_MAX_SIZE. */
+constexpr size_t STUN_WIRE_SOFTWARE_MIN_SIZE = 0;
+constexpr size_t STUN_WIRE_SOFTWARE_MAX_SIZE = 763;
+
 /* Decode one Message. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */
 stun_wire_status stun_wire_message_decode(struct stun_wire_message *out,
@@ -189,6 +200,19 @@ stun_wire_status stun_wire_error_code_encode(
 /* Exact number of bytes stun_wire_error_code_encode will write, if it succeeds. */
 size_t stun_wire_error_code_encoded_size(
     const struct stun_wire_error_code *in);
+
+/* Decode one Software. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_software_decode(struct stun_wire_software *out,
+                                           const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_software_encode(const struct stun_wire_software *in,
+                                           uint8_t *buf, size_t cap,
+                                           size_t *written);
+
+/* Exact number of bytes stun_wire_software_encode will write, if it succeeds. */
+size_t stun_wire_software_encoded_size(const struct stun_wire_software *in);
 
 /* Iterate a decoded Attribute[..]. Decode already validated it,
  * so next() only returns false at the end. */

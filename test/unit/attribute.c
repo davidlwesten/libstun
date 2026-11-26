@@ -8,7 +8,7 @@
 
 // what the last reader made reads: a header, left zeroed since the reader
 // takes it from stun_header_t instead, then the attributes
-static uint8_t message[256];
+static uint8_t message[1024];
 
 // a reader for the attributes in `data`, valid until the next call
 static stun_attribute_reader_t reader(stun_class_t message_class,
@@ -64,7 +64,7 @@ static void test_reader_reads_in_order() {
   uint8_t const data[] = {SOFTWARE, XOR_MAPPED_ADDRESS_V4};
   auto it = reader(STUN_CLASS_SUCCESS, STUN_METHOD_BINDING, sizeof(data), data);
 
-  expect_unknown(read_attribute(&it), 0x8022);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
                     read_attribute(&it).type);
 
@@ -100,7 +100,7 @@ static void test_reader_rejects_bad_framing() {
   uint8_t const trailing[] = {SOFTWARE, 0x80};
   auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(trailing),
                    trailing);
-  expect_unknown(read_attribute(&it), 0x8022);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     stun_attribute_reader_next(&it).status);
 }
@@ -142,7 +142,7 @@ static void test_reader_requires_what_class_and_method_call_for() {
   // attribute
   auto it = reader(STUN_CLASS_SUCCESS, STUN_METHOD_BINDING, sizeof(software),
                    software);
-  expect_unknown(read_attribute(&it), 0x8022);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     stun_attribute_reader_next(&it).status);
 
@@ -242,6 +242,34 @@ static void test_attribute_error_code_invalid() {
                     read_request(sizeof(too_short), too_short));
 }
 
+static void test_attribute_software() {
+  uint8_t const data[] = {SOFTWARE};
+  auto const attribute = parse_one(STUN_ATTRIBUTE_SOFTWARE, sizeof(data), data);
+
+  // in the message the reader reads, after the attribute's type and length
+  TEST_ASSERT_EQUAL_PTR(message + STUN_HEADER_SIZE + 4,
+                        attribute.software.data);
+  TEST_ASSERT_EQUAL_size_t(3, attribute.software.size);
+
+  uint8_t const empty[] = {0x80, 0x22, 0, 0};
+  TEST_ASSERT_EQUAL_size_t(
+      0,
+      parse_one(STUN_ATTRIBUTE_SOFTWARE, sizeof(empty), empty).software.size);
+}
+
+static void test_attribute_software_length() {
+  // 763 bytes, padded to 764
+  uint8_t data[4 + 764] = {0x80, 0x22, 763 >> 8, 763 & 0xFF};
+  TEST_ASSERT_EQUAL_size_t(
+      763,
+      parse_one(STUN_ATTRIBUTE_SOFTWARE, sizeof(data), data).software.size);
+
+  // and one byte more, which needs no more padding
+  data[3] += 1;
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(data), data));
+}
+
 // a FINGERPRINT that matches the zeroed header alone
 #define FINGERPRINT_OF_HEADER 0x80, 0x28, 0, 4, 0x5C, 0x81, 0xCE, 0xC3
 
@@ -256,7 +284,7 @@ static void test_attribute_fingerprint() {
   // covering the attributes before it too
   uint8_t const last[] = {SOFTWARE, 0x80, 0x28, 0, 4, 0x19, 0x84, 0x42, 0x54};
   it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(last), last);
-  expect_unknown(read_attribute(&it), 0x8022);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, read_attribute(&it).type);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
                     stun_attribute_reader_next(&it).status);
@@ -306,6 +334,8 @@ void attribute_tests() {
   RUN_TEST(test_attribute_xor_mapped_address_invalid);
   RUN_TEST(test_attribute_error_code);
   RUN_TEST(test_attribute_error_code_invalid);
+  RUN_TEST(test_attribute_software);
+  RUN_TEST(test_attribute_software_length);
   RUN_TEST(test_attribute_fingerprint);
   RUN_TEST(test_attribute_fingerprint_mismatch);
   RUN_TEST(test_attribute_fingerprint_invalid);

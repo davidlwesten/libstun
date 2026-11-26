@@ -20,6 +20,17 @@ typedef struct stun_optional_time_ms {
   stun_time_ms_t value;
 } stun_optional_time_ms_t;
 
+/**
+ * @brief Bytes in a buffer the library doesn't own
+ *
+ * Whatever hands them out says which buffer they point into, and so how long
+ * they're valid.
+ */
+typedef struct stun_bytes {
+  size_t size;
+  uint8_t const *data;
+} stun_bytes_t;
+
 typedef struct stun_ip_address {
   /// IPv4 addresses are IPv4-mapped, ::ffff:a.b.c.d
   uint8_t addr[16];

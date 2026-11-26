@@ -110,7 +110,8 @@ static void test_message_rejects_bad_lengths() {
 }
 
 static void test_message_attributes() {
-  uint8_t const data[] = {SUCCESS(20), SOFTWARE, XOR_MAPPED_ADDRESS_V4};
+  uint8_t const data[] = {SUCCESS(20), UNKNOWN_OPTIONAL,
+                          XOR_MAPPED_ADDRESS_V4};
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
@@ -120,7 +121,7 @@ static void test_message_attributes() {
   auto next = stun_attribute_next(&it);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
-  TEST_ASSERT_EQUAL_HEX16(0x8022, next.value.unknown.wire_type);
+  TEST_ASSERT_EQUAL_HEX16(0x8000, next.value.unknown.wire_type);
 
   next = stun_attribute_next(&it);
   TEST_ASSERT_TRUE(next.has_value);

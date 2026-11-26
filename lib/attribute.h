@@ -18,6 +18,7 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
   STUN_ATTRIBUTE_ERROR_CODE,
   STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+  STUN_ATTRIBUTE_SOFTWARE,
   /// Carries no value: reading it already checked it
   STUN_ATTRIBUTE_FINGERPRINT,
   /// Not a type, but how many there are
@@ -36,6 +37,8 @@ typedef struct stun_attribute {
     stun_socket_address_t xor_mapped_address;
     /// 300 to 699, without the reason phrase
     uint16_t error_code;
+    /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
+    stun_bytes_t software;
   };
 } stun_attribute_t;
 

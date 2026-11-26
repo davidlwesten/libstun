@@ -107,6 +107,10 @@ static void walk_error_code(const struct stun_wire_error_code *v) {
     walk_bytes(&v->reason);
 }
 
+static void walk_software(const struct stun_wire_software *v) {
+    walk_bytes(&v->description);
+}
+
 static void build_attribute(struct src *in, struct stun_wire_attribute *v) {
     v->type = (uint16_t)(take_u32(in) & 0xffff);
     take_bytes(in, &v->value, 0xffff);
@@ -162,6 +166,10 @@ static void build_error_code(struct src *in, struct stun_wire_error_code *v) {
     v->class = (uint8_t)(take_u32(in) & 0x7);
     v->number = (uint8_t)(take_u32(in) & 0xff);
     take_bytes(in, &v->reason, SIZE_MAX);
+}
+
+static void build_software(struct src *in, struct stun_wire_software *v) {
+    take_bytes(in, &v->description, SIZE_MAX);
 }
 
 /* Decode then encode must give back the input exactly. */
@@ -373,6 +381,56 @@ static void encode_error_code(const uint8_t *data, size_t len) {
     free(b);
 }
 
+/* Decode then encode must give back the input exactly. */
+static void decode_software(const uint8_t *buf, size_t size) {
+    struct stun_wire_software msg;
+    if (stun_wire_software_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_software(&msg);
+    if (stun_wire_software_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_software_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_software_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    if (memcmp(a, buf, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid Software from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_software(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_software msg = {};
+    arena_used = 0;
+    build_software(&in, &msg);
+    size_t size = stun_wire_software_encoded_size(&msg);
+    size_t n = 0;
+    if (size > STUN_WIRE_SOFTWARE_MAX_SIZE) {
+        if (stun_wire_software_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+            abort();
+        return;
+    }
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_software_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_software back;
+    if (stun_wire_software_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_software_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* An exact-size heap copy, so ASan catches any overread. */
     uint8_t *buf = malloc(size != 0 ? size : 1);
@@ -386,6 +444,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     encode_fingerprint(buf, size);
     decode_error_code(buf, size);
     encode_error_code(buf, size);
+    decode_software(buf, size);
+    encode_software(buf, size);
     free(buf);
     return 0;
 }

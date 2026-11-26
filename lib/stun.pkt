@@ -33,6 +33,7 @@ struct Attribute {
 enum AttributeType : u16 {
   ERROR_CODE = 0x0009,
   XOR_MAPPED_ADDRESS = 0x0020,
+  SOFTWARE = 0x8022,
   FINGERPRINT = 0x8028,
 }
 
@@ -73,4 +74,10 @@ message ErrorCode {
   class: u3;
   number: u8;
   reason: u8[..];
+}
+
+// The value of SOFTWARE: UTF-8 describing the agent that sent it, fewer than
+// 128 characters
+message Software max 763 {
+  description: u8[..];
 }

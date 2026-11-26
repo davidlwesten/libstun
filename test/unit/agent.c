@@ -227,7 +227,7 @@ static void test_agent_skips_optional_attributes() {
   auto const id = expect_send(0);
 
   uint8_t const attributes[] = {
-      0x80, 0x22, 0, 3, 'a',  'b',  'c',  0, // SOFTWARE, padded
+      0x80, 0x00, 0, 3, 'a',  'b',  'c',  0, // a type we don't know, padded
       0x00, 0x20, 0, 8, 0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
   };
   receive(binding_success, id, sizeof(attributes), attributes);

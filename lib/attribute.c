@@ -25,6 +25,10 @@ static descriptor_t const DESCRIPTORS[STUN_ATTRIBUTE_TYPE_COUNT] = {
         {
             stun_attribute_parse_xor_mapped_address,
         },
+    [STUN_ATTRIBUTE_SOFTWARE] =
+        {
+            stun_attribute_parse_software,
+        },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
             stun_attribute_parse_fingerprint,
@@ -38,6 +42,8 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
     return STUN_ATTRIBUTE_ERROR_CODE;
   case STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS:
     return STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS;
+  case STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE:
+    return STUN_ATTRIBUTE_SOFTWARE;
   case STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT:
     return STUN_ATTRIBUTE_FINGERPRINT;
   default:
