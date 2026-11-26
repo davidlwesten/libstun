@@ -164,6 +164,10 @@ typedef struct stun_event {
     struct {
       stun_handle_t handle;
       stun_socket_address_t mapped;
+      /// What the server says it runs, from its SOFTWARE, as UTF-8 that isn't
+      /// checked. Empty if it didn't say. Points into the datagram that
+      /// answered, see stun_agent_on_datagram.
+      stun_bytes_t software;
     } bound;
     struct {
       stun_handle_t handle;
@@ -172,6 +176,8 @@ typedef struct stun_event {
       /// 699, e.g. 400 for a bad request or 500 for a temporary problem on the
       /// server's side
       uint16_t error_code;
+      /// For STUN_FAILURE_ERROR_RESPONSE, like `bound.software`
+      stun_bytes_t software;
     } failed;
     struct {
       /// Always later than `now`. Empty if nothing is scheduled, in which case
@@ -188,7 +194,7 @@ typedef struct stun_event {
  * a datagram arrived, the deadline passed or a request was made. Then wait
  * until `timeout.deadline` or the next datagram.
  *
- * Every call invalidates the previous event's data (see stun_event_t::send).
+ * Every call invalidates the previous event's `send.data`.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time
@@ -203,7 +209,9 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now);
  * Datagrams that don't answer a request in flight are ignored. The first
  * answer to a request decides it.
  *
- * The application should poll the agent afterwards, see stun_agent_poll.
+ * Call it between polls, once stun_agent_poll has returned STUN_EVENT_TIMEOUT,
+ * and poll the agent afterwards. Keep `data` as it is until stun_agent_poll
+ * returns STUN_EVENT_TIMEOUT again: the events in between can point into it.
  *
  * @param[in] agent The agent to update
  * @param[in] size  The size of `data`

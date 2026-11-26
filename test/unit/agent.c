@@ -12,6 +12,11 @@ static stun_agent_t *agent;
 static uint8_t next_random;
 static bool rng_fails;
 
+// what the agent was handed, each kept for the whole test since events can
+// point into them
+static uint8_t datagrams[8][64];
+static size_t datagram_count;
+
 // a counter, so every transaction ID differs
 static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
   if (rng_fails) {
@@ -27,6 +32,7 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 static void begin(uint16_t capacity) {
   next_random = 0;
   rng_fails = false;
+  datagram_count = 0;
   agent = stun_agent_begin(
       (stun_config_t){.rng = {.fill = fill}, .capacity = capacity});
   TEST_ASSERT_NOT_NULL(agent);
@@ -65,8 +71,10 @@ static void receive(uint8_t const type[2],
                     transaction_id_t id,
                     size_t size,
                     uint8_t const attributes[]) {
-  uint8_t data[64];
-  TEST_ASSERT_LESS_OR_EQUAL_size_t(sizeof(data) - 20, size);
+  TEST_ASSERT_LESS_THAN_size_t(sizeof(datagrams) / sizeof(datagrams[0]),
+                               datagram_count);
+  auto const data = datagrams[datagram_count++];
+  TEST_ASSERT_LESS_OR_EQUAL_size_t(sizeof(datagrams[0]) - 20, size);
   uint8_t const header[] = {type[0], type[1], 0,    (uint8_t)size,
                             0x21,    0x12,    0xA4, 0x42};
   memcpy(data, header, sizeof(header));
@@ -95,13 +103,14 @@ static void expect_idle(stun_time_ms_t now) {
   TEST_ASSERT_FALSE(event.timeout.deadline.has_value);
 }
 
-static void expect_bound(stun_time_ms_t now, stun_handle_t handle) {
+static stun_event_t expect_bound(stun_time_ms_t now, stun_handle_t handle) {
   auto const event = stun_agent_poll(agent, now);
   TEST_ASSERT_EQUAL(STUN_EVENT_BOUND, event.type);
   TEST_ASSERT_EQUAL_UINT16(handle, event.bound.handle);
   uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, event.bound.mapped.ip.addr, sizeof(ip));
   TEST_ASSERT_EQUAL_UINT16(32853, event.bound.mapped.port);
+  return event;
 }
 
 static void
@@ -112,14 +121,15 @@ expect_failed(stun_time_ms_t now, stun_handle_t handle, stun_failure_t reason) {
   TEST_ASSERT_EQUAL(reason, event.failed.reason);
 }
 
-static void expect_error_response(stun_time_ms_t now,
-                                  stun_handle_t handle,
-                                  uint16_t error_code) {
+static stun_event_t expect_error_response(stun_time_ms_t now,
+                                          stun_handle_t handle,
+                                          uint16_t error_code) {
   auto const event = stun_agent_poll(agent, now);
   TEST_ASSERT_EQUAL(STUN_EVENT_FAILED, event.type);
   TEST_ASSERT_EQUAL_UINT16(handle, event.failed.handle);
   TEST_ASSERT_EQUAL(STUN_FAILURE_ERROR_RESPONSE, event.failed.reason);
   TEST_ASSERT_EQUAL_UINT16(error_code, event.failed.error_code);
+  return event;
 }
 
 static void test_agent_nothing_requested() {
@@ -135,7 +145,8 @@ static void test_agent_binding() {
   expect_timeout(1000, 1500);
   respond(id);
 
-  expect_bound(1010, handle);
+  // which says nothing about the server's software
+  TEST_ASSERT_EQUAL_size_t(0, expect_bound(1010, handle).bound.software.size);
   expect_idle(1010);
   stun_agent_end(agent);
 }
@@ -236,6 +247,24 @@ static void test_agent_skips_optional_attributes() {
   stun_agent_end(agent);
 }
 
+static void test_agent_reports_software() {
+  begin(0);
+  auto const handle = request();
+  auto const id = expect_send(0);
+
+  uint8_t const attributes[] = {
+      0x80, 0x22, 0, 3, 'a',  'b',  'c',  0, // SOFTWARE, padded
+      0x00, 0x20, 0, 8, 0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
+  };
+  receive(binding_success, id, sizeof(attributes), attributes);
+
+  // in the datagram, not a copy
+  auto const software = expect_bound(10, handle).bound.software;
+  TEST_ASSERT_EQUAL_PTR(datagrams[0] + 24, software.data);
+  TEST_ASSERT_EQUAL_size_t(3, software.size);
+  stun_agent_end(agent);
+}
+
 static void test_agent_fails_on_unusable_responses() {
   begin(0);
   auto const required = request();
@@ -308,7 +337,10 @@ static void test_agent_error_response() {
   };
   receive(binding_error, id, sizeof(attributes), attributes);
 
-  expect_error_response(10, handle, STUN_ERROR_BAD_REQUEST);
+  auto const software =
+      expect_error_response(10, handle, STUN_ERROR_BAD_REQUEST).failed.software;
+  TEST_ASSERT_EQUAL_PTR(datagrams[0] + 20 + 20 + 4, software.data);
+  TEST_ASSERT_EQUAL_size_t(3, software.size);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -425,6 +457,7 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_unknown_transactions);
   RUN_TEST(test_agent_first_address_counts);
   RUN_TEST(test_agent_skips_optional_attributes);
+  RUN_TEST(test_agent_reports_software);
   RUN_TEST(test_agent_fails_on_unusable_responses);
   RUN_TEST(test_agent_first_answer_decides);
   RUN_TEST(test_agent_error_response);

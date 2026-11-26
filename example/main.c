@@ -93,7 +93,9 @@ receive(int fd, stun_agent_t *agent, stun_optional_time_ms_t deadline) {
     return;
   }
 
-  uint8_t data[1500];
+  // the events the agent reports for it can point into it, until the agent
+  // asks to wait again and this runs next
+  static uint8_t data[1500];
   ssize_t const size = recv(fd, data, sizeof(data), 0);
   if (size == -1) {
     // e.g. ECONNREFUSED when nothing listens on the server, the
@@ -153,6 +155,10 @@ int main(int argc, char *argv[]) {
       break;
     case STUN_EVENT_BOUND:
       print_address(&event.bound.mapped);
+      if (event.bound.software.size > 0) {
+        printf("server: %.*s\n", (int)event.bound.software.size,
+               (char const *)event.bound.software.data);
+      }
       status = EXIT_SUCCESS;
       running = false;
       break;

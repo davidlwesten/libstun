@@ -33,6 +33,9 @@ typedef struct transaction {
   stun_failure_t failure;
   /// Once FAILED with STUN_FAILURE_ERROR_RESPONSE
   uint16_t error_code;
+  /// Once SUCCEEDED or FAILED with STUN_FAILURE_ERROR_RESPONSE, pointing into
+  /// the response's datagram
+  stun_bytes_t software;
 } transaction_t;
 
 struct stun_agent {
@@ -126,11 +129,13 @@ static stun_event_t report(transaction_t *transaction) {
       transaction->state == SUCCEEDED
           ? (stun_event_t){.type = STUN_EVENT_BOUND,
                            .bound = {.handle = transaction->handle,
-                                     .mapped = transaction->mapped}}
+                                     .mapped = transaction->mapped,
+                                     .software = transaction->software}}
           : (stun_event_t){.type = STUN_EVENT_FAILED,
                            .failed = {.handle = transaction->handle,
                                       .reason = transaction->failure,
-                                      .error_code = transaction->error_code}};
+                                      .error_code = transaction->error_code,
+                                      .software = transaction->software}};
   *transaction = (transaction_t){};
   return event;
 }
@@ -201,6 +206,12 @@ static transaction_t *find_pending(stun_agent_t *agent,
 
 static void apply_response(transaction_t *transaction,
                            stun_message_t const *message) {
+  auto const software =
+      stun_message_find_attribute(message, STUN_ATTRIBUTE_SOFTWARE);
+  if (software.has_value) {
+    transaction->software = software.value.software;
+  }
+
   // parsing checked that the response carries what its class and method
   // call for
   switch (message->header.message_class) {
