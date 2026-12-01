@@ -155,10 +155,6 @@ int main(int argc, char *argv[]) {
       break;
     case STUN_EVENT_BOUND:
       print_address(&event.bound.mapped);
-      if (event.bound.software.size > 0) {
-        printf("server: %.*s\n", (int)event.bound.software.size,
-               (char const *)event.bound.software.data);
-      }
       status = EXIT_SUCCESS;
       running = false;
       break;

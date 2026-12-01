@@ -145,8 +145,7 @@ static void test_agent_binding() {
   expect_timeout(1000, 1500);
   respond(id);
 
-  // which says nothing about the server's software
-  TEST_ASSERT_EQUAL_size_t(0, expect_bound(1010, handle).bound.software.size);
+  expect_bound(1010, handle);
   expect_idle(1010);
   stun_agent_end(agent);
 }
@@ -247,23 +246,6 @@ static void test_agent_skips_optional_attributes() {
   stun_agent_end(agent);
 }
 
-static void test_agent_reports_software() {
-  begin(0);
-  auto const handle = request();
-  auto const id = expect_send(0);
-
-  uint8_t const attributes[] = {
-      0x80, 0x22, 0, 3, 'a',  'b',  'c',  0, // SOFTWARE, padded
-      0x00, 0x20, 0, 8, 0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
-  };
-  receive(binding_success, id, sizeof(attributes), attributes);
-
-  // in the datagram, not a copy
-  auto const software = expect_bound(10, handle).bound.software;
-  TEST_ASSERT_EQUAL_PTR(datagrams[0] + 24, software.data);
-  TEST_ASSERT_EQUAL_size_t(3, software.size);
-  stun_agent_end(agent);
-}
 
 static void test_agent_fails_on_unusable_responses() {
   begin(0);
@@ -337,10 +319,10 @@ static void test_agent_error_response() {
   };
   receive(binding_error, id, sizeof(attributes), attributes);
 
-  auto const software =
-      expect_error_response(10, handle, STUN_ERROR_BAD_REQUEST).failed.software;
-  TEST_ASSERT_EQUAL_PTR(datagrams[0] + 20 + 20 + 4, software.data);
-  TEST_ASSERT_EQUAL_size_t(3, software.size);
+  auto const error = expect_error_response(10, handle, STUN_ERROR_BAD_REQUEST);
+  TEST_ASSERT_EQUAL_UINT16(handle, error.failed.handle);
+  TEST_ASSERT_EQUAL(STUN_FAILURE_ERROR_RESPONSE, error.failed.reason);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_BAD_REQUEST, error.failed.error_code);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -457,7 +439,6 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_unknown_transactions);
   RUN_TEST(test_agent_first_address_counts);
   RUN_TEST(test_agent_skips_optional_attributes);
-  RUN_TEST(test_agent_reports_software);
   RUN_TEST(test_agent_fails_on_unusable_responses);
   RUN_TEST(test_agent_first_answer_decides);
   RUN_TEST(test_agent_error_response);

@@ -164,10 +164,6 @@ typedef struct stun_event {
     struct {
       stun_handle_t handle;
       stun_socket_address_t mapped;
-      /// What the server says it runs, from its SOFTWARE, as UTF-8 that isn't
-      /// checked. Empty if it didn't say. Points into the datagram that
-      /// answered, see stun_agent_on_datagram.
-      stun_bytes_t software;
     } bound;
     struct {
       stun_handle_t handle;
@@ -176,8 +172,6 @@ typedef struct stun_event {
       /// 699, e.g. 400 for a bad request or 500 for a temporary problem on the
       /// server's side
       uint16_t error_code;
-      /// For STUN_FAILURE_ERROR_RESPONSE, like `bound.software`
-      stun_bytes_t software;
     } failed;
     struct {
       /// Always later than `now`. Empty if nothing is scheduled, in which case
