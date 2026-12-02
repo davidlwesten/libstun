@@ -16,6 +16,7 @@ FetchContent_MakeAvailable(unity)
 # they all share. It tests the sanitized copy of the library.
 function(stun_add_test_executable target)
   add_executable(${target} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/runner.c ${ARGN})
+  target_compile_features(${target} PRIVATE c_std_23)
 
   target_link_libraries(${target}
     PRIVATE
@@ -40,6 +41,17 @@ function(stun_add_test_executable target)
 endfunction()
 
 add_subdirectory(unit)
+
+# Applications only need C11 to include the public header. Only compiled, so
+# the build fails if it stops being C11.
+add_library(stun_header_c11 OBJECT header.c)
+target_link_libraries(stun_header_c11 PRIVATE stun)
+set_target_properties(stun_header_c11
+  PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF)
+target_compile_options(stun_header_c11 PRIVATE -pedantic-errors)
 
 # Checks that every packet the generated code decodes encodes back to the same
 # bytes, and that every message it builds decodes again. Run it with

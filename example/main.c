@@ -153,22 +153,31 @@ int main(int argc, char *argv[]) {
         perror("send");
       }
       break;
-    case STUN_EVENT_BOUND:
-      print_address(&event.bound.mapped);
-      status = EXIT_SUCCESS;
+    case STUN_EVENT_RESPONSE: {
+      // the agent checked that a success carries the address and an error
+      // its code
+      auto const message = &event.response.message;
+      if (message->message_class == STUN_CLASS_SUCCESS) {
+        auto const address = stun_message_find_attribute(
+            message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+        print_address(&address.value.xor_mapped_address);
+        status = EXIT_SUCCESS;
+      } else {
+        auto const error =
+            stun_message_find_attribute(message, STUN_ATTRIBUTE_ERROR_CODE);
+        fprintf(stderr, "the server answered with error %u\n",
+                error.value.error_code);
+      }
       running = false;
       break;
-    case STUN_EVENT_FAILED:
-      switch (event.failed.reason) {
+    }
+    case STUN_EVENT_FAILURE:
+      switch (event.failure.reason) {
       case STUN_FAILURE_TIMEOUT:
         fprintf(stderr, "the server didn't answer\n");
         break;
       case STUN_FAILURE_INVALID_RESPONSE:
         fprintf(stderr, "the server's answer couldn't be used\n");
-        break;
-      case STUN_FAILURE_ERROR_RESPONSE:
-        fprintf(stderr, "the server answered with error %u\n",
-                event.failed.error_code);
         break;
       default:
         fprintf(stderr, "the request failed\n");

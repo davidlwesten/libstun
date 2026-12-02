@@ -101,7 +101,7 @@ typedef struct stun_handle_or_error {
 /**
  * @brief Ask the server for the address it sees us at
  *
- * Answered by STUN_EVENT_BOUND or STUN_EVENT_FAILED. Requests go out right
+ * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
  * away, without waiting for each other.
  *
  * The application should poll the agent afterwards, see stun_agent_poll.
@@ -116,7 +116,7 @@ stun_handle_or_error_t stun_agent_binding_request(stun_agent_t *agent);
 /**
  * @brief The error codes RFC 8489 defines
  *
- * Servers can send others too, see stun_event_t::failed.
+ * Servers can send others too.
  */
 enum {
   STUN_ERROR_TRY_ALTERNATE = 300,
@@ -127,14 +127,112 @@ enum {
   STUN_ERROR_SERVER_ERROR = 500,
 };
 
+/**
+ * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
+ */
 typedef enum stun_failure {
   /// The server didn't answer in time
   STUN_FAILURE_TIMEOUT,
   /// The server's answer couldn't be used, e.g. it had no address
   STUN_FAILURE_INVALID_RESPONSE,
-  /// The server answered with an error, see stun_event_t::failed
-  STUN_FAILURE_ERROR_RESPONSE,
 } stun_failure_t;
+
+typedef enum stun_class {
+  STUN_CLASS_REQUEST = 0,
+  STUN_CLASS_INDICATION = 1,
+  STUN_CLASS_SUCCESS = 2,
+  STUN_CLASS_ERROR = 3,
+} stun_class_t;
+
+/**
+ * @brief A method, 12 bits
+ *
+ * Messages can carry methods that aren't listed below, and they're passed on
+ * as they are.
+ */
+typedef uint16_t stun_method_t;
+
+/**
+ * @brief The methods we know
+ */
+enum {
+  STUN_METHOD_BINDING = 0x001,
+};
+
+/**
+ * @brief The types of attribute we know
+ *
+ * These aren't the types on the wire. Attributes of other types come as
+ * STUN_ATTRIBUTE_UNKNOWN, with their wire type.
+ */
+typedef enum stun_attribute_type {
+  STUN_ATTRIBUTE_UNKNOWN = 0,
+  STUN_ATTRIBUTE_ERROR_CODE,
+  STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+  STUN_ATTRIBUTE_SOFTWARE,
+  /// Carries no value: reading it already checked it
+  STUN_ATTRIBUTE_FINGERPRINT,
+} stun_attribute_type_t;
+
+/**
+ * @brief An attribute, with its value parsed into the union
+ */
+typedef struct stun_attribute {
+  stun_attribute_type_t type;
+  union {
+    struct {
+      uint16_t wire_type;
+    } unknown;
+    stun_socket_address_t xor_mapped_address;
+    /// 300 to 699, without the reason phrase
+    uint16_t error_code;
+    /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
+    stun_bytes_t software;
+  };
+} stun_attribute_t;
+
+typedef struct stun_optional_attribute {
+  bool has_value;
+  stun_attribute_t value;
+} stun_optional_attribute_t;
+
+/**
+ * @brief A message's attributes, see stun_attribute_next
+ */
+typedef struct stun_attribute_iterator stun_attribute_iterator_t;
+
+/**
+ * @brief A valid message, pointing into the datagram it came in
+ *
+ * The agent checked all of it, e.g. that a Binding success response carries
+ * an XOR-MAPPED-ADDRESS and an error response an ERROR-CODE.
+ */
+typedef struct stun_message {
+  stun_class_t message_class;
+  stun_method_t method;
+  /// In the order they came in, see stun_attribute_next. Every copy of the
+  /// message shares it, so they're read once.
+  stun_attribute_iterator_t *attributes;
+} stun_message_t;
+
+/**
+ * @brief Get the next attribute
+ *
+ * @returns The attribute, or nothing after the last one
+ */
+stun_optional_attribute_t
+stun_attribute_next(stun_attribute_iterator_t *iterator);
+
+/**
+ * @brief Find the first attribute of a type
+ *
+ * Searches from the first attribute, without moving `message->attributes`.
+ *
+ * @returns The attribute, or nothing if the message has none
+ */
+stun_optional_attribute_t
+stun_message_find_attribute(stun_message_t const *message,
+                            stun_attribute_type_t type);
 
 /**
  * @brief Something the application has to handle, see stun_agent_poll
@@ -148,10 +246,10 @@ typedef struct stun_event {
     STUN_EVENT_TIMEOUT = 0,
     /// Send the request described by `send` to the server
     STUN_EVENT_SEND,
-    /// The server sees request `bound.handle` coming from `bound.mapped`
-    STUN_EVENT_BOUND,
-    /// Request `failed.handle` failed for `failed.reason`
-    STUN_EVENT_FAILED,
+    /// The server answered request `response.handle` with `response.message`
+    STUN_EVENT_RESPONSE,
+    /// Request `failure.handle` ended without a response for `failure.reason`
+    STUN_EVENT_FAILURE,
   } type;
   union {
     struct {
@@ -163,16 +261,13 @@ typedef struct stun_event {
     } send;
     struct {
       stun_handle_t handle;
-      stun_socket_address_t mapped;
-    } bound;
+      /// A success or error response, see its `message_class`
+      stun_message_t message;
+    } response;
     struct {
       stun_handle_t handle;
       stun_failure_t reason;
-      /// For STUN_FAILURE_ERROR_RESPONSE, the server's error code from 300 to
-      /// 699, e.g. 400 for a bad request or 500 for a temporary problem on the
-      /// server's side
-      uint16_t error_code;
-    } failed;
+    } failure;
     struct {
       /// Always later than `now`. Empty if nothing is scheduled, in which case
       /// just wait for the next datagram.
@@ -188,7 +283,8 @@ typedef struct stun_event {
  * a datagram arrived, the deadline passed or a request was made. Then wait
  * until `timeout.deadline` or the next datagram.
  *
- * Every call invalidates the previous event's `send.data`.
+ * Every call invalidates the previous event's `send.data` and
+ * `response.message.attributes`.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time
@@ -203,9 +299,9 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now);
  * Datagrams that don't answer a request in flight are ignored. The first
  * answer to a request decides it.
  *
- * Call it between polls, once stun_agent_poll has returned STUN_EVENT_TIMEOUT,
- * and poll the agent afterwards. Keep `data` as it is until stun_agent_poll
- * returns STUN_EVENT_TIMEOUT again: the events in between can point into it.
+ * Call it once between polls, after stun_agent_poll has returned
+ * STUN_EVENT_TIMEOUT, and poll the agent afterwards until it does again. Keep
+ * `data` as it is until then: the events in between can point into it.
  *
  * @param[in] agent The agent to update
  * @param[in] size  The size of `data`

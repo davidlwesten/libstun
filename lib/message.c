@@ -14,9 +14,6 @@ static constexpr unsigned METHOD_LOW_MASK = (1u << METHOD_MID_SHIFT) - 1;
 static constexpr unsigned METHOD_MID_MASK =
     (1u << (METHOD_HIGH_SHIFT - METHOD_MID_SHIFT)) - 1;
 
-// what lets a result's `header` read a valid one's `message.header`
-static_assert(offsetof(stun_message_t, header) == 0);
-
 stun_message_parse_result_t
 stun_message_parse(const_view_t datagram,
                    stun_attribute_iterator_t *attributes) {
@@ -64,7 +61,7 @@ stun_message_parse(const_view_t datagram,
   };
   return (stun_message_parse_result_t){
       .status = STUN_MESSAGE_PARSE_VALID,
-      .message = {.header = header, .attributes = attributes},
+      .header = header,
   };
 }
 

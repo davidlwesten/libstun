@@ -51,17 +51,27 @@ while (running) {
       // to the server, port 3478 unless it says otherwise
       send(socket, event.send.data, event.send.size, 0);
       break;
-    case STUN_EVENT_BOUND:
-      // the server sees event.bound.handle coming from event.bound.mapped
+    case STUN_EVENT_RESPONSE: {
+      // a success or error response to event.response.handle, see its class
+      auto const message = &event.response.message;
+      for (auto next = stun_attribute_next(message->attributes); next.has_value;
+           next = stun_attribute_next(message->attributes)) {
+        if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+          // the server sees us at next.value.xor_mapped_address
+        }
+      }
       break;
-    case STUN_EVENT_FAILED:
+    }
+    case STUN_EVENT_FAILURE:
+      // event.failure.handle timed out or got an unusable answer
     case STUN_EVENT_TIMEOUT:
       break;
     }
   } while (event.type != STUN_EVENT_TIMEOUT);
 
-  // wait for a datagram or until event.timeout.deadline, and hand any datagram
-  // from the server to stun_agent_on_datagram(agent, size, data)
+  // wait for a datagram or until event.timeout.deadline, and hand a datagram
+  // from the server to stun_agent_on_datagram(agent, size, data), keeping its
+  // bytes as they are until the next STUN_EVENT_TIMEOUT
 }
 
 stun_agent_end(agent);
@@ -76,7 +86,7 @@ after it was first sent.
 ## Building
 
 libstun needs a C23 compiler and CMake 3.23 or newer to build, or CMake 3.28
-with the tests. CI builds with GCC 14 and Clang 20.
+with the tests. Applications only need C11 to include `byo/stun/stun.h`. CI builds with GCC 14 and Clang 20.
 
 ```sh
 cmake -S . -B build

@@ -15,8 +15,11 @@ typedef struct descriptor {
   parser_t *parse;
 } descriptor_t;
 
+// how many types we know, FINGERPRINT being the last
+static constexpr size_t TYPE_COUNT = STUN_ATTRIBUTE_FINGERPRINT + 1;
+
 // every type we know, at its value in stun_attribute_type_t
-static descriptor_t const DESCRIPTORS[STUN_ATTRIBUTE_TYPE_COUNT] = {
+static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
     [STUN_ATTRIBUTE_ERROR_CODE] =
         {
             stun_attribute_parse_error_code,
@@ -53,7 +56,7 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
 
 static uint32_t seen_bit(stun_attribute_type_t type) {
   // one bit each in stun_attribute_reader_t::seen
-  static_assert(STUN_ATTRIBUTE_TYPE_COUNT <= 32);
+  static_assert(TYPE_COUNT <= 32);
   return 1u << type;
 }
 

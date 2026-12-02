@@ -19,26 +19,18 @@ static constexpr size_t BINDING_REQUEST_SIZE = 20;
 typedef struct transaction {
   /// 0 while the slot is free
   stun_handle_t handle;
-  enum {
-    /// Waiting to go out, or for the server's answer
-    PENDING,
-    SUCCEEDED,
-    FAILED,
-  } state;
   stun_transaction_id_t id;
   stun_retransmit_t retransmit;
-  /// Once SUCCEEDED
-  stun_socket_address_t mapped;
-  /// Once FAILED
-  stun_failure_t failure;
-  /// Once FAILED with STUN_FAILURE_ERROR_RESPONSE
-  uint16_t error_code;
 } transaction_t;
 
 struct stun_agent {
   stun_config_t config;
   stun_handle_t last_handle;
   uint8_t outgoing_data[BINDING_REQUEST_SIZE];
+  /// The datagram handed over since the last poll, empty if there's none
+  const_view_t received;
+  /// The polled message's, until the next poll
+  stun_attribute_iterator_t polled_attributes;
   /// `config.capacity` of them, each kept until its last event is polled
   transaction_t transactions[];
 };
@@ -113,45 +105,97 @@ stun_handle_or_error_t stun_agent_binding_request(stun_agent_t *agent) {
 
   *transaction = (transaction_t){
       .handle = next_handle(agent),
-      .state = PENDING,
       .id = id,
   };
   return (stun_handle_or_error_t){.has_value = true,
                                   .value = transaction->handle};
 }
 
-// the event for a transaction that's done, which frees its slot
-static stun_event_t report(transaction_t *transaction) {
-  auto const event =
-      transaction->state == SUCCEEDED
-          ? (stun_event_t){.type = STUN_EVENT_BOUND,
-                           .bound = {.handle = transaction->handle,
-                                     .mapped = transaction->mapped}}
-          : (stun_event_t){.type = STUN_EVENT_FAILED,
-                           .failed = {.handle = transaction->handle,
-                                      .reason = transaction->failure,
-                                      .error_code = transaction->error_code}};
+// the event for a transaction that ended without a response, which frees its
+// slot
+static stun_event_t fail(transaction_t *transaction, stun_failure_t reason) {
+  auto const handle = transaction->handle;
   *transaction = (transaction_t){};
-  return event;
+  return (stun_event_t){
+      .type = STUN_EVENT_FAILURE,
+      .failure = {.handle = handle, .reason = reason},
+  };
 }
 
-static void fail(transaction_t *transaction, stun_failure_t failure) {
-  transaction->state = FAILED;
-  transaction->failure = failure;
+// by transaction ID alone, since every request is a Binding request
+static transaction_t *find_pending(stun_agent_t *agent,
+                                   stun_header_t const *header) {
+  for (size_t i = 0; i < agent->config.capacity; ++i) {
+    auto const transaction = &agent->transactions[i];
+    if (transaction->handle != 0 &&
+        memcmp(transaction->id.bytes, header->transaction_id.bytes,
+               sizeof(transaction->id.bytes)) == 0) {
+      return transaction;
+    }
+  }
+  return nullptr;
+}
+
+// the event for the datagram handed over since the last poll, unless it's
+// ignored
+static bool receive(stun_agent_t *agent, stun_event_t *event) {
+  auto const parsed =
+      stun_message_parse(agent->received, &agent->polled_attributes);
+  agent->received = (const_view_t){};
+  if (parsed.status == STUN_MESSAGE_PARSE_NOT_STUN) {
+    return false;
+  }
+
+  // only responses answer our requests, and every request is a Binding
+  // request
+  auto const header = &parsed.header;
+  if ((header->message_class != STUN_CLASS_SUCCESS &&
+       header->message_class != STUN_CLASS_ERROR) ||
+      header->method != STUN_METHOD_BINDING) {
+    return false;
+  }
+
+  // a late answer to a retransmission finds its transaction done or gone
+  auto const transaction = find_pending(agent, header);
+  if (!transaction) {
+    return false;
+  }
+
+  if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
+    *event = fail(transaction, STUN_FAILURE_INVALID_RESPONSE);
+    return true;
+  }
+
+  *event = (stun_event_t){
+      .type = STUN_EVENT_RESPONSE,
+      .response =
+          {
+              .handle = transaction->handle,
+              .message =
+                  {
+                      .message_class = header->message_class,
+                      .method = header->method,
+                      .attributes = &agent->polled_attributes,
+                  },
+          },
+  };
+  *transaction = (transaction_t){};
+  return true;
 }
 
 stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
   assert(agent);
+
+  stun_event_t event;
+  if (agent->received.data && receive(agent, &event)) {
+    return event;
+  }
 
   stun_optional_time_ms_t deadline = {.has_value = false};
   for (size_t i = 0; i < agent->config.capacity; ++i) {
     auto const transaction = &agent->transactions[i];
     if (transaction->handle == 0) {
       continue;
-    }
-
-    if (transaction->state != PENDING) {
-      return report(transaction);
     }
 
     switch (stun_retransmit_poll(&transaction->retransmit, now)) {
@@ -176,8 +220,7 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       };
     }
     case STUN_RETRANSMIT_GAVE_UP:
-      fail(transaction, STUN_FAILURE_TIMEOUT);
-      return report(transaction);
+      return fail(transaction, STUN_FAILURE_TIMEOUT);
     }
   }
 
@@ -185,85 +228,13 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
                         .timeout = {.deadline = deadline}};
 }
 
-// by transaction ID alone, since every request is a Binding request
-static transaction_t *find_pending(stun_agent_t *agent,
-                                   stun_header_t const *header) {
-  for (size_t i = 0; i < agent->config.capacity; ++i) {
-    auto const transaction = &agent->transactions[i];
-    if (transaction->handle != 0 && transaction->state == PENDING &&
-        memcmp(transaction->id.bytes, header->transaction_id.bytes,
-               sizeof(transaction->id.bytes)) == 0) {
-      return transaction;
-    }
-  }
-  return nullptr;
-}
-
-static void apply_response(transaction_t *transaction,
-                           stun_message_t const *message) {
-
-  // parsing checked that the response carries what its class and method
-  // call for
-  switch (message->header.message_class) {
-  case STUN_CLASS_ERROR: {
-    // whatever the method
-    auto const error =
-        stun_message_find_attribute(message, STUN_ATTRIBUTE_ERROR_CODE);
-    assert(error.has_value);
-    fail(transaction, STUN_FAILURE_ERROR_RESPONSE);
-    transaction->error_code = error.value.error_code;
-    break;
-  }
-  case STUN_CLASS_SUCCESS: {
-    // what a success carries depends on the method, and only Binding
-    // responses get this far
-    assert(message->header.method == STUN_METHOD_BINDING);
-    auto const address =
-        stun_message_find_attribute(message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
-    assert(address.has_value);
-    transaction->state = SUCCEEDED;
-    transaction->mapped = address.value.xor_mapped_address;
-    break;
-  }
-  case STUN_CLASS_REQUEST:
-  case STUN_CLASS_INDICATION:
-    // only responses get this far
-    assert(false);
-    break;
-  }
-}
-
 void stun_agent_on_datagram(stun_agent_t *agent,
                             size_t size,
                             uint8_t const data[]) {
   assert(agent);
   assert(data);
+  // one per poll cycle
+  assert(!agent->received.data);
 
-  stun_attribute_iterator_t attributes;
-  auto const parsed = stun_message_parse(
-      (const_view_t){.size = size, .data = data}, &attributes);
-  if (parsed.status == STUN_MESSAGE_PARSE_NOT_STUN) {
-    return;
-  }
-
-  // only responses answer our requests, and every request is a Binding
-  // request
-  auto const header = &parsed.header;
-  if ((header->message_class != STUN_CLASS_SUCCESS &&
-       header->message_class != STUN_CLASS_ERROR) ||
-      header->method != STUN_METHOD_BINDING) {
-    return;
-  }
-
-  // a late answer to a retransmission finds its transaction done or gone
-  auto const transaction = find_pending(agent, header);
-  if (!transaction) {
-    return;
-  }
-
-  if (parsed.status == STUN_MESSAGE_PARSE_VALID) {
-    apply_response(transaction, &parsed.message);
-  } else {
-    fail(transaction, STUN_FAILURE_INVALID_RESPONSE);
-  }
+  agent->received = (const_view_t){.size = size, .data = data};
 }

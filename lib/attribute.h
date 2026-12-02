@@ -9,45 +9,6 @@
 // Reading a message's attributes (RFC 8489) and giving them their meaning
 
 /**
- * @brief The types of attribute we know
- *
- * These aren't the types on the wire. Attributes of other types come as
- * STUN_ATTRIBUTE_UNKNOWN, with their wire type.
- */
-typedef enum stun_attribute_type {
-  STUN_ATTRIBUTE_UNKNOWN = 0,
-  STUN_ATTRIBUTE_ERROR_CODE,
-  STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
-  STUN_ATTRIBUTE_SOFTWARE,
-  /// Carries no value: reading it already checked it
-  STUN_ATTRIBUTE_FINGERPRINT,
-  /// Not a type, but how many there are
-  STUN_ATTRIBUTE_TYPE_COUNT,
-} stun_attribute_type_t;
-
-/**
- * @brief An attribute, with its value parsed into the union
- */
-typedef struct stun_attribute {
-  stun_attribute_type_t type;
-  union {
-    struct {
-      uint16_t wire_type;
-    } unknown;
-    stun_socket_address_t xor_mapped_address;
-    /// 300 to 699, without the reason phrase
-    uint16_t error_code;
-    /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
-    stun_bytes_t software;
-  };
-} stun_attribute_t;
-
-typedef struct stun_optional_attribute {
-  bool has_value;
-  stun_attribute_t value;
-} stun_optional_attribute_t;
-
-/**
  * @brief Reads attributes that haven't been checked yet, in the order they
  *        came in
  *

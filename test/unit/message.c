@@ -52,12 +52,10 @@ static void test_message_parse() {
   uint8_t const data[] = {SUCCESS(12), XOR_MAPPED_ADDRESS_V4};
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-  auto const message = &parsed.message;
-  TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, message->header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, message->header.method);
+  TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, parsed.header.method);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
-                                message->header.transaction_id.bytes, 12);
-  TEST_ASSERT_EQUAL_PTR(&attributes, message->attributes);
+                                parsed.header.transaction_id.bytes, 12);
   TEST_ASSERT_EQUAL_size_t(sizeof(data), attributes.reader.message.size);
   TEST_ASSERT_EQUAL_PTR(data, attributes.reader.message.data);
 }
@@ -69,14 +67,14 @@ static void test_message_parse_class_and_method() {
   };
   auto parsed = parse(sizeof(error), error);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.message.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(0xFFF, parsed.message.header.method);
+  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_HEX16(0xFFF, parsed.header.method);
 
   uint8_t const indication[] = {0x02, 0x11, 0, 0, COOKIE, TRANSACTION_ID};
   parsed = parse(sizeof(indication), indication);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-  TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.message.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(0x081, parsed.message.header.method);
+  TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_HEX16(0x081, parsed.header.method);
 }
 
 static void test_message_rejects_other_protocols() {
@@ -119,7 +117,7 @@ static void test_message_attributes() {
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
-  auto const it = parsed.message.attributes;
+  auto const it = &attributes;
 
   // SOFTWARE is a comprehension-optional type we know
   auto next = stun_attribute_next(it);
@@ -140,19 +138,24 @@ static void test_message_find_attribute() {
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
+  stun_message_t const message = {
+      .message_class = parsed.header.message_class,
+      .method = parsed.header.method,
+      .attributes = &attributes,
+  };
+
   // the first one of the type, here the IPv6 address
-  auto const address = stun_message_find_attribute(
-      &parsed.message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+  auto const address =
+      stun_message_find_attribute(&message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
   TEST_ASSERT_TRUE(address.has_value);
   TEST_ASSERT_EQUAL_HEX8(0x20, address.value.xor_mapped_address.ip.addr[0]);
 
   // searching again starts over, so the SOFTWARE before it is still found
   TEST_ASSERT_TRUE(
-      stun_message_find_attribute(&parsed.message, STUN_ATTRIBUTE_SOFTWARE)
-          .has_value);
+      stun_message_find_attribute(&message, STUN_ATTRIBUTE_SOFTWARE).has_value);
 
   TEST_ASSERT_FALSE(
-      stun_message_find_attribute(&parsed.message, STUN_ATTRIBUTE_ERROR_CODE)
+      stun_message_find_attribute(&message, STUN_ATTRIBUTE_ERROR_CODE)
           .has_value);
 }
 
@@ -161,7 +164,7 @@ static void test_message_no_attributes() {
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
-  TEST_ASSERT_FALSE(stun_attribute_next(parsed.message.attributes).has_value);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
 }
 
 static void test_message_rejects_invalid_attributes() {
@@ -190,9 +193,11 @@ static void test_message_fingerprint() {
   uint8_t data[] = {SUCCESS(20), XOR_MAPPED_ADDRESS_V4, FINGERPRINT};
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-  TEST_ASSERT_TRUE(
-      stun_message_find_attribute(&parsed.message, STUN_ATTRIBUTE_FINGERPRINT)
-          .has_value);
+  // past the address
+  stun_attribute_next(&attributes);
+  auto const fingerprint = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(fingerprint.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
 
   // and one that doesn't match isn't STUN
   data[sizeof(data) - 1] ^= 1;

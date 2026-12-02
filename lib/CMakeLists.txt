@@ -3,7 +3,7 @@
 function(stun_add_library target)
   add_library(${target} ${ARGN})
 
-  target_compile_features(${target} PUBLIC c_std_23)
+  target_compile_features(${target} PRIVATE c_std_23)
 
   target_sources(${target}
     PRIVATE

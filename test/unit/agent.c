@@ -103,33 +103,42 @@ static void expect_idle(stun_time_ms_t now) {
   TEST_ASSERT_FALSE(event.timeout.deadline.has_value);
 }
 
-static stun_event_t expect_bound(stun_time_ms_t now, stun_handle_t handle) {
+// a Binding success response mapping 192.0.2.1:32853
+static void expect_bound(stun_time_ms_t now, stun_handle_t handle) {
   auto const event = stun_agent_poll(agent, now);
-  TEST_ASSERT_EQUAL(STUN_EVENT_BOUND, event.type);
-  TEST_ASSERT_EQUAL_UINT16(handle, event.bound.handle);
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_UINT16(handle, event.response.handle);
+  TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, event.response.message.message_class);
+
+  auto const address = stun_message_find_attribute(
+      &event.response.message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+  TEST_ASSERT_TRUE(address.has_value);
   uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, event.bound.mapped.ip.addr, sizeof(ip));
-  TEST_ASSERT_EQUAL_UINT16(32853, event.bound.mapped.port);
-  return event;
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, address.value.xor_mapped_address.ip.addr,
+                                sizeof(ip));
+  TEST_ASSERT_EQUAL_UINT16(32853, address.value.xor_mapped_address.port);
 }
 
 static void
 expect_failed(stun_time_ms_t now, stun_handle_t handle, stun_failure_t reason) {
   auto const event = stun_agent_poll(agent, now);
-  TEST_ASSERT_EQUAL(STUN_EVENT_FAILED, event.type);
-  TEST_ASSERT_EQUAL_UINT16(handle, event.failed.handle);
-  TEST_ASSERT_EQUAL(reason, event.failed.reason);
+  TEST_ASSERT_EQUAL(STUN_EVENT_FAILURE, event.type);
+  TEST_ASSERT_EQUAL_UINT16(handle, event.failure.handle);
+  TEST_ASSERT_EQUAL(reason, event.failure.reason);
 }
 
-static stun_event_t expect_error_response(stun_time_ms_t now,
-                                          stun_handle_t handle,
-                                          uint16_t error_code) {
+static void expect_error_response(stun_time_ms_t now,
+                                  stun_handle_t handle,
+                                  uint16_t error_code) {
   auto const event = stun_agent_poll(agent, now);
-  TEST_ASSERT_EQUAL(STUN_EVENT_FAILED, event.type);
-  TEST_ASSERT_EQUAL_UINT16(handle, event.failed.handle);
-  TEST_ASSERT_EQUAL(STUN_FAILURE_ERROR_RESPONSE, event.failed.reason);
-  TEST_ASSERT_EQUAL_UINT16(error_code, event.failed.error_code);
-  return event;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_UINT16(handle, event.response.handle);
+  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, event.response.message.message_class);
+
+  auto const error = stun_message_find_attribute(&event.response.message,
+                                                 STUN_ATTRIBUTE_ERROR_CODE);
+  TEST_ASSERT_TRUE(error.has_value);
+  TEST_ASSERT_EQUAL_UINT16(error_code, error.value.error_code);
 }
 
 static void test_agent_nothing_requested() {
@@ -175,11 +184,11 @@ static void test_agent_answer_to_a_retransmission() {
   auto const id = expect_send(0);
   expect_send(500);
   respond(id);
+  expect_bound(600, handle);
+
   // the server answered both
   respond(id);
-
-  expect_bound(600, handle);
-  expect_idle(600);
+  expect_idle(610);
   stun_agent_end(agent);
 }
 
@@ -264,6 +273,7 @@ static void test_agent_fails_on_unusable_responses() {
       0,    8,    0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
   };
   receive(binding_success, required_id, sizeof(unknown), unknown);
+  expect_failed(10, required, STUN_FAILURE_INVALID_RESPONSE);
 
   // the same after the address
   uint8_t const unknown_after[] = {
@@ -272,18 +282,16 @@ static void test_agent_fails_on_unusable_responses() {
   };
   receive(binding_success, required_after_id, sizeof(unknown_after),
           unknown_after);
+  expect_failed(10, required_after, STUN_FAILURE_INVALID_RESPONSE);
 
   // no address
   receive(binding_success, missing_id, 0, unknown);
+  expect_failed(10, missing, STUN_FAILURE_INVALID_RESPONSE);
 
   // an address of an unknown family
   uint8_t const unknown_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
                                     0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
   receive(binding_success, family_id, sizeof(unknown_family), unknown_family);
-
-  expect_failed(10, required, STUN_FAILURE_INVALID_RESPONSE);
-  expect_failed(10, required_after, STUN_FAILURE_INVALID_RESPONSE);
-  expect_failed(10, missing, STUN_FAILURE_INVALID_RESPONSE);
   expect_failed(10, family, STUN_FAILURE_INVALID_RESPONSE);
   expect_idle(10);
   stun_agent_end(agent);
@@ -295,10 +303,10 @@ static void test_agent_first_answer_decides() {
   auto const id = expect_send(0);
   expect_send(500);
   receive(binding_success, id, 0, xor_mapped_address);
-  respond(id);
-
   expect_failed(600, handle, STUN_FAILURE_INVALID_RESPONSE);
-  expect_idle(600);
+
+  respond(id);
+  expect_idle(610);
   stun_agent_end(agent);
 }
 
@@ -319,10 +327,7 @@ static void test_agent_error_response() {
   };
   receive(binding_error, id, sizeof(attributes), attributes);
 
-  auto const error = expect_error_response(10, handle, STUN_ERROR_BAD_REQUEST);
-  TEST_ASSERT_EQUAL_UINT16(handle, error.failed.handle);
-  TEST_ASSERT_EQUAL(STUN_FAILURE_ERROR_RESPONSE, error.failed.reason);
-  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_BAD_REQUEST, error.failed.error_code);
+  expect_error_response(10, handle, STUN_ERROR_BAD_REQUEST);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -338,17 +343,16 @@ static void test_agent_fails_on_unusable_error_responses() {
 
   // no ERROR-CODE
   receive(binding_error, missing_id, 0, xor_mapped_address);
+  expect_failed(10, missing, STUN_FAILURE_INVALID_RESPONSE);
 
   // a class above 6
   uint8_t const class_7[] = {0x00, 0x09, 0, 4, 0, 0, 7, 0};
   receive(binding_error, invalid_id, sizeof(class_7), class_7);
+  expect_failed(10, invalid, STUN_FAILURE_INVALID_RESPONSE);
 
   // an attribute we'd have to understand
   uint8_t const unknown[] = {ERROR_CODE_400, 0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
   receive(binding_error, required_id, sizeof(unknown), unknown);
-
-  expect_failed(10, missing, STUN_FAILURE_INVALID_RESPONSE);
-  expect_failed(10, invalid, STUN_FAILURE_INVALID_RESPONSE);
   expect_failed(10, required, STUN_FAILURE_INVALID_RESPONSE);
   expect_idle(10);
   stun_agent_end(agent);
@@ -362,12 +366,13 @@ static void test_agent_ignores_other_messages() {
   // other classes and methods with the same transaction ID
   uint8_t const binding_request[] = {0x00, 0x01};
   receive(binding_request, id, sizeof(xor_mapped_address), xor_mapped_address);
+  expect_timeout(10, 500);
   uint8_t const other_success[] = {0x01, 0x02};
   receive(other_success, id, sizeof(xor_mapped_address), xor_mapped_address);
+  expect_timeout(10, 500);
   uint8_t const other_error[] = {0x01, 0x12};
   uint8_t const error_code[] = {ERROR_CODE_400};
   receive(other_error, id, sizeof(error_code), error_code);
-
   expect_timeout(10, 500);
   stun_agent_end(agent);
 }
@@ -412,6 +417,23 @@ static void test_agent_handles_not_reused_right_away() {
   stun_agent_end(agent);
 }
 
+static void test_agent_response_outlives_its_slot() {
+  begin(1);
+  request();
+  respond(expect_send(0));
+  auto const event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+
+  // a new request takes the freed slot while the response is handled
+  request();
+  auto it = event.response.message.attributes;
+  auto const next = stun_attribute_next(it);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, next.value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(it).has_value);
+  stun_agent_end(agent);
+}
+
 static void test_agent_rng_fails() {
   begin(0);
   rng_fails = true;
@@ -447,6 +469,7 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_garbage);
   RUN_TEST(test_agent_at_capacity);
   RUN_TEST(test_agent_handles_not_reused_right_away);
+  RUN_TEST(test_agent_response_outlives_its_slot);
   RUN_TEST(test_agent_rng_fails);
   RUN_TEST(test_agent_end_in_flight);
 }

@@ -15,20 +15,9 @@
  * @brief A parsed message's attributes, which can't fail to read because
  *        parsing already checked them with stun_attribute_reader_t
  */
-typedef struct stun_attribute_iterator {
+struct stun_attribute_iterator {
   stun_attribute_reader_t reader;
-} stun_attribute_iterator_t;
-
-/**
- * @brief A valid message, pointing into the buffer it was parsed from
- *
- * Only stun_message_parse makes them, after checking all of it.
- */
-typedef struct stun_message {
-  stun_header_t header;
-  /// In the order they came in, see stun_attribute_next
-  stun_attribute_iterator_t *attributes;
-} stun_message_t;
+};
 
 typedef enum stun_message_parse_status {
   /// Not a STUN message, e.g. another protocol on the same socket, or one
@@ -43,14 +32,9 @@ typedef enum stun_message_parse_status {
 
 typedef struct stun_message_parse_result {
   stun_message_parse_status_t status;
-  union {
-    /// Unless it's STUN_MESSAGE_PARSE_NOT_STUN, e.g. to tell which
-    /// transaction it belongs to. For STUN_MESSAGE_PARSE_VALID it reads
-    /// `message.header`.
-    stun_header_t header;
-    /// For STUN_MESSAGE_PARSE_VALID
-    stun_message_t message;
-  };
+  /// Unless it's STUN_MESSAGE_PARSE_NOT_STUN, e.g. to tell which transaction
+  /// it belongs to
+  stun_header_t header;
 } stun_message_parse_result_t;
 
 /**
@@ -59,7 +43,7 @@ typedef struct stun_message_parse_result {
  * Checks the framing (the zero bits, the magic cookie, and lengths that add up
  * to exactly `datagram`), then reads every attribute with
  * stun_attribute_reader_t, which checks them against its rules. Sets up
- * `attributes` for a valid message, which points to it.
+ * `attributes` to read a valid message's attributes again.
  */
 stun_message_parse_result_t
 stun_message_parse(const_view_t datagram,
@@ -79,22 +63,3 @@ size_t stun_message_write(view_t dst,
                           stun_class_t message_class,
                           stun_method_t method,
                           stun_transaction_id_t const *transaction_id);
-
-/**
- * @brief Get the next attribute
- *
- * @returns The attribute, or nothing after the last one
- */
-stun_optional_attribute_t
-stun_attribute_next(stun_attribute_iterator_t *iterator);
-
-/**
- * @brief Find the first attribute of a type
- *
- * Searches from the first attribute, without moving `message->attributes`.
- *
- * @returns The attribute, or nothing if the message has none
- */
-stun_optional_attribute_t
-stun_message_find_attribute(stun_message_t const *message,
-                            stun_attribute_type_t type);
