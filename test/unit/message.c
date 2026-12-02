@@ -4,8 +4,12 @@
 #include "runner.h"
 #include "samples.h"
 
+// the last parsed message's
+static stun_attribute_iterator_t attributes;
+
 static stun_message_parse_result_t parse(size_t size, uint8_t const data[]) {
-  return stun_message_parse((const_view_t){.size = size, .data = data});
+  return stun_message_parse((const_view_t){.size = size, .data = data},
+                            &attributes);
 }
 
 #define COOKIE 0x21, 0x12, 0xA4, 0x42
@@ -53,8 +57,9 @@ static void test_message_parse() {
   TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, message->header.method);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
                                 message->header.transaction_id.bytes, 12);
-  TEST_ASSERT_EQUAL_size_t(sizeof(data), message->datagram.size);
-  TEST_ASSERT_EQUAL_PTR(data, message->datagram.data);
+  TEST_ASSERT_EQUAL_PTR(&attributes, message->attributes);
+  TEST_ASSERT_EQUAL_size_t(sizeof(data), attributes.reader.message.size);
+  TEST_ASSERT_EQUAL_PTR(data, attributes.reader.message.data);
 }
 
 static void test_message_parse_class_and_method() {
@@ -114,19 +119,19 @@ static void test_message_attributes() {
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
-  auto it = stun_message_attributes(&parsed.message);
+  auto const it = parsed.message.attributes;
 
   // SOFTWARE is a comprehension-optional type we know
-  auto next = stun_attribute_next(&it);
+  auto next = stun_attribute_next(it);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
 
-  next = stun_attribute_next(&it);
+  next = stun_attribute_next(it);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, next.value.type);
 
-  TEST_ASSERT_FALSE(stun_attribute_next(&it).has_value);
-  TEST_ASSERT_FALSE(stun_attribute_next(&it).has_value);
+  TEST_ASSERT_FALSE(stun_attribute_next(it).has_value);
+  TEST_ASSERT_FALSE(stun_attribute_next(it).has_value);
 }
 
 static void test_message_find_attribute() {
@@ -141,6 +146,11 @@ static void test_message_find_attribute() {
   TEST_ASSERT_TRUE(address.has_value);
   TEST_ASSERT_EQUAL_HEX8(0x20, address.value.xor_mapped_address.ip.addr[0]);
 
+  // searching again starts over, so the SOFTWARE before it is still found
+  TEST_ASSERT_TRUE(
+      stun_message_find_attribute(&parsed.message, STUN_ATTRIBUTE_SOFTWARE)
+          .has_value);
+
   TEST_ASSERT_FALSE(
       stun_message_find_attribute(&parsed.message, STUN_ATTRIBUTE_ERROR_CODE)
           .has_value);
@@ -151,8 +161,7 @@ static void test_message_no_attributes() {
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
-  auto it = stun_message_attributes(&parsed.message);
-  TEST_ASSERT_FALSE(stun_attribute_next(&it).has_value);
+  TEST_ASSERT_FALSE(stun_attribute_next(parsed.message.attributes).has_value);
 }
 
 static void test_message_rejects_invalid_attributes() {

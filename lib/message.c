@@ -17,8 +17,11 @@ static constexpr unsigned METHOD_MID_MASK =
 // what lets a result's `header` read a valid one's `message.header`
 static_assert(offsetof(stun_message_t, header) == 0);
 
-stun_message_parse_result_t stun_message_parse(const_view_t datagram) {
+stun_message_parse_result_t
+stun_message_parse(const_view_t datagram,
+                   stun_attribute_iterator_t *attributes) {
   assert(datagram.data);
+  assert(attributes);
 
   // the generated decoder checks the zero bits, the cookie and the lengths
   struct stun_wire_message wire;
@@ -56,9 +59,12 @@ stun_message_parse_result_t stun_message_parse(const_view_t datagram) {
     };
   }
 
+  *attributes = (stun_attribute_iterator_t){
+      .reader = stun_attribute_reader_init(&header, datagram),
+  };
   return (stun_message_parse_result_t){
       .status = STUN_MESSAGE_PARSE_VALID,
-      .message = {.header = header, .datagram = datagram},
+      .message = {.header = header, .attributes = attributes},
   };
 }
 
@@ -89,14 +95,6 @@ size_t stun_message_write(view_t dst,
   return written;
 }
 
-stun_attribute_iterator_t
-stun_message_attributes(stun_message_t const *message) {
-  assert(message);
-  return (stun_attribute_iterator_t){
-      .reader = stun_attribute_reader_init(&message->header, message->datagram),
-  };
-}
-
 stun_optional_attribute_t
 stun_attribute_next(stun_attribute_iterator_t *iterator) {
   assert(iterator);
@@ -116,7 +114,10 @@ stun_message_find_attribute(stun_message_t const *message,
                             stun_attribute_type_t type) {
   assert(message);
 
-  auto it = stun_message_attributes(message);
+  auto const own = &message->attributes->reader;
+  stun_attribute_iterator_t it = {
+      .reader = stun_attribute_reader_init(&own->header, own->message),
+  };
   for (auto next = stun_attribute_next(&it); next.has_value;
        next = stun_attribute_next(&it)) {
     if (next.value.type == type) {

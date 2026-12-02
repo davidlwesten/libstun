@@ -59,7 +59,7 @@ typedef struct stun_optional_attribute {
  * an XOR-MAPPED-ADDRESS).
  *
  * This is how stun_message_parse checks a message. To read the attributes of
- * one it parsed, use stun_message_attributes, which can't fail.
+ * one it parsed, use its `attributes`, which can't fail.
  */
 typedef struct stun_attribute_reader {
   /// The message's, which parsing its attributes needs

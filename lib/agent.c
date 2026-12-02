@@ -239,8 +239,9 @@ void stun_agent_on_datagram(stun_agent_t *agent,
   assert(agent);
   assert(data);
 
-  auto const parsed =
-      stun_message_parse((const_view_t){.size = size, .data = data});
+  stun_attribute_iterator_t attributes;
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = size, .data = data}, &attributes);
   if (parsed.status == STUN_MESSAGE_PARSE_NOT_STUN) {
     return;
   }
