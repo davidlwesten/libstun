@@ -218,21 +218,12 @@ typedef struct stun_message {
 /**
  * @brief Get the next attribute
  *
+ * The iterator only moves forward, so each attribute is read once.
+ *
  * @returns The attribute, or nothing after the last one
  */
 stun_optional_attribute_t
 stun_attribute_next(stun_attribute_iterator_t *iterator);
-
-/**
- * @brief Find the first attribute of a type
- *
- * Searches from the first attribute, without moving `message->attributes`.
- *
- * @returns The attribute, or nothing if the message has none
- */
-stun_optional_attribute_t
-stun_message_find_attribute(stun_message_t const *message,
-                            stun_attribute_type_t type);
 
 /**
  * @brief Something the application has to handle, see stun_agent_poll

@@ -103,6 +103,20 @@ static void expect_idle(stun_time_ms_t now) {
   TEST_ASSERT_FALSE(event.timeout.deadline.has_value);
 }
 
+// the next attribute of a type, skipping the others
+static stun_attribute_t expect_attribute(stun_message_t const *message,
+                                         stun_attribute_type_t type) {
+  for (auto next = stun_attribute_next(message->attributes); next.has_value;
+       next = stun_attribute_next(message->attributes)) {
+    if (next.value.type == type) {
+      return next.value;
+    }
+  }
+
+  TEST_FAIL_MESSAGE("no attribute of the type");
+  return (stun_attribute_t){};
+}
+
 // a Binding success response mapping 192.0.2.1:32853
 static void expect_bound(stun_time_ms_t now, stun_handle_t handle) {
   auto const event = stun_agent_poll(agent, now);
@@ -110,13 +124,12 @@ static void expect_bound(stun_time_ms_t now, stun_handle_t handle) {
   TEST_ASSERT_EQUAL_UINT16(handle, event.response.handle);
   TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, event.response.message.message_class);
 
-  auto const address = stun_message_find_attribute(
-      &event.response.message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
-  TEST_ASSERT_TRUE(address.has_value);
+  auto const address = expect_attribute(&event.response.message,
+                                        STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
+                           .xor_mapped_address;
   uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, address.value.xor_mapped_address.ip.addr,
-                                sizeof(ip));
-  TEST_ASSERT_EQUAL_UINT16(32853, address.value.xor_mapped_address.port);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, address.ip.addr, sizeof(ip));
+  TEST_ASSERT_EQUAL_UINT16(32853, address.port);
 }
 
 static void
@@ -135,10 +148,10 @@ static void expect_error_response(stun_time_ms_t now,
   TEST_ASSERT_EQUAL_UINT16(handle, event.response.handle);
   TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, event.response.message.message_class);
 
-  auto const error = stun_message_find_attribute(&event.response.message,
-                                                 STUN_ATTRIBUTE_ERROR_CODE);
-  TEST_ASSERT_TRUE(error.has_value);
-  TEST_ASSERT_EQUAL_UINT16(error_code, error.value.error_code);
+  TEST_ASSERT_EQUAL_UINT16(
+      error_code,
+      expect_attribute(&event.response.message, STUN_ATTRIBUTE_ERROR_CODE)
+          .error_code);
 }
 
 static void test_agent_nothing_requested() {

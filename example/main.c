@@ -119,6 +119,27 @@ static void print_address(stun_socket_address_t const *address) {
   }
 }
 
+// the agent checked that a success carries an address and an error response
+// its code
+static int print_response(stun_message_t const *message) {
+  auto const success = message->message_class == STUN_CLASS_SUCCESS;
+  for (auto next = stun_attribute_next(message->attributes); next.has_value;
+       next = stun_attribute_next(message->attributes)) {
+    if (success && next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+      print_address(&next.value.xor_mapped_address);
+      return EXIT_SUCCESS;
+    }
+
+    if (!success && next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
+      fprintf(stderr, "the server answered with error %u\n",
+              next.value.error_code);
+      return EXIT_FAILURE;
+    }
+  }
+
+  return EXIT_FAILURE;
+}
+
 int main(int argc, char *argv[]) {
   if (argc != 2 && argc != 3) {
     fprintf(stderr, "usage: %s <server> [port]\n", argv[0]);
@@ -153,24 +174,10 @@ int main(int argc, char *argv[]) {
         perror("send");
       }
       break;
-    case STUN_EVENT_RESPONSE: {
-      // the agent checked that a success carries the address and an error
-      // its code
-      auto const message = &event.response.message;
-      if (message->message_class == STUN_CLASS_SUCCESS) {
-        auto const address = stun_message_find_attribute(
-            message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
-        print_address(&address.value.xor_mapped_address);
-        status = EXIT_SUCCESS;
-      } else {
-        auto const error =
-            stun_message_find_attribute(message, STUN_ATTRIBUTE_ERROR_CODE);
-        fprintf(stderr, "the server answered with error %u\n",
-                error.value.error_code);
-      }
+    case STUN_EVENT_RESPONSE:
+      status = print_response(&event.response.message);
       running = false;
       break;
-    }
     case STUN_EVENT_FAILURE:
       switch (event.failure.reason) {
       case STUN_FAILURE_TIMEOUT:

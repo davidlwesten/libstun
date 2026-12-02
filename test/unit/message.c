@@ -132,33 +132,6 @@ static void test_message_attributes() {
   TEST_ASSERT_FALSE(stun_attribute_next(it).has_value);
 }
 
-static void test_message_find_attribute() {
-  uint8_t const data[] = {SUCCESS(44), SOFTWARE, XOR_MAPPED_ADDRESS_V6,
-                          XOR_MAPPED_ADDRESS_V4};
-  auto const parsed = parse(sizeof(data), data);
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-
-  stun_message_t const message = {
-      .message_class = parsed.header.message_class,
-      .method = parsed.header.method,
-      .attributes = &attributes,
-  };
-
-  // the first one of the type, here the IPv6 address
-  auto const address =
-      stun_message_find_attribute(&message, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
-  TEST_ASSERT_TRUE(address.has_value);
-  TEST_ASSERT_EQUAL_HEX8(0x20, address.value.xor_mapped_address.ip.addr[0]);
-
-  // searching again starts over, so the SOFTWARE before it is still found
-  TEST_ASSERT_TRUE(
-      stun_message_find_attribute(&message, STUN_ATTRIBUTE_SOFTWARE).has_value);
-
-  TEST_ASSERT_FALSE(
-      stun_message_find_attribute(&message, STUN_ATTRIBUTE_ERROR_CODE)
-          .has_value);
-}
-
 static void test_message_no_attributes() {
   uint8_t const data[] = {REQUEST(0)};
   auto const parsed = parse(sizeof(data), data);
@@ -213,7 +186,6 @@ void message_tests() {
   RUN_TEST(test_message_rejects_other_protocols);
   RUN_TEST(test_message_rejects_bad_lengths);
   RUN_TEST(test_message_attributes);
-  RUN_TEST(test_message_find_attribute);
   RUN_TEST(test_message_no_attributes);
   RUN_TEST(test_message_rejects_invalid_attributes);
   RUN_TEST(test_message_fingerprint);

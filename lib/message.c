@@ -105,22 +105,3 @@ stun_attribute_next(stun_attribute_iterator_t *iterator) {
       .value = read.attribute,
   };
 }
-
-stun_optional_attribute_t
-stun_message_find_attribute(stun_message_t const *message,
-                            stun_attribute_type_t type) {
-  assert(message);
-
-  auto const own = &message->attributes->reader;
-  stun_attribute_iterator_t it = {
-      .reader = stun_attribute_reader_init(&own->header, own->message),
-  };
-  for (auto next = stun_attribute_next(&it); next.has_value;
-       next = stun_attribute_next(&it)) {
-    if (next.value.type == type) {
-      return next;
-    }
-  }
-
-  return (stun_optional_attribute_t){};
-}
