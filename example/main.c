@@ -192,6 +192,9 @@ int main(int argc, char *argv[]) {
       }
       running = false;
       break;
+    case STUN_EVENT_INDICATION:
+      // a single Binding request has no use for them
+      break;
     case STUN_EVENT_TIMEOUT:
       receive(fd, agent, event.timeout.deadline);
       break;

@@ -64,6 +64,9 @@ while (running) {
     }
     case STUN_EVENT_FAILURE:
       // event.failure.handle timed out or got an unusable answer
+      break;
+    case STUN_EVENT_INDICATION:
+      // the server sent event.indication.message, e.g. to keep a binding alive
     case STUN_EVENT_TIMEOUT:
       break;
     }

@@ -70,8 +70,8 @@ typedef struct stun_agent stun_agent_t;
 /**
  * @brief Create a STUN agent that talks to one server
  *
- * So far the agent only takes the client's role: it sends requests and handles
- * their responses.
+ * So far the agent only takes the client's role: it sends requests, handles
+ * their responses and passes on the server's indications.
  *
  * `config.rng` is required. If `config.allocator` is left zeroed, malloc and
  * free are used.
@@ -242,6 +242,8 @@ typedef struct stun_event {
     STUN_EVENT_RESPONSE,
     /// Request `failure.handle` ended without a response for `failure.reason`
     STUN_EVENT_FAILURE,
+    /// The server sent `indication.message`, which answers nothing
+    STUN_EVENT_INDICATION,
   } type;
   union {
     struct {
@@ -261,6 +263,9 @@ typedef struct stun_event {
       stun_failure_t reason;
     } failure;
     struct {
+      stun_message_t message;
+    } indication;
+    struct {
       /// Always later than `now`. Empty if nothing is scheduled, in which case
       /// just wait for the next datagram.
       stun_optional_time_ms_t deadline;
@@ -275,8 +280,8 @@ typedef struct stun_event {
  * a datagram arrived, the deadline passed or a request was made. Then wait
  * until `timeout.deadline` or the next datagram.
  *
- * Every call invalidates the previous event's `send.data` and
- * `response.message.attributes`.
+ * Every call invalidates the previous event's `send.data`, and the attributes
+ * of its `response.message` or `indication.message`.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time
@@ -288,8 +293,9 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now);
 /**
  * @brief Hand a datagram received from the server to the agent
  *
- * Datagrams that don't answer a request in flight are ignored. The first
- * answer to a request decides it.
+ * Indications are passed on, as long as they're valid. Other datagrams that
+ * don't answer a request in flight are ignored, and the first answer to a
+ * request decides it.
  *
  * Call it once between polls, after stun_agent_poll has returned
  * STUN_EVENT_TIMEOUT, and poll the agent afterwards until it does again. Keep

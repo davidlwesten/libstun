@@ -146,9 +146,29 @@ static bool receive(stun_agent_t *agent, stun_event_t *event) {
     return false;
   }
 
+  auto const header = &parsed.header;
+  stun_message_t const message = {
+      .message_class = header->message_class,
+      .method = header->method,
+      .attributes = &agent->polled_attributes,
+  };
+
+  // indications of any method are passed on. Nothing answers them, so an
+  // invalid one is just dropped.
+  if (header->message_class == STUN_CLASS_INDICATION) {
+    if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
+      return false;
+    }
+
+    *event = (stun_event_t){
+        .type = STUN_EVENT_INDICATION,
+        .indication = {.message = message},
+    };
+    return true;
+  }
+
   // only responses answer our requests, and every request is a Binding
   // request
-  auto const header = &parsed.header;
   if ((header->message_class != STUN_CLASS_SUCCESS &&
        header->message_class != STUN_CLASS_ERROR) ||
       header->method != STUN_METHOD_BINDING) {
@@ -168,16 +188,7 @@ static bool receive(stun_agent_t *agent, stun_event_t *event) {
 
   *event = (stun_event_t){
       .type = STUN_EVENT_RESPONSE,
-      .response =
-          {
-              .handle = transaction->handle,
-              .message =
-                  {
-                      .message_class = header->message_class,
-                      .method = header->method,
-                      .attributes = &agent->polled_attributes,
-                  },
-          },
+      .response = {.handle = transaction->handle, .message = message},
   };
   *transaction = (transaction_t){};
   return true;

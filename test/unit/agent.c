@@ -447,6 +447,62 @@ static void test_agent_response_outlives_its_slot() {
   stun_agent_end(agent);
 }
 
+static uint8_t const binding_indication[] = {0x00, 0x11};
+
+static stun_message_t expect_indication(stun_time_ms_t now,
+                                        stun_method_t method) {
+  auto const event = stun_agent_poll(agent, now);
+  TEST_ASSERT_EQUAL(STUN_EVENT_INDICATION, event.type);
+  TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION,
+                    event.indication.message.message_class);
+  TEST_ASSERT_EQUAL_HEX16(method, event.indication.message.method);
+  return event.indication.message;
+}
+
+static void test_agent_indication() {
+  begin(0);
+  uint8_t const software[] = {0x80, 0x22, 0, 3, 'a', 'b', 'c', 0};
+  receive(binding_indication, (transaction_id_t){}, sizeof(software), software);
+  auto const message = expect_indication(0, STUN_METHOD_BINDING);
+  auto const next = stun_attribute_next(message.attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(message.attributes).has_value);
+  expect_idle(0);
+
+  // of a method we don't know too
+  uint8_t const other_indication[] = {0x00, 0x12};
+  receive(other_indication, (transaction_id_t){}, 0, software);
+  expect_indication(10, 0x002);
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_agent_ignores_invalid_indications() {
+  begin(0);
+  // an attribute we'd have to understand
+  uint8_t const unknown[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
+  receive(binding_indication, (transaction_id_t){}, sizeof(unknown), unknown);
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_agent_indications_answer_nothing() {
+  begin(0);
+  auto const handle = request();
+  auto const id = expect_send(0);
+
+  // with the request's transaction ID
+  receive(binding_indication, id, sizeof(xor_mapped_address),
+          xor_mapped_address);
+  expect_indication(10, STUN_METHOD_BINDING);
+  expect_timeout(10, 500);
+
+  respond(id);
+  expect_bound(20, handle);
+  stun_agent_end(agent);
+}
+
 static void test_agent_rng_fails() {
   begin(0);
   rng_fails = true;
@@ -483,6 +539,9 @@ void agent_tests() {
   RUN_TEST(test_agent_at_capacity);
   RUN_TEST(test_agent_handles_not_reused_right_away);
   RUN_TEST(test_agent_response_outlives_its_slot);
+  RUN_TEST(test_agent_indication);
+  RUN_TEST(test_agent_ignores_invalid_indications);
+  RUN_TEST(test_agent_indications_answer_nothing);
   RUN_TEST(test_agent_rng_fails);
   RUN_TEST(test_agent_end_in_flight);
 }
