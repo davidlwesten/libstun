@@ -162,15 +162,14 @@ enum {
 /**
  * @brief The types of attribute we know
  *
- * These aren't the types on the wire. Attributes of other types come as
- * STUN_ATTRIBUTE_UNKNOWN, with their wire type.
+ * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
+ * type.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
   STUN_ATTRIBUTE_ERROR_CODE,
   STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
   STUN_ATTRIBUTE_SOFTWARE,
-  /// Carries no value: reading it already checked it
   STUN_ATTRIBUTE_FINGERPRINT,
 } stun_attribute_type_t;
 
@@ -188,6 +187,8 @@ typedef struct stun_attribute {
     uint16_t error_code;
     /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
     stun_bytes_t software;
+    /// As on the wire: the CRC-32 of the message before it
+    uint32_t fingerprint;
   };
 } stun_attribute_t;
 

@@ -277,7 +277,9 @@ static void test_attribute_fingerprint() {
   uint8_t const alone[] = {FINGERPRINT_OF_HEADER};
   auto it =
       reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(alone), alone);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, read_attribute(&it).type);
+  auto fingerprint = read_attribute(&it);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.type);
+  TEST_ASSERT_EQUAL_HEX32(0x5C81CEC3, fingerprint.fingerprint);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
                     stun_attribute_reader_next(&it).status);
 
@@ -285,7 +287,9 @@ static void test_attribute_fingerprint() {
   uint8_t const last[] = {SOFTWARE, 0x80, 0x28, 0, 4, 0x19, 0x84, 0x42, 0x54};
   it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(last), last);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, read_attribute(&it).type);
+  fingerprint = read_attribute(&it);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.type);
+  TEST_ASSERT_EQUAL_HEX32(0x19844254, fingerprint.fingerprint);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
                     stun_attribute_reader_next(&it).status);
 }

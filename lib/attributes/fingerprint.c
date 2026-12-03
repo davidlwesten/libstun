@@ -27,6 +27,10 @@ stun_attribute_parse_fingerprint(stun_wire_attribute_t const *attribute,
 
   return (stun_attribute_read_result_t){
       .status = STUN_ATTRIBUTE_READ_ATTRIBUTE,
-      .attribute = {.type = STUN_ATTRIBUTE_FINGERPRINT},
+      .attribute =
+          {
+              .type = STUN_ATTRIBUTE_FINGERPRINT,
+              .fingerprint = fingerprint.crc,
+          },
   };
 }

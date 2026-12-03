@@ -171,6 +171,7 @@ static void test_message_fingerprint() {
   auto const fingerprint = stun_attribute_next(&attributes);
   TEST_ASSERT_TRUE(fingerprint.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
+  TEST_ASSERT_EQUAL_HEX32(0x7D281F59, fingerprint.value.fingerprint);
 
   // and one that doesn't match isn't STUN
   data[sizeof(data) - 1] ^= 1;
