@@ -122,6 +122,17 @@ port:
 ./build/example/stunc 192.0.2.1 3478
 ```
 
+The second example classifies the NAT in front of us. With one server it
+reports the mapped address, with two it asks both over the same socket and
+compares what they saw, the way RFC 3489 does. `-4` and `-6` pick the address
+family, without either it follows the servers:
+
+```sh
+./build/example/stun-nat stun.example.org
+./build/example/stun-nat -4 stun1.example.org stun2.example.org
+./build/example/stun-nat -6 '[2001:db8::1]:13478'
+```
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
