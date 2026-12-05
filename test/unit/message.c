@@ -23,29 +23,64 @@ static stun_message_parse_result_t parse(size_t size, uint8_t const data[]) {
 
 static stun_transaction_id_t const transaction_id = {{TRANSACTION_ID}};
 
-static void test_message_write() {
-  uint8_t buffer[24] = {[20] = 0xAA};
-  auto const size = stun_message_write(
-      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+static void test_message_build() {
+  uint8_t buffer[32] = {[28] = 0xAA};
+  auto builder =
+      stun_message_builder_begin((view_t){.size = sizeof(buffer), .data = buffer},
+                                 STUN_CLASS_REQUEST, STUN_METHOD_BINDING,
+                                 &transaction_id);
+  auto const size = stun_message_builder_end(&builder);
+  TEST_ASSERT_EQUAL_size_t(28, size);
 
-  // no attributes, and nothing past the header
-  uint8_t const expected[] = {0x00, 0x01, 0, 0, COOKIE, TRANSACTION_ID, 0xAA};
-  TEST_ASSERT_EQUAL_size_t(20, size);
+  // its header and FINGERPRINT, and nothing past it
+  uint8_t const expected[] = {0x00, 0x01, 0, 0x08, COOKIE, TRANSACTION_ID,
+                              0x80, 0x28, 0, 4, 0xFD, 0xF6, 0xAE, 0x02};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
+  TEST_ASSERT_EQUAL_HEX8(0xAA, buffer[28]);
+
+  // and it parses back
+  auto const parsed =
+      stun_message_parse((const_view_t){.size = size, .data = buffer},
+                         &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, parsed.header.method);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
+                                parsed.header.transaction_id.bytes,
+                                sizeof(transaction_id.bytes));
+
+  // the FINGERPRINT checks the message up to it
+  auto const fingerprint = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(fingerprint.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
 }
 
-static void test_message_write_interleaves_class_and_method() {
-  uint8_t buffer[20];
+static void test_message_build_interleaves_class_and_method() {
+  uint8_t buffer[28];
   auto const dst = (view_t){.size = sizeof(buffer), .data = buffer};
 
-  stun_message_write(dst, STUN_CLASS_ERROR, 0xFFF, &transaction_id);
+  auto builder =
+      stun_message_builder_begin(dst, STUN_CLASS_ERROR, 0xFFF, &transaction_id);
+  stun_message_builder_end(&builder);
   TEST_ASSERT_EQUAL_HEX8(0x3F, buffer[0]);
   TEST_ASSERT_EQUAL_HEX8(0xFF, buffer[1]);
 
-  stun_message_write(dst, STUN_CLASS_INDICATION, 0x081, &transaction_id);
+  builder = stun_message_builder_begin(dst, STUN_CLASS_INDICATION, 0x081,
+                                       &transaction_id);
+  stun_message_builder_end(&builder);
   TEST_ASSERT_EQUAL_HEX8(0x02, buffer[0]);
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
+}
+
+static void test_message_build_rejects_a_message_that_doesnt_fit() {
+  // the header fits, the FINGERPRINT doesn't
+  uint8_t buffer[24];
+  auto builder =
+      stun_message_builder_begin((view_t){.size = sizeof(buffer), .data = buffer},
+                                 STUN_CLASS_REQUEST, STUN_METHOD_BINDING,
+                                 &transaction_id);
+  TEST_ASSERT_EQUAL_size_t(0, stun_message_builder_end(&builder));
 }
 
 static void test_message_parse() {
@@ -180,8 +215,9 @@ static void test_message_fingerprint() {
 }
 
 void message_tests() {
-  RUN_TEST(test_message_write);
-  RUN_TEST(test_message_write_interleaves_class_and_method);
+  RUN_TEST(test_message_build);
+  RUN_TEST(test_message_build_interleaves_class_and_method);
+  RUN_TEST(test_message_build_rejects_a_message_that_doesnt_fit);
   RUN_TEST(test_message_parse);
   RUN_TEST(test_message_parse_class_and_method);
   RUN_TEST(test_message_rejects_other_protocols);

@@ -5,9 +5,13 @@
 #include <errno.h>
 #include <string.h>
 
+#include "message.h"
 #include "runner.h"
 
 static stun_agent_t *agent;
+
+// the last parsed send's attributes
+static stun_attribute_iterator_t attributes;
 
 static uint8_t next_random;
 static bool rng_fails;
@@ -53,9 +57,18 @@ typedef struct transaction_id {
 static transaction_id_t expect_send(stun_time_ms_t now) {
   auto const event = stun_agent_poll(agent, now);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
-  TEST_ASSERT_EQUAL_size_t(20, event.send.size);
-  uint8_t const header[] = {0x00, 0x01, 0, 0, 0x21, 0x12, 0xA4, 0x42};
+  TEST_ASSERT_EQUAL_size_t(28, event.send.size);
+  uint8_t const header[] = {0x00, 0x01, 0, 0x08, 0x21, 0x12, 0xA4, 0x42};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(header, event.send.data, sizeof(header));
+
+  // its FINGERPRINT checks the message up to it
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = event.send.size, .data = event.send.data},
+      &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  auto const fingerprint = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(fingerprint.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
 
   transaction_id_t id;
   memcpy(id.bytes, event.send.data + 8, sizeof(id.bytes));
