@@ -1,7 +1,9 @@
 #include <byo/stun/stun.h>
 
+#include "header.h"
 #include "message.h"
 #include "retransmit.h"
+#include "stun_wire_gen.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -13,8 +15,9 @@
 
 static constexpr uint16_t DEFAULT_CAPACITY = 8;
 
-// a Binding request without attributes is just the header
-static constexpr size_t BINDING_REQUEST_SIZE = 20;
+// a Binding request is its header and FINGERPRINT
+static constexpr size_t BINDING_REQUEST_SIZE =
+    STUN_HEADER_SIZE + 4 + STUN_WIRE_FINGERPRINT_MIN_SIZE;
 
 typedef struct transaction {
   /// 0 while the slot is free
@@ -220,14 +223,16 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       }
       break;
     case STUN_RETRANSMIT_DUE: {
-      auto const size = stun_message_write(
+      auto builder = stun_message_builder_begin(
           (view_t){.size = sizeof(agent->outgoing_data),
                    .data = agent->outgoing_data},
           STUN_CLASS_REQUEST, STUN_METHOD_BINDING, &transaction->id);
+      [[maybe_unused]] bool const fits = stun_message_builder_end(&builder);
+      assert(fits);
       stun_retransmit_advance(&transaction->retransmit, now);
       return (stun_event_t){
           .type = STUN_EVENT_SEND,
-          .send = {.size = size, .data = agent->outgoing_data},
+          .send = {.size = builder.size, .data = agent->outgoing_data},
       };
     }
     case STUN_RETRANSMIT_GAVE_UP:

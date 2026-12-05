@@ -1,5 +1,6 @@
 #include "message.h"
 
+#include "crc32.h"
 #include "stun_wire_gen.h"
 
 #include <assert.h>
@@ -65,31 +66,80 @@ stun_message_parse(const_view_t datagram,
   };
 }
 
-size_t stun_message_write(view_t dst,
-                          stun_class_t message_class,
-                          stun_method_t method,
-                          stun_transaction_id_t const *transaction_id) {
-  assert(dst.data);
+stun_message_builder_t
+stun_message_builder_begin(view_t buffer,
+                           stun_class_t message_class,
+                           stun_method_t method,
+                           stun_transaction_id_t const *transaction_id) {
+  assert(buffer.data);
+  assert(buffer.size >= STUN_HEADER_SIZE);
   assert(method <= METHOD_MAX);
   assert(transaction_id);
 
+  // the header alone, whose length `end` sets once it knows how big the
+  // message is
   auto const c = (unsigned)message_class;
-  struct stun_wire_message message = {
+  struct stun_wire_message wire = {
       .method_high = (uint8_t)(method >> METHOD_HIGH_SHIFT),
       .class_high = (uint8_t)(c >> 1),
       .method_mid = (uint8_t)(method >> METHOD_MID_SHIFT & METHOD_MID_MASK),
       .class_low = (uint8_t)(c & 1),
       .method_low = (uint8_t)(method & METHOD_LOW_MASK),
   };
-  memcpy(message.transaction_id, transaction_id->bytes,
-         sizeof(message.transaction_id));
+  memcpy(wire.transaction_id, transaction_id->bytes,
+         sizeof(wire.transaction_id));
 
   size_t written = 0;
   [[maybe_unused]] auto const status =
-      stun_wire_message_encode(&message, dst.data, dst.size, &written);
+      stun_wire_message_encode(&wire, buffer.data, buffer.size, &written);
   assert(status == STUN_WIRE_OK);
 
-  return written;
+  return (stun_message_builder_t){
+      .buffer = buffer,
+      .size = written,
+  };
+}
+
+bool stun_message_builder_end(stun_message_builder_t *builder) {
+  assert(builder);
+
+  auto const buffer = builder->buffer;
+  auto const size = builder->size;
+  // the FINGERPRINT attribute's type and length, before its value
+  constexpr size_t ATTRIBUTE_HEADER_SIZE = 4;
+  if (size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE >
+      buffer.size) {
+    return false;
+  }
+
+  // the length counts the FINGERPRINT, and the CRC covers the message as it
+  // will be sent, so it's set before the CRC is computed
+  auto const length =
+      (uint16_t)(size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE -
+                 STUN_HEADER_SIZE);
+  buffer.data[2] = (uint8_t)(length >> 8);
+  buffer.data[3] = (uint8_t)length;
+
+  auto const type = STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT;
+  buffer.data[size] = (uint8_t)(type >> 8);
+  buffer.data[size + 1] = (uint8_t)type;
+  buffer.data[size + 2] = (uint8_t)(STUN_WIRE_FINGERPRINT_MIN_SIZE >> 8);
+  buffer.data[size + 3] = (uint8_t)STUN_WIRE_FINGERPRINT_MIN_SIZE;
+
+  auto const crc =
+      stun_crc32((const_view_t){.data = buffer.data, .size = size});
+  struct stun_wire_fingerprint const fingerprint = {
+      .crc = crc ^ STUN_FINGERPRINT_XOR,
+  };
+
+  size_t written = 0;
+  [[maybe_unused]] auto const status = stun_wire_fingerprint_encode(
+      &fingerprint, buffer.data + size + ATTRIBUTE_HEADER_SIZE,
+      buffer.size - size - ATTRIBUTE_HEADER_SIZE, &written);
+  assert(status == STUN_WIRE_OK);
+
+  builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE;
+  return true;
 }
 
 stun_optional_attribute_t
