@@ -157,7 +157,12 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  auto const request = stun_agent_request(agent, STUN_METHOD_BINDING);
+  // borrowed until the request's last event is polled, so it outlives the loop
+  uint8_t buffer_bytes[256];
+  auto const request = stun_agent_request(
+      agent,
+      (stun_buffer_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
+      STUN_METHOD_BINDING, 0, nullptr);
   if (!request.has_value) {
     fprintf(stderr, "stun_agent_request: %s\n", strerror(request.error));
     return EXIT_FAILURE;

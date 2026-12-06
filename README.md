@@ -40,7 +40,13 @@ datagram or the deadline:
 stun_agent_t *agent =
     stun_agent_begin((stun_config_t){.rng = {.fill = fill_random}});
 
-auto const request = stun_agent_request(agent, STUN_METHOD_BINDING);
+// the request's bytes go here, borrowed until the request's last event
+uint8_t buffer[256];
+
+// with the attributes to send, in order; none here
+auto const request = stun_agent_request(
+    agent, (stun_buffer_t){.size = sizeof(buffer), .data = buffer},
+    STUN_METHOD_BINDING, 0, nullptr);
 
 while (running) {
   stun_event_t event;

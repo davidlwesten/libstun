@@ -3,7 +3,6 @@
 #include "header.h"
 #include "message.h"
 #include "retransmit.h"
-#include "stun_wire_gen.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -15,22 +14,19 @@
 
 static constexpr uint16_t DEFAULT_CAPACITY = 8;
 
-// a request is its header and FINGERPRINT
-static constexpr size_t REQUEST_SIZE =
-    STUN_HEADER_SIZE + 4 + STUN_WIRE_FINGERPRINT_MIN_SIZE;
-
 typedef struct transaction {
   /// 0 while the slot is free
   stun_handle_t handle;
-  stun_method_type_t method;
   stun_transaction_id_t id;
   stun_retransmit_t retransmit;
+  /// The request's bytes in the caller's buffer, built once when the request
+  /// is made and sent again for every retransmission
+  view_t request;
 } transaction_t;
 
 struct stun_agent {
   stun_config_t config;
   stun_handle_t last_handle;
-  uint8_t outgoing_data[REQUEST_SIZE];
   /// The datagram handed over since the last poll, empty if there's none
   const_view_t received;
   /// The polled message's, until the next poll
@@ -94,8 +90,18 @@ static stun_handle_t next_handle(stun_agent_t *agent) {
 }
 
 stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
-                                          stun_method_type_t method) {
+                                          stun_buffer_t buffer,
+                                          stun_method_type_t method,
+                                          size_t count,
+                                          stun_attribute_t const attributes[]) {
   assert(agent);
+  assert(buffer.data);
+  assert(count == 0 || attributes);
+
+  // the builder needs room for at least the header
+  if (buffer.size < STUN_HEADER_SIZE) {
+    return (stun_handle_or_error_t){.has_value = false, .error = EMSGSIZE};
+  }
 
   auto const transaction = find_transaction(agent, 0);
   if (!transaction) {
@@ -108,10 +114,29 @@ stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
     return (stun_handle_or_error_t){.has_value = false, .error = EIO};
   }
 
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = buffer.size, .data = buffer.data}, STUN_CLASS_REQUEST,
+      method, &id);
+
+  for (size_t i = 0; i < count; ++i) {
+    switch (stun_message_builder_write(&builder, &attributes[i])) {
+    case STUN_MESSAGE_BUILDER_WRITTEN:
+      break;
+    case STUN_MESSAGE_BUILDER_UNSUPPORTED:
+      return (stun_handle_or_error_t){.has_value = false, .error = EINVAL};
+    case STUN_MESSAGE_BUILDER_NO_SPACE:
+      return (stun_handle_or_error_t){.has_value = false, .error = EMSGSIZE};
+    }
+  }
+
+  if (!stun_message_builder_end(&builder)) {
+    return (stun_handle_or_error_t){.has_value = false, .error = EMSGSIZE};
+  }
+
   *transaction = (transaction_t){
       .handle = next_handle(agent),
-      .method = method,
       .id = id,
+      .request = {.size = builder.size, .data = buffer.data},
   };
   return (stun_handle_or_error_t){.has_value = true,
                                   .value = transaction->handle};
@@ -222,19 +247,13 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
         };
       }
       break;
-    case STUN_RETRANSMIT_DUE: {
-      auto builder = stun_message_builder_begin(
-          (view_t){.size = sizeof(agent->outgoing_data),
-                   .data = agent->outgoing_data},
-          STUN_CLASS_REQUEST, transaction->method, &transaction->id);
-      [[maybe_unused]] bool const fits = stun_message_builder_end(&builder);
-      assert(fits);
+    case STUN_RETRANSMIT_DUE:
       stun_retransmit_advance(&transaction->retransmit, now);
       return (stun_event_t){
           .type = STUN_EVENT_SEND,
-          .send = {.size = builder.size, .data = agent->outgoing_data},
+          .send = {.size = transaction->request.size,
+                   .data = transaction->request.data},
       };
-    }
     case STUN_RETRANSMIT_GAVE_UP:
       return fail(transaction, STUN_FAILURE_TIMEOUT);
     }

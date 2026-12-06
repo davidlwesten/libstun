@@ -31,6 +31,17 @@ typedef struct stun_bytes {
   uint8_t const *data;
 } stun_bytes_t;
 
+/**
+ * @brief A buffer the caller lends to the library, which writes into it
+ *
+ * The function that takes it says how long the library keeps referring to it,
+ * and the caller must keep it alive until then.
+ */
+typedef struct stun_buffer {
+  size_t size;
+  uint8_t *data;
+} stun_buffer_t;
+
 typedef struct stun_ip_address {
   /// IPv4 addresses are IPv4-mapped, ::ffff:a.b.c.d
   uint8_t addr[16];
@@ -103,23 +114,6 @@ typedef enum stun_method_type {
 } stun_method_type_t;
 
 /**
- * @brief Send a request and get back a handle for its response
- *
- * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
- * away, without waiting for each other.
- *
- * The application should poll the agent afterwards, see stun_agent_poll.
- *
- * @param[in] agent  The agent to ask
- * @param[in] method A method, e.g. STUN_METHOD_BINDING
- *
- * @returns The handle, or an error (ENOBUFS if the agent is at capacity, EIO
- *          if the RNG failed)
- */
-stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
-                                          stun_method_type_t method);
-
-/**
  * @brief The error codes RFC 8489 defines
  *
  * Servers can send others too.
@@ -183,6 +177,40 @@ typedef struct stun_attribute {
   };
 } stun_attribute_t;
 
+/**
+ * @brief Send a request with its attributes and get back a handle for its
+ *        response
+ *
+ * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
+ * away, without waiting for each other. The attributes are sent in the order
+ * they're given and borrowed for the call only.
+ *
+ * The message is built into `buffer` once, and STUN_EVENT_SEND points into it
+ * for the first send and every retransmission. `buffer` is borrowed until the
+ * request's last event is polled, or until stun_agent_end, and its contents
+ * are unspecified when this returns an error.
+ *
+ * The application should poll the agent afterwards, see stun_agent_poll.
+ *
+ * @param[in] agent      The agent to ask
+ * @param[out] buffer    Where the message is built. No attribute value may
+ *                       point into it, since building copies them
+ * @param[in] method     A method, e.g. STUN_METHOD_BINDING
+ * @param[in] count      How many of `attributes` to send, which may be 0 with
+ *                       `attributes` null
+ * @param[in] attributes The attributes, in the order they're sent
+ *
+ * @returns The handle, or an error: ENOBUFS if the agent is at capacity, EIO
+ *          if the RNG failed, EINVAL for an attribute type it can't build
+ *          (everything but SOFTWARE, or a SOFTWARE too long for the parser),
+ *          EMSGSIZE if the message doesn't fit in `buffer`
+ */
+stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
+                                          stun_buffer_t buffer,
+                                          stun_method_type_t method,
+                                          size_t count,
+                                          stun_attribute_t const attributes[]);
+
 typedef struct stun_optional_attribute {
   bool has_value;
   stun_attribute_t value;
@@ -239,9 +267,10 @@ typedef struct stun_event {
   union {
     struct {
       size_t size;
-      /// Points into the agent and is only valid until the next poll. Copy
-      /// it if you want to send it later. If sending fails, it's fine to just
-      /// drop it, the retransmission is already scheduled.
+      /// Points into the buffer lent to stun_agent_request, and retransmissions
+      /// send the same bytes from the same place. Valid until the request's
+      /// last event. If sending fails, it's fine to just drop it, the
+      /// retransmission is already scheduled.
       uint8_t const *data;
     } send;
     struct {
@@ -271,8 +300,9 @@ typedef struct stun_event {
  * a datagram arrived, the deadline passed or a request was made. Then wait
  * until `timeout.deadline` or the next datagram.
  *
- * Every call invalidates the previous event's `send.data`, and the attributes
- * of its `response.message` or `indication.message`.
+ * Every call invalidates the attributes of its `response.message` or
+ * `indication.message`. An event's `send.data` stays valid until that request's
+ * last event, see stun_agent_request.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time

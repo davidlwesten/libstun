@@ -142,6 +142,8 @@ static endpoint_t resolve(server_t const *server, int family) {
 typedef struct probe {
   server_t server;
   stun_agent_t *agent;
+  /// The request's bytes, borrowed by the agent until its last event
+  uint8_t buffer[256];
   struct sockaddr_storage peer;
   socklen_t peer_length;
   /// True while the request is in flight
@@ -308,7 +310,10 @@ static int classify(int fd,
     }
 
     auto const request =
-        stun_agent_request(probes[i].agent, STUN_METHOD_BINDING);
+        stun_agent_request(probes[i].agent,
+                           (stun_buffer_t){.size = sizeof(probes[i].buffer),
+                                           .data = probes[i].buffer},
+                           STUN_METHOD_BINDING, 0, nullptr);
     if (!request.has_value) {
       fprintf(stderr, "stun_agent_request: %s\n", strerror(request.error));
       exit(EXIT_FAILURE);

@@ -21,6 +21,11 @@ static bool rng_fails;
 static uint8_t datagrams[8][64];
 static size_t datagram_count;
 
+// the buffers requests are built into, each kept for the whole test since the
+// agent refers to them until the request's last event
+static uint8_t buffers[8][64];
+static size_t buffer_count;
+
 // a counter, so every transaction ID differs
 static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
   if (rng_fails) {
@@ -37,13 +42,22 @@ static void begin(uint16_t capacity) {
   next_random = 0;
   rng_fails = false;
   datagram_count = 0;
+  buffer_count = 0;
   agent = stun_agent_begin(
       (stun_config_t){.rng = {.fill = fill}, .capacity = capacity});
   TEST_ASSERT_NOT_NULL(agent);
 }
 
+static stun_buffer_t next_buffer(void) {
+  TEST_ASSERT_LESS_THAN_size_t(sizeof(buffers) / sizeof(buffers[0]),
+                               buffer_count);
+  return (stun_buffer_t){.size = sizeof(buffers[0]),
+                         .data = buffers[buffer_count++]};
+}
+
 static stun_handle_t request() {
-  auto const handle = stun_agent_request(agent, STUN_METHOD_BINDING);
+  auto const handle =
+      stun_agent_request(agent, next_buffer(), STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_TRUE(handle.has_value);
   TEST_ASSERT_NOT_EQUAL(0, handle.value);
   return handle.value;
@@ -417,7 +431,8 @@ static void test_agent_at_capacity() {
   begin(2);
   request();
   auto const second = request();
-  auto const full = stun_agent_request(agent, STUN_METHOD_BINDING);
+  auto const full =
+      stun_agent_request(agent, next_buffer(), STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_FALSE(full.has_value);
   TEST_ASSERT_EQUAL_INT(ENOBUFS, full.error);
 
@@ -425,9 +440,170 @@ static void test_agent_at_capacity() {
   expect_send(0);
   auto const id = expect_send(0);
   respond(id);
-  TEST_ASSERT_FALSE(stun_agent_request(agent, STUN_METHOD_BINDING).has_value);
+  TEST_ASSERT_FALSE(
+      stun_agent_request(agent, next_buffer(), STUN_METHOD_BINDING, 0, nullptr)
+          .has_value);
   expect_bound(10, second);
   request();
+  stun_agent_end(agent);
+}
+
+// a Binding request carrying SOFTWARE "abc", transaction ID 0 to 11
+static uint8_t const software_request[] = {
+    0x00, 0x01, 0,    0x10, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x01, 0x02, 0x03,
+    0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x80, 0x22, 0,    3,
+    'a',  'b',  'c',  0,    0x80, 0x28, 0,    4,    0x3C, 0x63, 0xF5, 0xD1,
+};
+
+static stun_attribute_t software(uint8_t const value[], size_t size) {
+  return (stun_attribute_t){
+      .type = STUN_ATTRIBUTE_SOFTWARE,
+      .software = {size, value},
+  };
+}
+
+static void test_agent_sends_attributes() {
+  begin(0);
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  auto const buffer = next_buffer();
+  auto const handle =
+      stun_agent_request(agent, buffer, STUN_METHOD_BINDING, 1, &attr);
+  TEST_ASSERT_TRUE(handle.has_value);
+
+  auto const event = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
+  // sent from the buffer the caller lent
+  TEST_ASSERT_EQUAL_PTR(buffer.data, event.send.data);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request, event.send.data,
+                                sizeof(software_request));
+
+  // it parses back with the same SOFTWARE value
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = event.send.size, .data = event.send.data},
+      &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.software.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.software.data, sizeof(value));
+
+  // and it works as a request all the same
+  transaction_id_t id;
+  memcpy(id.bytes, event.send.data + 8, sizeof(id.bytes));
+  expect_timeout(499, 500);
+  respond(id);
+  expect_bound(500, handle.value);
+  stun_agent_end(agent);
+}
+
+static void test_agent_retransmits_attributes_unchanged() {
+  begin(0);
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  auto const buffer = next_buffer();
+  auto const handle =
+      stun_agent_request(agent, buffer, STUN_METHOD_BINDING, 1, &attr);
+  TEST_ASSERT_TRUE(handle.has_value);
+
+  auto const first = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
+  expect_timeout(499, 500);
+  auto const again = stun_agent_poll(agent, 500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
+
+  // built once into the caller's buffer, so the same bytes from the same
+  // place every time
+  TEST_ASSERT_EQUAL_PTR(buffer.data, first.send.data);
+  TEST_ASSERT_EQUAL_PTR(buffer.data, again.send.data);
+  TEST_ASSERT_EQUAL_size_t(sizeof(software_request), again.send.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(first.send.data, again.send.data,
+                                again.send.size);
+
+  transaction_id_t id;
+  memcpy(id.bytes, first.send.data + 8, sizeof(id.bytes));
+  respond(id);
+  expect_bound(600, handle.value);
+  stun_agent_end(agent);
+}
+
+static void test_agent_rejects_attributes_it_cant_build() {
+  begin(0);
+
+  // FINGERPRINT, which the agent adds itself
+  auto const fingerprint =
+      stun_agent_request(agent, next_buffer(), STUN_METHOD_BINDING, 1,
+                         &(stun_attribute_t){
+                             .type = STUN_ATTRIBUTE_FINGERPRINT,
+                             .fingerprint = 0,
+                         });
+  TEST_ASSERT_FALSE(fingerprint.has_value);
+  TEST_ASSERT_EQUAL_INT(EINVAL, fingerprint.error);
+
+  // one with no build function
+  auto const unknown =
+      stun_agent_request(agent, next_buffer(), STUN_METHOD_BINDING, 1,
+                         &(stun_attribute_t){
+                             .type = STUN_ATTRIBUTE_UNKNOWN,
+                             .unknown = {.wire_type = 0x7FFF},
+                         });
+  TEST_ASSERT_FALSE(unknown.has_value);
+  TEST_ASSERT_EQUAL_INT(EINVAL, unknown.error);
+
+  // a SOFTWARE the parser would reject
+  uint8_t value[764] = {};
+  stun_attribute_t const oversized = software(value, sizeof(value));
+  auto const too_long = stun_agent_request(agent, next_buffer(),
+                                           STUN_METHOD_BINDING, 1, &oversized);
+  TEST_ASSERT_FALSE(too_long.has_value);
+  TEST_ASSERT_EQUAL_INT(EINVAL, too_long.error);
+
+  // the failed requests left their slots free
+  request();
+  expect_send(0);
+  stun_agent_end(agent);
+}
+
+static void test_agent_rejects_requests_that_dont_fit() {
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const abc = software(value, sizeof(value));
+
+  // a buffer too small for the header can't hold a message
+  begin(0);
+  uint8_t tiny[4];
+  auto const too_tiny = stun_agent_request(
+      agent, (stun_buffer_t){.size = sizeof(tiny), .data = tiny},
+      STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_FALSE(too_tiny.has_value);
+  TEST_ASSERT_EQUAL_INT(EMSGSIZE, too_tiny.error);
+  stun_agent_end(agent);
+
+  // a 28-byte buffer fits a bare request but not SOFTWARE "abc"
+  begin(0);
+  uint8_t tight[28];
+  auto const too_small = stun_agent_request(
+      agent, (stun_buffer_t){.size = sizeof(tight), .data = tight},
+      STUN_METHOD_BINDING, 1, &abc);
+  TEST_ASSERT_FALSE(too_small.has_value);
+  TEST_ASSERT_EQUAL_INT(EMSGSIZE, too_small.error);
+
+  // the failed request left its slot free
+  request();
+  expect_send(0);
+  stun_agent_end(agent);
+
+  // 36 bytes fit it exactly
+  begin(0);
+  uint8_t exact[36];
+  auto const fits = stun_agent_request(
+      agent, (stun_buffer_t){.size = sizeof(exact), .data = exact},
+      STUN_METHOD_BINDING, 1, &abc);
+  TEST_ASSERT_TRUE(fits.has_value);
+  auto const event = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request, event.send.data,
+                                sizeof(software_request));
   stun_agent_end(agent);
 }
 
@@ -517,7 +693,8 @@ static void test_agent_indications_answer_nothing() {
 static void test_agent_rng_fails() {
   begin(0);
   rng_fails = true;
-  auto const handle = stun_agent_request(agent, STUN_METHOD_BINDING);
+  auto const handle =
+      stun_agent_request(agent, next_buffer(), STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_FALSE(handle.has_value);
   TEST_ASSERT_EQUAL_INT(EIO, handle.error);
   expect_idle(0);
@@ -548,6 +725,10 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_other_messages);
   RUN_TEST(test_agent_ignores_garbage);
   RUN_TEST(test_agent_at_capacity);
+  RUN_TEST(test_agent_sends_attributes);
+  RUN_TEST(test_agent_retransmits_attributes_unchanged);
+  RUN_TEST(test_agent_rejects_attributes_it_cant_build);
+  RUN_TEST(test_agent_rejects_requests_that_dont_fit);
   RUN_TEST(test_agent_handles_not_reused_right_away);
   RUN_TEST(test_agent_response_outlives_its_slot);
   RUN_TEST(test_agent_indication);
