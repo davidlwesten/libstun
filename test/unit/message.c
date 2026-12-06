@@ -3,6 +3,7 @@
 #include "message.h"
 #include "runner.h"
 #include "samples.h"
+#include "stun_wire_gen.h"
 
 // the last parsed message's
 static stun_attribute_iterator_t attributes;
@@ -24,19 +25,18 @@ static stun_message_parse_result_t parse(size_t size, uint8_t const data[]) {
 static stun_transaction_id_t const transaction_id = {{TRANSACTION_ID}};
 
 static void test_message_build() {
-  uint8_t buffer[32] = {[28] = 0xAA};
+  uint8_t buffer[32];
   auto builder = stun_message_builder_begin(
       (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
       STUN_METHOD_BINDING, &transaction_id);
   TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
   TEST_ASSERT_EQUAL_size_t(28, builder.size);
 
-  // its header and FINGERPRINT, and nothing past it
+  // its header and FINGERPRINT
   uint8_t const expected[] = {0x00,           0x01, 0,    0x08, COOKIE,
                               TRANSACTION_ID, 0x80, 0x28, 0,    4,
                               0xFD,           0xF6, 0xAE, 0x02};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
-  TEST_ASSERT_EQUAL_HEX8(0xAA, buffer[28]);
 
   // and it parses back
   auto const parsed = stun_message_parse(
@@ -72,6 +72,102 @@ static void test_message_build_interleaves_class_and_method() {
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 }
 
+static void test_message_build_software() {
+  uint8_t buffer[48];
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const software = {
+      .type = STUN_ATTRIBUTE_SOFTWARE,
+      .software = {sizeof(value), value},
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &software));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  TEST_ASSERT_EQUAL_size_t(36, builder.size);
+
+  // its header, SOFTWARE "abc" padded to 4 bytes, and the FINGERPRINT
+  uint8_t const expected[] = {
+      0x00, 0x01, 0,    0x10, COOKIE, TRANSACTION_ID, 0x80, 0x22, 0,
+      3,    'a',  'b',  'c',  0,      0x80,           0x28, 0,    4,
+      0x0B, 0x42, 0x76, 0x9E,
+  };
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
+
+  // and it parses back with the same value
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = builder.size, .data = buffer}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.software.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.software.data, sizeof(value));
+
+  auto const fingerprint = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(fingerprint.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+}
+
+static void test_message_build_write_rejects_unsupported_types() {
+  uint8_t buffer[28];
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+
+  stun_attribute_t const fingerprint = {
+      .type = STUN_ATTRIBUTE_FINGERPRINT,
+      .fingerprint = 0,
+  };
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &fingerprint));
+
+  stun_attribute_t const unknown = {
+      .type = STUN_ATTRIBUTE_UNKNOWN,
+      .unknown = {.wire_type = 0x7FFF},
+  };
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &unknown));
+
+  // a type outside the enum, which must not append as an empty value
+  stun_attribute_t const out_of_range = {
+      .type = (stun_attribute_type_t)(STUN_ATTRIBUTE_FINGERPRINT + 1),
+  };
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &out_of_range));
+
+  // the builder is unchanged
+  TEST_ASSERT_EQUAL_size_t(STUN_HEADER_SIZE, builder.size);
+}
+
+static void test_message_build_write_rejects_what_doesnt_fit() {
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const software = {
+      .type = STUN_ATTRIBUTE_SOFTWARE,
+      .software = {sizeof(value), value},
+  };
+
+  // no room left for the attribute's header
+  uint8_t small[23];
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(small), .data = small}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_NO_SPACE,
+                    stun_message_builder_write(&builder, &software));
+
+  // the value fits, but its padding doesn't
+  uint8_t tight[27];
+  builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(tight), .data = tight}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_NO_SPACE,
+                    stun_message_builder_write(&builder, &software));
+}
+
 static void test_message_build_rejects_a_message_that_doesnt_fit() {
   // the header fits, the FINGERPRINT doesn't
   uint8_t buffer[24];
@@ -80,6 +176,23 @@ static void test_message_build_rejects_a_message_that_doesnt_fit() {
       STUN_METHOD_BINDING, &transaction_id);
   TEST_ASSERT_FALSE(stun_message_builder_end(&builder));
   TEST_ASSERT_EQUAL_size_t(STUN_HEADER_SIZE, builder.size);
+}
+
+static void test_message_build_caps_a_large_buffer() {
+  uint8_t buffer[STUN_WIRE_MESSAGE_MAX_SIZE + 16];
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+
+  // only what the 16-bit length field can describe is used
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_MESSAGE_MAX_SIZE, builder.buffer.size);
+
+  // and a message still builds into it, with a correct length
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  TEST_ASSERT_EQUAL_size_t(28, builder.size);
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = builder.size, .data = buffer}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 }
 
 static void test_message_parse() {
@@ -215,7 +328,11 @@ static void test_message_fingerprint() {
 void message_tests() {
   RUN_TEST(test_message_build);
   RUN_TEST(test_message_build_interleaves_class_and_method);
+  RUN_TEST(test_message_build_software);
+  RUN_TEST(test_message_build_write_rejects_unsupported_types);
+  RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);
   RUN_TEST(test_message_build_rejects_a_message_that_doesnt_fit);
+  RUN_TEST(test_message_build_caps_a_large_buffer);
   RUN_TEST(test_message_parse);
   RUN_TEST(test_message_parse_class_and_method);
   RUN_TEST(test_message_rejects_other_protocols);

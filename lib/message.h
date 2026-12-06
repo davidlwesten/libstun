@@ -63,7 +63,9 @@ typedef struct stun_message_builder {
 /**
  * @brief Start writing a message, which leaves its buffer holding the header
  *
- * @param[in] buffer         At least STUN_HEADER_SIZE (20) bytes
+ * @param[in] buffer         At least STUN_HEADER_SIZE (20) bytes. More than
+ *                           the header's 16-bit length field can describe is
+ *                           only used up to that limit
  * @param[in] message_class  The message's class
  * @param[in] method         A method libstun knows
  * @param[in] transaction_id The message's transaction ID
@@ -73,6 +75,33 @@ stun_message_builder_begin(view_t buffer,
                            stun_class_t message_class,
                            stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id);
+
+typedef enum stun_message_builder_write_status {
+  STUN_MESSAGE_BUILDER_WRITTEN,
+  /// The type has no build function, or its value can't be built
+  STUN_MESSAGE_BUILDER_UNSUPPORTED,
+  /// The attribute doesn't fit in the buffer
+  STUN_MESSAGE_BUILDER_NO_SPACE,
+} stun_message_builder_write_status_t;
+
+/**
+ * @brief Append an attribute to the message
+ *
+ * The attribute goes in the order it's written, before the FINGERPRINT that
+ * `end` appends. Its value is borrowed for the call, and must not point into
+ * the builder's buffer, since writing copies it there.
+ *
+ * @param[in,out] builder   The message being written
+ * @param[in]     attribute The attribute to write
+ *
+ * @returns Whether the attribute was written, and if not why: its type has
+ *          no build function or its value can't be built, or it doesn't fit
+ *          in the buffer. If it wasn't written the builder's size is
+ *          unchanged, but bytes past the message may have been written.
+ */
+stun_message_builder_write_status_t
+stun_message_builder_write(stun_message_builder_t *builder,
+                           stun_attribute_t const *attribute);
 
 /**
  * @brief End a message: append its FINGERPRINT and set its length

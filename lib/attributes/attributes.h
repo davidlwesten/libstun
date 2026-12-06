@@ -1,6 +1,7 @@
 #pragma once
 
 #include "attribute.h"
+#include "stun_wire_gen.h"
 
 typedef struct stun_wire_attribute stun_wire_attribute_t;
 
@@ -33,6 +34,31 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
 stun_attribute_read_result_t
 stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
                               stun_attribute_reader_t const *reader);
+
+/**
+ * @brief What writing an attribute's value gives
+ *
+ * The same shape as the read results, with the value's size in place of the
+ * value.
+ */
+typedef struct stun_attribute_write_result {
+  stun_wire_status status;
+  /// For STUN_WIRE_OK, the value's size without its header or padding
+  size_t written;
+} stun_attribute_write_result_t;
+
+/**
+ * @brief Build a SOFTWARE's value, without its attribute header or padding
+ *
+ * @param[in]  value The description bytes
+ * @param[in]  cap   The size of `buf`
+ * @param[out] buf   Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_software(stun_bytes_t value, size_t cap, uint8_t buf[cap]);
 
 /**
  * @brief Parse a FINGERPRINT, which has to match the message up to it

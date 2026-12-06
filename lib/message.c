@@ -1,5 +1,6 @@
 #include "message.h"
 
+#include "attributes/attributes.h"
 #include "crc32.h"
 #include "stun_wire_gen.h"
 
@@ -7,12 +8,31 @@
 #include <stddef.h>
 #include <string.h>
 
+// an attribute's type and length, before its value
+static constexpr size_t ATTRIBUTE_HEADER_SIZE = 4;
+
+// attribute values are padded up to a multiple of this with zeros, see
+// Attribute in stun.pkt
+static constexpr size_t ATTRIBUTE_PAD = 4;
+
 // where the method's middle and high parts start, see Message in stun.pkt
 static constexpr unsigned METHOD_MID_SHIFT = 4;
 static constexpr unsigned METHOD_HIGH_SHIFT = 7;
 static constexpr unsigned METHOD_LOW_MASK = (1u << METHOD_MID_SHIFT) - 1;
 static constexpr unsigned METHOD_MID_MASK =
     (1u << (METHOD_HIGH_SHIFT - METHOD_MID_SHIFT)) - 1;
+
+// An attribute's type and length, big-endian. The value is written after this,
+// so these bytes are reserved rather than filled: the length isn't known until
+// the value has been built.
+static void write_attribute_header(uint8_t header[ATTRIBUTE_HEADER_SIZE],
+                                   uint16_t type,
+                                   uint16_t length) {
+  header[0] = (uint8_t)(type >> 8);
+  header[1] = (uint8_t)type;
+  header[2] = (uint8_t)(length >> 8);
+  header[3] = (uint8_t)length;
+}
 
 // the wire value for a known method
 static uint16_t method_to_wire(stun_method_type_t method) {
@@ -100,6 +120,15 @@ stun_message_builder_begin(view_t buffer,
   assert(buffer.size >= STUN_HEADER_SIZE);
   assert(transaction_id);
 
+  // the header's length field is 16 bits, so no more of the buffer can be used
+  if (buffer.size > STUN_WIRE_MESSAGE_MAX_SIZE) {
+    buffer.size = STUN_WIRE_MESSAGE_MAX_SIZE;
+  }
+
+  // attribute values are padded with zeros up to a multiple of 4, so the whole
+  // buffer starts out zeroed rather than each attribute padding its own excess
+  memset(buffer.data, 0, buffer.size);
+
   // the header alone, whose length `end` sets once it knows how big the
   // message is
   auto const c = (unsigned)message_class;
@@ -125,13 +154,67 @@ stun_message_builder_begin(view_t buffer,
   };
 }
 
+stun_message_builder_write_status_t
+stun_message_builder_write(stun_message_builder_t *builder,
+                           stun_attribute_t const *attribute) {
+  assert(builder);
+  assert(attribute);
+
+  auto const buffer = builder->buffer;
+  auto const size = builder->size;
+  if (size + ATTRIBUTE_HEADER_SIZE > buffer.size) {
+    return STUN_MESSAGE_BUILDER_NO_SPACE;
+  }
+
+  uint8_t *const value = buffer.data + size + ATTRIBUTE_HEADER_SIZE;
+  size_t const room = buffer.size - size - ATTRIBUTE_HEADER_SIZE;
+  // a type outside the enum leaves these unset, and INVALID makes such an
+  // attribute fail below rather than append as an empty value
+  stun_wire_status status = STUN_WIRE_INVALID;
+  uint16_t type = 0;
+  size_t written = 0;
+
+  switch (attribute->type) {
+  case STUN_ATTRIBUTE_SOFTWARE:
+    type = STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE;
+    auto const built =
+        stun_attribute_build_software(attribute->software, room, value);
+    status = built.status;
+    written = built.written;
+    break;
+  case STUN_ATTRIBUTE_UNKNOWN:
+  case STUN_ATTRIBUTE_ERROR_CODE:
+  case STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS:
+  case STUN_ATTRIBUTE_FINGERPRINT:
+    return STUN_MESSAGE_BUILDER_UNSUPPORTED;
+  }
+
+  if (status == STUN_WIRE_INVALID) {
+    return STUN_MESSAGE_BUILDER_UNSUPPORTED;
+  }
+
+  if (status == STUN_WIRE_NOSPACE) {
+    return STUN_MESSAGE_BUILDER_NO_SPACE;
+  }
+
+  // the padding counts toward the attribute but not its length
+  auto const padding =
+      (ATTRIBUTE_PAD - (written % ATTRIBUTE_PAD)) % ATTRIBUTE_PAD;
+  if (written + padding > room) {
+    return STUN_MESSAGE_BUILDER_NO_SPACE;
+  }
+
+  // the length counts the value only; the padding after it is already zero
+  write_attribute_header(buffer.data + size, type, (uint16_t)written);
+  builder->size = size + ATTRIBUTE_HEADER_SIZE + written + padding;
+  return STUN_MESSAGE_BUILDER_WRITTEN;
+}
+
 bool stun_message_builder_end(stun_message_builder_t *builder) {
   assert(builder);
 
   auto const buffer = builder->buffer;
   auto const size = builder->size;
-  // the FINGERPRINT attribute's type and length, before its value
-  constexpr size_t ATTRIBUTE_HEADER_SIZE = 4;
   if (size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE >
       buffer.size) {
     return false;
@@ -145,11 +228,9 @@ bool stun_message_builder_end(stun_message_builder_t *builder) {
   buffer.data[2] = (uint8_t)(length >> 8);
   buffer.data[3] = (uint8_t)length;
 
-  auto const type = STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT;
-  buffer.data[size] = (uint8_t)(type >> 8);
-  buffer.data[size + 1] = (uint8_t)type;
-  buffer.data[size + 2] = (uint8_t)(STUN_WIRE_FINGERPRINT_MIN_SIZE >> 8);
-  buffer.data[size + 3] = (uint8_t)STUN_WIRE_FINGERPRINT_MIN_SIZE;
+  write_attribute_header(buffer.data + size,
+                         STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT,
+                         STUN_WIRE_FINGERPRINT_MIN_SIZE);
 
   auto const crc =
       stun_crc32((const_view_t){.data = buffer.data, .size = size});
