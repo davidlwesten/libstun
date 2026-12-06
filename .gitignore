@@ -1,6 +1,7 @@
-compile_commands.json
-build/
 .cache/
 .vscode/
 Testing/
+build/
+compile_commands.json
+docs/
 out/
