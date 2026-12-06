@@ -40,7 +40,7 @@ datagram or the deadline:
 stun_agent_t *agent =
     stun_agent_begin((stun_config_t){.rng = {.fill = fill_random}});
 
-auto const request = stun_agent_binding_request(agent);
+auto const request = stun_agent_request(agent, STUN_METHOD_BINDING);
 
 while (running) {
   stun_event_t event;

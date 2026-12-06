@@ -70,9 +70,8 @@ static uint32_t required_by(stun_header_t const *header) {
     switch (header->method) {
     case STUN_METHOD_BINDING:
       return seen_bit(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
-    default:
-      return 0;
     }
+    return 0;
   case STUN_CLASS_REQUEST:
   case STUN_CLASS_INDICATION:
     return 0;

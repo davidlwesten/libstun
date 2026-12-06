@@ -157,10 +157,9 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  auto const request = stun_agent_binding_request(agent);
+  auto const request = stun_agent_request(agent, STUN_METHOD_BINDING);
   if (!request.has_value) {
-    fprintf(stderr, "stun_agent_binding_request: %s\n",
-            strerror(request.error));
+    fprintf(stderr, "stun_agent_request: %s\n", strerror(request.error));
     return EXIT_FAILURE;
   }
 

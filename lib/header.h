@@ -16,6 +16,6 @@ typedef struct stun_transaction_id {
 
 typedef struct stun_header {
   stun_class_t message_class;
-  stun_method_t method;
+  stun_method_type_t method;
   stun_transaction_id_t transaction_id;
 } stun_header_t;

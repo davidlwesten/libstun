@@ -43,7 +43,7 @@ static void begin(uint16_t capacity) {
 }
 
 static stun_handle_t request() {
-  auto const handle = stun_agent_binding_request(agent);
+  auto const handle = stun_agent_request(agent, STUN_METHOD_BINDING);
   TEST_ASSERT_TRUE(handle.has_value);
   TEST_ASSERT_NOT_EQUAL(0, handle.value);
   return handle.value;
@@ -281,7 +281,6 @@ static void test_agent_skips_optional_attributes() {
   stun_agent_end(agent);
 }
 
-
 static void test_agent_fails_on_unusable_responses() {
   begin(0);
   auto const required = request();
@@ -418,7 +417,7 @@ static void test_agent_at_capacity() {
   begin(2);
   request();
   auto const second = request();
-  auto const full = stun_agent_binding_request(agent);
+  auto const full = stun_agent_request(agent, STUN_METHOD_BINDING);
   TEST_ASSERT_FALSE(full.has_value);
   TEST_ASSERT_EQUAL_INT(ENOBUFS, full.error);
 
@@ -426,7 +425,7 @@ static void test_agent_at_capacity() {
   expect_send(0);
   auto const id = expect_send(0);
   respond(id);
-  TEST_ASSERT_FALSE(stun_agent_binding_request(agent).has_value);
+  TEST_ASSERT_FALSE(stun_agent_request(agent, STUN_METHOD_BINDING).has_value);
   expect_bound(10, second);
   request();
   stun_agent_end(agent);
@@ -463,12 +462,12 @@ static void test_agent_response_outlives_its_slot() {
 static uint8_t const binding_indication[] = {0x00, 0x11};
 
 static stun_message_t expect_indication(stun_time_ms_t now,
-                                        stun_method_t method) {
+                                        stun_method_type_t method) {
   auto const event = stun_agent_poll(agent, now);
   TEST_ASSERT_EQUAL(STUN_EVENT_INDICATION, event.type);
   TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION,
                     event.indication.message.message_class);
-  TEST_ASSERT_EQUAL_HEX16(method, event.indication.message.method);
+  TEST_ASSERT_EQUAL_INT(method, event.indication.message.method);
   return event.indication.message;
 }
 
@@ -483,10 +482,9 @@ static void test_agent_indication() {
   TEST_ASSERT_FALSE(stun_attribute_next(message.attributes).has_value);
   expect_idle(0);
 
-  // of a method we don't know too
+  // an indication with an unknown method is dropped
   uint8_t const other_indication[] = {0x00, 0x12};
   receive(other_indication, (transaction_id_t){}, 0, software);
-  expect_indication(10, 0x002);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -519,7 +517,7 @@ static void test_agent_indications_answer_nothing() {
 static void test_agent_rng_fails() {
   begin(0);
   rng_fails = true;
-  auto const handle = stun_agent_binding_request(agent);
+  auto const handle = stun_agent_request(agent, STUN_METHOD_BINDING);
   TEST_ASSERT_FALSE(handle.has_value);
   TEST_ASSERT_EQUAL_INT(EIO, handle.error);
   expect_idle(0);

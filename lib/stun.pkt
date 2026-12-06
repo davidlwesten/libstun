@@ -7,6 +7,11 @@ endian big;
 // Also the key for XOR-MAPPED-ADDRESS
 const MAGIC_COOKIE: u32 = 0x2112A442;
 
+// The 12-bit method value (not the interleaved wire bytes)
+enum Method : u16 {
+  BINDING = 0x001,
+}
+
 // The length counts the attributes, not the 20-byte header.
 message Message {
   zero: u2 = 0;

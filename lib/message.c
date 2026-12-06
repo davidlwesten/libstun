@@ -4,9 +4,8 @@
 #include "stun_wire_gen.h"
 
 #include <assert.h>
+#include <stddef.h>
 #include <string.h>
-
-[[maybe_unused]] static constexpr stun_method_t METHOD_MAX = 0x0FFF;
 
 // where the method's middle and high parts start, see Message in stun.pkt
 static constexpr unsigned METHOD_MID_SHIFT = 4;
@@ -14,6 +13,25 @@ static constexpr unsigned METHOD_HIGH_SHIFT = 7;
 static constexpr unsigned METHOD_LOW_MASK = (1u << METHOD_MID_SHIFT) - 1;
 static constexpr unsigned METHOD_MID_MASK =
     (1u << (METHOD_HIGH_SHIFT - METHOD_MID_SHIFT)) - 1;
+
+// the wire value for a known method
+static uint16_t method_to_wire(stun_method_type_t method) {
+  switch (method) {
+  case STUN_METHOD_BINDING:
+    return STUN_WIRE_METHOD_BINDING;
+  }
+  unreachable();
+}
+
+// which known method a wire value is, or false if it's not one we know
+static bool method_from_wire(uint16_t wire, stun_method_type_t *out) {
+  switch (wire) {
+  case STUN_WIRE_METHOD_BINDING:
+    *out = STUN_METHOD_BINDING;
+    return true;
+  }
+  return false;
+}
 
 stun_message_parse_result_t
 stun_message_parse(const_view_t datagram,
@@ -28,11 +46,18 @@ stun_message_parse(const_view_t datagram,
     return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
   }
 
+  auto const wire_method =
+      (uint16_t)(wire.method_high << METHOD_HIGH_SHIFT |
+                 wire.method_mid << METHOD_MID_SHIFT | wire.method_low);
+
+  stun_method_type_t method;
+  if (!method_from_wire(wire_method, &method)) {
+    return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
+  }
+
   stun_header_t header = {
       .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
-      .method = (stun_method_t)(wire.method_high << METHOD_HIGH_SHIFT |
-                                wire.method_mid << METHOD_MID_SHIFT |
-                                wire.method_low),
+      .method = method,
   };
   memcpy(header.transaction_id.bytes, wire.transaction_id,
          sizeof(header.transaction_id.bytes));
@@ -69,22 +94,22 @@ stun_message_parse(const_view_t datagram,
 stun_message_builder_t
 stun_message_builder_begin(view_t buffer,
                            stun_class_t message_class,
-                           stun_method_t method,
+                           stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id) {
   assert(buffer.data);
   assert(buffer.size >= STUN_HEADER_SIZE);
-  assert(method <= METHOD_MAX);
   assert(transaction_id);
 
   // the header alone, whose length `end` sets once it knows how big the
   // message is
   auto const c = (unsigned)message_class;
+  auto const m = method_to_wire(method);
   struct stun_wire_message wire = {
-      .method_high = (uint8_t)(method >> METHOD_HIGH_SHIFT),
+      .method_high = (uint8_t)(m >> METHOD_HIGH_SHIFT),
       .class_high = (uint8_t)(c >> 1),
-      .method_mid = (uint8_t)(method >> METHOD_MID_SHIFT & METHOD_MID_MASK),
+      .method_mid = (uint8_t)(m >> METHOD_MID_SHIFT & METHOD_MID_MASK),
       .class_low = (uint8_t)(c & 1),
-      .method_low = (uint8_t)(method & METHOD_LOW_MASK),
+      .method_low = (uint8_t)(m & METHOD_LOW_MASK),
   };
   memcpy(wire.transaction_id, transaction_id->bytes,
          sizeof(wire.transaction_id));

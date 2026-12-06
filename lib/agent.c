@@ -15,13 +15,14 @@
 
 static constexpr uint16_t DEFAULT_CAPACITY = 8;
 
-// a Binding request is its header and FINGERPRINT
-static constexpr size_t BINDING_REQUEST_SIZE =
+// a request is its header and FINGERPRINT
+static constexpr size_t REQUEST_SIZE =
     STUN_HEADER_SIZE + 4 + STUN_WIRE_FINGERPRINT_MIN_SIZE;
 
 typedef struct transaction {
   /// 0 while the slot is free
   stun_handle_t handle;
+  stun_method_type_t method;
   stun_transaction_id_t id;
   stun_retransmit_t retransmit;
 } transaction_t;
@@ -29,7 +30,7 @@ typedef struct transaction {
 struct stun_agent {
   stun_config_t config;
   stun_handle_t last_handle;
-  uint8_t outgoing_data[BINDING_REQUEST_SIZE];
+  uint8_t outgoing_data[REQUEST_SIZE];
   /// The datagram handed over since the last poll, empty if there's none
   const_view_t received;
   /// The polled message's, until the next poll
@@ -92,7 +93,8 @@ static stun_handle_t next_handle(stun_agent_t *agent) {
   return agent->last_handle;
 }
 
-stun_handle_or_error_t stun_agent_binding_request(stun_agent_t *agent) {
+stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
+                                          stun_method_type_t method) {
   assert(agent);
 
   auto const transaction = find_transaction(agent, 0);
@@ -108,6 +110,7 @@ stun_handle_or_error_t stun_agent_binding_request(stun_agent_t *agent) {
 
   *transaction = (transaction_t){
       .handle = next_handle(agent),
+      .method = method,
       .id = id,
   };
   return (stun_handle_or_error_t){.has_value = true,
@@ -125,7 +128,7 @@ static stun_event_t fail(transaction_t *transaction, stun_failure_t reason) {
   };
 }
 
-// by transaction ID alone, since every request is a Binding request
+// by transaction ID
 static transaction_t *find_pending(stun_agent_t *agent,
                                    stun_header_t const *header) {
   for (size_t i = 0; i < agent->config.capacity; ++i) {
@@ -156,8 +159,7 @@ static bool receive(stun_agent_t *agent, stun_event_t *event) {
       .attributes = &agent->polled_attributes,
   };
 
-  // indications of any method are passed on. Nothing answers them, so an
-  // invalid one is just dropped.
+  // nothing answers indications, so an invalid one is just dropped
   if (header->message_class == STUN_CLASS_INDICATION) {
     if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
       return false;
@@ -170,11 +172,9 @@ static bool receive(stun_agent_t *agent, stun_event_t *event) {
     return true;
   }
 
-  // only responses answer our requests, and every request is a Binding
-  // request
-  if ((header->message_class != STUN_CLASS_SUCCESS &&
-       header->message_class != STUN_CLASS_ERROR) ||
-      header->method != STUN_METHOD_BINDING) {
+  // only responses answer our requests
+  if (header->message_class != STUN_CLASS_SUCCESS &&
+      header->message_class != STUN_CLASS_ERROR) {
     return false;
   }
 
@@ -226,7 +226,7 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       auto builder = stun_message_builder_begin(
           (view_t){.size = sizeof(agent->outgoing_data),
                    .data = agent->outgoing_data},
-          STUN_CLASS_REQUEST, STUN_METHOD_BINDING, &transaction->id);
+          STUN_CLASS_REQUEST, transaction->method, &transaction->id);
       [[maybe_unused]] bool const fits = stun_message_builder_end(&builder);
       assert(fits);
       stun_retransmit_advance(&transaction->retransmit, now);

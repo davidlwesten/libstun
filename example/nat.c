@@ -307,10 +307,10 @@ static int classify(int fd,
       exit(EXIT_FAILURE);
     }
 
-    auto const request = stun_agent_binding_request(probes[i].agent);
+    auto const request =
+        stun_agent_request(probes[i].agent, STUN_METHOD_BINDING);
     if (!request.has_value) {
-      fprintf(stderr, "stun_agent_binding_request: %s\n",
-              strerror(request.error));
+      fprintf(stderr, "stun_agent_request: %s\n", strerror(request.error));
       exit(EXIT_FAILURE);
     }
 

@@ -43,7 +43,7 @@ static void test_message_build() {
       (const_view_t){.size = builder.size, .data = buffer}, &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, parsed.header.method);
+  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
                                 parsed.header.transaction_id.bytes,
                                 sizeof(transaction_id.bytes));
@@ -59,16 +59,16 @@ static void test_message_build_interleaves_class_and_method() {
   uint8_t buffer[28];
   auto const dst = (view_t){.size = sizeof(buffer), .data = buffer};
 
-  auto builder =
-      stun_message_builder_begin(dst, STUN_CLASS_ERROR, 0xFFF, &transaction_id);
+  auto builder = stun_message_builder_begin(
+      dst, STUN_CLASS_ERROR, STUN_METHOD_BINDING, &transaction_id);
   TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
-  TEST_ASSERT_EQUAL_HEX8(0x3F, buffer[0]);
-  TEST_ASSERT_EQUAL_HEX8(0xFF, buffer[1]);
+  TEST_ASSERT_EQUAL_HEX8(0x01, buffer[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 
-  builder = stun_message_builder_begin(dst, STUN_CLASS_INDICATION, 0x081,
-                                       &transaction_id);
+  builder = stun_message_builder_begin(dst, STUN_CLASS_INDICATION,
+                                       STUN_METHOD_BINDING, &transaction_id);
   TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
-  TEST_ASSERT_EQUAL_HEX8(0x02, buffer[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x00, buffer[0]);
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 }
 
@@ -87,7 +87,7 @@ static void test_message_parse() {
   auto const parsed = parse(sizeof(data), data);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, parsed.header.method);
+  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
                                 parsed.header.transaction_id.bytes, 12);
   TEST_ASSERT_EQUAL_size_t(sizeof(data), attributes.reader.message.size);
@@ -95,20 +95,19 @@ static void test_message_parse() {
 }
 
 static void test_message_parse_class_and_method() {
-  // an error response with the highest method
+  // an unknown method is not STUN
   uint8_t const error[] = {
       0x3F, 0xFF, 0, 8, COOKIE, TRANSACTION_ID, 0x00, 0x09, 0, 4, 0, 0, 4, 0,
   };
   auto parsed = parse(sizeof(error), error);
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(0xFFF, parsed.header.method);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN, parsed.status);
 
-  uint8_t const indication[] = {0x02, 0x11, 0, 0, COOKIE, TRANSACTION_ID};
+  // a Binding indication
+  uint8_t const indication[] = {0x00, 0x11, 0, 0, COOKIE, TRANSACTION_ID};
   parsed = parse(sizeof(indication), indication);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(0x081, parsed.header.method);
+  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
 }
 
 static void test_message_rejects_other_protocols() {
@@ -183,7 +182,7 @@ static void test_message_rejects_invalid_attributes() {
   auto const parsed = parse(sizeof(required), required);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_INVALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_HEX16(STUN_METHOD_BINDING, parsed.header.method);
+  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
                                 parsed.header.transaction_id.bytes, 12);
 

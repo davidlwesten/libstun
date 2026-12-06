@@ -19,6 +19,11 @@ typedef enum {
 /* Constants from stun.pkt. */
 constexpr uint32_t STUN_WIRE_MAGIC_COOKIE = 0x2112A442;
 
+/* enum Method : u16 */
+enum stun_wire_method : uint16_t {
+    STUN_WIRE_METHOD_BINDING = 1,
+};
+
 /* enum AttributeType : u16 */
 enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE         = 9,

@@ -98,20 +98,26 @@ typedef struct stun_handle_or_error {
   };
 } stun_handle_or_error_t;
 
+typedef enum stun_method_type {
+  STUN_METHOD_BINDING,
+} stun_method_type_t;
+
 /**
- * @brief Ask the server for the address it sees us at
+ * @brief Send a request and get back a handle for its response
  *
  * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
  * away, without waiting for each other.
  *
  * The application should poll the agent afterwards, see stun_agent_poll.
  *
- * @param[in] agent The agent to ask
+ * @param[in] agent  The agent to ask
+ * @param[in] method A method, e.g. STUN_METHOD_BINDING
  *
  * @returns The handle, or an error (ENOBUFS if the agent is at capacity, EIO
  *          if the RNG failed)
  */
-stun_handle_or_error_t stun_agent_binding_request(stun_agent_t *agent);
+stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
+                                          stun_method_type_t method);
 
 /**
  * @brief The error codes RFC 8489 defines
@@ -143,21 +149,6 @@ typedef enum stun_class {
   STUN_CLASS_SUCCESS = 2,
   STUN_CLASS_ERROR = 3,
 } stun_class_t;
-
-/**
- * @brief A method, 12 bits
- *
- * Messages can carry methods that aren't listed below, and they're passed on
- * as they are.
- */
-typedef uint16_t stun_method_t;
-
-/**
- * @brief The methods we know
- */
-enum {
-  STUN_METHOD_BINDING = 0x001,
-};
 
 /**
  * @brief The types of attribute we know
@@ -210,7 +201,7 @@ typedef struct stun_attribute_iterator stun_attribute_iterator_t;
  */
 typedef struct stun_message {
   stun_class_t message_class;
-  stun_method_t method;
+  stun_method_type_t method;
   /// In the order they came in, see stun_attribute_next. Every copy of the
   /// message shares it, so they're read once.
   stun_attribute_iterator_t *attributes;

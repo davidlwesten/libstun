@@ -21,8 +21,8 @@ struct stun_attribute_iterator {
 };
 
 typedef enum stun_message_parse_status {
-  /// Not a STUN message, e.g. another protocol on the same socket, or one
-  /// whose FINGERPRINT doesn't match
+  /// Not a STUN message, e.g. another protocol on the same socket, one whose
+  /// FINGERPRINT doesn't match, or one of a method libstun doesn't know
   STUN_MESSAGE_PARSE_NOT_STUN = 0,
   /// A STUN message we can't accept, e.g. with a comprehension-required
   /// attribute we don't know, a known one that doesn't parse, or without
@@ -65,13 +65,13 @@ typedef struct stun_message_builder {
  *
  * @param[in] buffer         At least STUN_HEADER_SIZE (20) bytes
  * @param[in] message_class  The message's class
- * @param[in] method         12 bits
+ * @param[in] method         A method libstun knows
  * @param[in] transaction_id The message's transaction ID
  */
 stun_message_builder_t
 stun_message_builder_begin(view_t buffer,
                            stun_class_t message_class,
-                           stun_method_t method,
+                           stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id);
 
 /**

@@ -12,7 +12,7 @@ static uint8_t message[1024];
 
 // a reader for the attributes in `data`, valid until the next call
 static stun_attribute_reader_t reader(stun_class_t message_class,
-                                      stun_method_t method,
+                                      stun_method_type_t method,
                                       size_t size,
                                       uint8_t const data[]) {
   TEST_ASSERT_LESS_OR_EQUAL(sizeof(message) - STUN_HEADER_SIZE, size);
@@ -43,7 +43,7 @@ static void expect_unknown(stun_attribute_t attribute, uint16_t wire_type) {
 
 // how reading all of `data` ends
 static stun_attribute_read_status_t read_all(stun_class_t message_class,
-                                             stun_method_t method,
+                                             stun_method_type_t method,
                                              size_t size,
                                              uint8_t const data[]) {
   auto it = reader(message_class, method, size, data);
@@ -125,17 +125,17 @@ static void test_reader_unknown_types() {
 }
 
 static void test_reader_requires_what_class_and_method_call_for() {
-  // an error response ERROR-CODE, whatever its method
+  // an error response requires ERROR-CODE
   uint8_t const software[] = {SOFTWARE};
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     read_all(STUN_CLASS_ERROR, STUN_METHOD_BINDING,
                              sizeof(software), software));
   TEST_ASSERT_EQUAL(
       STUN_ATTRIBUTE_READ_INVALID,
-      read_all(STUN_CLASS_ERROR, (stun_method_t)0x002, 0, software));
+      read_all(STUN_CLASS_ERROR, STUN_METHOD_BINDING, 0, software));
   uint8_t const error_code[] = {ERROR_CODE_400};
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
-                    read_all(STUN_CLASS_ERROR, (stun_method_t)0x002,
+                    read_all(STUN_CLASS_ERROR, STUN_METHOD_BINDING,
                              sizeof(error_code), error_code));
 
   // a Binding success response XOR-MAPPED-ADDRESS, checked after the last
@@ -150,11 +150,6 @@ static void test_reader_requires_what_class_and_method_call_for() {
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     read_all(STUN_CLASS_SUCCESS, STUN_METHOD_BINDING,
                              sizeof(error_code), error_code));
-
-  // but nothing for a success response to another method
-  TEST_ASSERT_EQUAL(
-      STUN_ATTRIBUTE_READ_END,
-      read_all(STUN_CLASS_SUCCESS, (stun_method_t)0x002, 0, software));
 
   // nor a request or an indication
   TEST_ASSERT_EQUAL(
