@@ -29,7 +29,7 @@ typedef struct stun_optional_time_ms {
 typedef struct stun_bytes {
   size_t size;
   uint8_t const *data;
-} stun_bytes_t;
+} stun_const_view_t;
 
 /**
  * @brief A buffer the caller lends to the library, which writes into it
@@ -40,7 +40,7 @@ typedef struct stun_bytes {
 typedef struct stun_buffer {
   size_t size;
   uint8_t *data;
-} stun_buffer_t;
+} stun_view_t;
 
 typedef struct stun_ip_address {
   /// IPv4 addresses are IPv4-mapped, ::ffff:a.b.c.d
@@ -81,7 +81,7 @@ typedef struct stun_attribute {
     /// 300 to 699, without the reason phrase
     uint16_t error_code;
     /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
-    stun_bytes_t software;
+    stun_const_view_t software;
     /// As on the wire: the CRC-32 of the message before it
     uint32_t fingerprint;
   };
@@ -191,12 +191,8 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
  */
 void stun_agent_end(stun_agent_t *agent);
 
-enum {
-  STUN_TRANSACTION_ID_SIZE = 12,
-};
-
 typedef struct stun_transaction_id {
-  uint8_t bytes[STUN_TRANSACTION_ID_SIZE];
+  uint8_t bytes[12];
 } stun_transaction_id_t;
 
 /**
@@ -229,7 +225,7 @@ typedef struct stun_transaction {
   stun_transaction_id_t id;
   stun_retransmit_t retransmit;
   /// View of the built request bytes in the caller's buffer
-  stun_bytes_t request;
+  stun_const_view_t request;
 } stun_transaction_t;
 
 /**
@@ -280,7 +276,7 @@ typedef enum stun_failure {
  */
 int stun_agent_request(stun_agent_t *agent,
                        stun_transaction_t *transaction,
-                       stun_buffer_t buffer,
+                       stun_view_t buffer,
                        stun_method_type_t method,
                        size_t count,
                        stun_attribute_t const attributes[]);

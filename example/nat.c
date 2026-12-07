@@ -312,7 +312,7 @@ static int classify(int fd,
 
     int const result =
         stun_agent_request(probes[i].agent, &probes[i].transaction,
-                           (stun_buffer_t){.size = sizeof(probes[i].buffer),
+                           (stun_view_t){.size = sizeof(probes[i].buffer),
                                            .data = probes[i].buffer},
                            STUN_METHOD_BINDING, 0, nullptr);
     if (result != 0) {

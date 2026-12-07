@@ -71,7 +71,7 @@ static void unlink_transaction(stun_agent_t *agent,
 
 int stun_agent_request(stun_agent_t *agent,
                        stun_transaction_t *transaction,
-                       stun_buffer_t buffer,
+                       stun_view_t buffer,
                        stun_method_type_t method,
                        size_t count,
                        stun_attribute_t const attributes[]) {

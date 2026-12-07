@@ -42,7 +42,7 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
   return true;
 }
 
-static void begin(void) {
+static void begin() {
   next_random = 0;
   rng_fails = false;
   datagram_count = 0;
@@ -52,20 +52,20 @@ static void begin(void) {
   TEST_ASSERT_NOT_NULL(agent);
 }
 
-static stun_buffer_t next_buffer(void) {
+static stun_view_t next_buffer() {
   TEST_ASSERT_LESS_THAN_size_t(sizeof(buffers) / sizeof(buffers[0]),
                                buffer_count);
-  return (stun_buffer_t){.size = sizeof(buffers[0]),
+  return (stun_view_t){.size = sizeof(buffers[0]),
                          .data = buffers[buffer_count++]};
 }
 
-static stun_transaction_t *next_transaction(void) {
+static stun_transaction_t *next_transaction() {
   TEST_ASSERT_LESS_THAN_size_t(sizeof(transactions) / sizeof(transactions[0]),
                                transaction_count);
   return &transactions[transaction_count++];
 }
 
-static stun_transaction_t *request(void) {
+static stun_transaction_t *request() {
   stun_transaction_t *const t = next_transaction();
   int const result = stun_agent_request(agent, t, next_buffer(),
                                         STUN_METHOD_BINDING, 0, nullptr);
@@ -616,7 +616,7 @@ static void test_agent_rejects_requests_that_dont_fit() {
   uint8_t tiny[4];
   stun_transaction_t *const t1 = next_transaction();
   int const r1 = stun_agent_request(
-      agent, t1, (stun_buffer_t){.size = sizeof(tiny), .data = tiny},
+      agent, t1, (stun_view_t){.size = sizeof(tiny), .data = tiny},
       STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_EQUAL_INT(EMSGSIZE, r1);
   stun_agent_end(agent);
@@ -626,7 +626,7 @@ static void test_agent_rejects_requests_that_dont_fit() {
   uint8_t tight[28];
   stun_transaction_t *const t2 = next_transaction();
   int const r2 = stun_agent_request(
-      agent, t2, (stun_buffer_t){.size = sizeof(tight), .data = tight},
+      agent, t2, (stun_view_t){.size = sizeof(tight), .data = tight},
       STUN_METHOD_BINDING, 1, &abc);
   TEST_ASSERT_EQUAL_INT(EMSGSIZE, r2);
 
@@ -640,7 +640,7 @@ static void test_agent_rejects_requests_that_dont_fit() {
   uint8_t exact[36];
   stun_transaction_t *const t3 = next_transaction();
   int const r3 = stun_agent_request(
-      agent, t3, (stun_buffer_t){.size = sizeof(exact), .data = exact},
+      agent, t3, (stun_view_t){.size = sizeof(exact), .data = exact},
       STUN_METHOD_BINDING, 1, &abc);
   TEST_ASSERT_EQUAL_INT(0, r3);
   auto const event = stun_agent_poll(agent, 0);
