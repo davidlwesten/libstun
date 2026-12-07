@@ -4,14 +4,14 @@
 
 #include <string.h>
 
+static constexpr size_t TRANSACTION_ID_SIZE = 12;
 static constexpr size_t MAGIC_COOKIE_SIZE = sizeof(uint32_t);
 static constexpr size_t IPV4_SIZE = 4;
 static constexpr size_t IPV6_SIZE = 16;
 
 // what XOR-MAPPED-ADDRESS's address is XORed with: the magic cookie, then the
 // transaction ID, which only an IPv6 address is long enough to reach
-static constexpr size_t XOR_KEY_SIZE =
-    MAGIC_COOKIE_SIZE + STUN_TRANSACTION_ID_SIZE;
+static constexpr size_t XOR_KEY_SIZE = MAGIC_COOKIE_SIZE + TRANSACTION_ID_SIZE;
 static_assert(XOR_KEY_SIZE == IPV6_SIZE);
 
 // ::ffff:0:0/96, followed by the IPv4 address
@@ -31,8 +31,7 @@ static void store_be32(uint8_t out[static 4], uint32_t value) {
 static void fill_xor_key(stun_transaction_id_t const *transaction_id,
                          uint8_t key[static XOR_KEY_SIZE]) {
   store_be32(key, STUN_WIRE_MAGIC_COOKIE);
-  memcpy(key + MAGIC_COOKIE_SIZE, transaction_id->bytes,
-         STUN_TRANSACTION_ID_SIZE);
+  memcpy(key + MAGIC_COOKIE_SIZE, transaction_id->bytes, TRANSACTION_ID_SIZE);
 }
 
 static void xor_bytes(size_t size,

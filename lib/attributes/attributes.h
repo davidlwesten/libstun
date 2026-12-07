@@ -58,7 +58,7 @@ typedef struct stun_attribute_write_result {
  *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
  */
 stun_attribute_write_result_t
-stun_attribute_build_software(stun_bytes_t value, size_t cap, uint8_t buf[cap]);
+stun_attribute_build_software(stun_const_view_t value, size_t cap, uint8_t buf[cap]);
 
 /**
  * @brief Parse a FINGERPRINT, which has to match the message up to it

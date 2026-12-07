@@ -162,7 +162,7 @@ int main(int argc, char *argv[]) {
   uint8_t buffer_bytes[256];
   int const result = stun_agent_request(
       agent, &transaction,
-      (stun_buffer_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
+      (stun_view_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       STUN_METHOD_BINDING, 0, nullptr);
   if (result != 0) {
     fprintf(stderr, "stun_agent_request: %s\n", strerror(result));
