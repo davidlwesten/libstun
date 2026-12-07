@@ -54,96 +54,6 @@ typedef struct stun_socket_address {
   stun_port_t port;
 } stun_socket_address_t;
 
-typedef struct stun_allocator {
-  void *(*alloc)(void *ctx, size_t size);
-  void (*free)(void *ctx, void *ptr);
-  void *ctx;
-} stun_allocator_t;
-
-typedef struct stun_rng {
-  /// Fills `data` with random bytes, or returns false if it can't. They have
-  /// to be cryptographically secure, e.g. from getrandom or arc4random_buf:
-  /// they make up the transaction IDs, which keep others from forging
-  /// responses.
-  bool (*fill)(void *ctx, size_t size, uint8_t data[]);
-  void *ctx;
-} stun_rng_t;
-
-typedef struct stun_config {
-  stun_allocator_t allocator;
-  stun_rng_t rng;
-  /// How many requests the agent can have in flight at once, 0 for 8
-  uint16_t capacity;
-} stun_config_t;
-
-typedef struct stun_agent stun_agent_t;
-
-/**
- * @brief Create a STUN agent that talks to one server
- *
- * So far the agent only takes the client's role: it sends requests, handles
- * their responses and passes on the server's indications.
- *
- * `config.rng` is required. If `config.allocator` is left zeroed, malloc and
- * free are used.
- *
- * @param[in] config The agent's configuration, copied into the agent
- *
- * @returns The agent, or nullptr if it couldn't be allocated
- */
-stun_agent_t *stun_agent_begin(stun_config_t config);
-
-/**
- * @brief Free the agent, along with any requests still in flight
- */
-void stun_agent_end(stun_agent_t *agent);
-
-typedef uint16_t stun_handle_t;
-
-typedef struct stun_handle_or_error {
-  bool has_value;
-  union {
-    stun_handle_t value;
-    /// An errno value, e.g. ENOBUFS
-    int error;
-  };
-} stun_handle_or_error_t;
-
-typedef enum stun_method_type {
-  STUN_METHOD_BINDING,
-} stun_method_type_t;
-
-/**
- * @brief The error codes RFC 8489 defines
- *
- * Servers can send others too.
- */
-enum {
-  STUN_ERROR_TRY_ALTERNATE = 300,
-  STUN_ERROR_BAD_REQUEST = 400,
-  STUN_ERROR_UNAUTHENTICATED = 401,
-  STUN_ERROR_UNKNOWN_ATTRIBUTE = 420,
-  STUN_ERROR_STALE_NONCE = 438,
-  STUN_ERROR_SERVER_ERROR = 500,
-};
-
-/**
- * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
- */
-typedef enum stun_failure {
-  /// The server didn't answer in time
-  STUN_FAILURE_TIMEOUT,
-  /// The server's answer couldn't be used, e.g. it had no address
-  STUN_FAILURE_INVALID_RESPONSE,
-} stun_failure_t;
-
-typedef enum stun_class {
-  STUN_CLASS_REQUEST = 0,
-  STUN_CLASS_INDICATION = 1,
-  STUN_CLASS_SUCCESS = 2,
-  STUN_CLASS_ERROR = 3,
-} stun_class_t;
-
 /**
  * @brief The types of attribute we know
  *
@@ -177,40 +87,6 @@ typedef struct stun_attribute {
   };
 } stun_attribute_t;
 
-/**
- * @brief Send a request with its attributes and get back a handle for its
- *        response
- *
- * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
- * away, without waiting for each other. The attributes are sent in the order
- * they're given and borrowed for the call only.
- *
- * The message is built into `buffer` once, and STUN_EVENT_SEND points into it
- * for the first send and every retransmission. `buffer` is borrowed until the
- * request's last event is polled, or until stun_agent_end, and its contents
- * are unspecified when this returns an error.
- *
- * The application should poll the agent afterwards, see stun_agent_poll.
- *
- * @param[in] agent      The agent to ask
- * @param[out] buffer    Where the message is built. No attribute value may
- *                       point into it, since building copies them
- * @param[in] method     A method, e.g. STUN_METHOD_BINDING
- * @param[in] count      How many of `attributes` to send, which may be 0 with
- *                       `attributes` null
- * @param[in] attributes The attributes, in the order they're sent
- *
- * @returns The handle, or an error: ENOBUFS if the agent is at capacity, EIO
- *          if the RNG failed, EINVAL for an attribute type it can't build
- *          (everything but SOFTWARE, or a SOFTWARE too long for the parser),
- *          EMSGSIZE if the message doesn't fit in `buffer`
- */
-stun_handle_or_error_t stun_agent_request(stun_agent_t *agent,
-                                          stun_buffer_t buffer,
-                                          stun_method_type_t method,
-                                          size_t count,
-                                          stun_attribute_t const attributes[]);
-
 typedef struct stun_optional_attribute {
   bool has_value;
   stun_attribute_t value;
@@ -220,6 +96,41 @@ typedef struct stun_optional_attribute {
  * @brief A message's attributes, see stun_attribute_next
  */
 typedef struct stun_attribute_iterator stun_attribute_iterator_t;
+
+/**
+ * @brief Get the next attribute
+ *
+ * The iterator only moves forward, so each attribute is read once.
+ *
+ * @returns The attribute, or nothing after the last one
+ */
+stun_optional_attribute_t
+stun_attribute_next(stun_attribute_iterator_t *iterator);
+
+typedef enum stun_method_type {
+  STUN_METHOD_BINDING,
+} stun_method_type_t;
+
+typedef enum stun_class {
+  STUN_CLASS_REQUEST = 0,
+  STUN_CLASS_INDICATION = 1,
+  STUN_CLASS_SUCCESS = 2,
+  STUN_CLASS_ERROR = 3,
+} stun_class_t;
+
+/**
+ * @brief The error codes RFC 8489 defines
+ *
+ * Servers can send others too.
+ */
+enum {
+  STUN_ERROR_TRY_ALTERNATE = 300,
+  STUN_ERROR_BAD_REQUEST = 400,
+  STUN_ERROR_UNAUTHENTICATED = 401,
+  STUN_ERROR_UNKNOWN_ATTRIBUTE = 420,
+  STUN_ERROR_STALE_NONCE = 438,
+  STUN_ERROR_SERVER_ERROR = 500,
+};
 
 /**
  * @brief A valid message, pointing into the datagram it came in
@@ -235,15 +146,157 @@ typedef struct stun_message {
   stun_attribute_iterator_t *attributes;
 } stun_message_t;
 
+typedef struct stun_allocator {
+  void *(*alloc)(void *ctx, size_t size);
+  void (*free)(void *ctx, void *ptr);
+  void *ctx;
+} stun_allocator_t;
+
+typedef struct stun_rng {
+  /// Fills `data` with random bytes, or returns false if it can't. They have
+  /// to be cryptographically secure, e.g. from getrandom or arc4random_buf:
+  /// they make up the transaction IDs, which keep others from forging
+  /// responses.
+  bool (*fill)(void *ctx, size_t size, uint8_t data[]);
+  void *ctx;
+} stun_rng_t;
+
+typedef struct stun_config {
+  stun_allocator_t allocator;
+  stun_rng_t rng;
+} stun_config_t;
+
+typedef struct stun_agent stun_agent_t;
+
 /**
- * @brief Get the next attribute
+ * @brief Create a STUN agent that talks to one server
  *
- * The iterator only moves forward, so each attribute is read once.
+ * So far the agent only takes the client's role: it sends requests, handles
+ * their responses and passes on the server's indications.
  *
- * @returns The attribute, or nothing after the last one
+ * `config.rng` is required. If `config.allocator` is left zeroed, malloc and
+ * free are used.
+ *
+ * @param[in] config The agent's configuration, copied into the agent
+ *
+ * @returns The agent, or nullptr if it couldn't be allocated
  */
-stun_optional_attribute_t
-stun_attribute_next(stun_attribute_iterator_t *iterator);
+stun_agent_t *stun_agent_begin(stun_config_t config);
+
+/**
+ * @brief Free the agent
+ *
+ * Leaves the transactions and buffers lent to it untouched, after which the
+ * caller may reuse them.
+ */
+void stun_agent_end(stun_agent_t *agent);
+
+enum {
+  STUN_TRANSACTION_ID_SIZE = 12,
+};
+
+typedef struct stun_transaction_id {
+  uint8_t bytes[STUN_TRANSACTION_ID_SIZE];
+} stun_transaction_id_t;
+
+/**
+ * @brief When to send a request again
+ *
+ * Starts zeroed, with the first transmission due right away. After that the
+ * client waits 500 ms, doubling every time, and gives up 8 s after the
+ * seventh, 39.5 s after the first.
+ */
+typedef struct stun_retransmit {
+  /// Transmissions so far
+  uint32_t count;
+  /// The next transmission, or when to give up after the last one
+  stun_time_ms_t next;
+} stun_retransmit_t;
+
+/**
+ * @brief A transaction lent by the caller to track a request
+ *
+ * The caller allocates this and lends it to stun_agent_request. The agent
+ * borrows it until the request's last event (RESPONSE or FAILURE) is polled,
+ * or until it's cancelled. An in-flight transaction must stay where it is,
+ * neither moved nor copied, since the agent links to it by address.
+ * All fields are private; the caller should not modify them while the
+ * transaction is in flight.
+ */
+typedef struct stun_transaction {
+  /// Links transactions in flight, used by the agent
+  struct stun_transaction *next;
+  stun_transaction_id_t id;
+  stun_retransmit_t retransmit;
+  /// View of the built request bytes in the caller's buffer
+  stun_bytes_t request;
+} stun_transaction_t;
+
+/**
+ * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
+ */
+typedef enum stun_failure {
+  /// The server didn't answer in time
+  STUN_FAILURE_TIMEOUT,
+  /// The server's answer couldn't be used, e.g. it had no address
+  STUN_FAILURE_INVALID_RESPONSE,
+} stun_failure_t;
+
+/**
+ * @brief Send a request with its attributes
+ *
+ * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
+ * away, without waiting for each other. The attributes are sent in the order
+ * they're given and borrowed for the call only.
+ *
+ * The message is built into `buffer` once, and STUN_EVENT_SEND points into it
+ * for the first send and every retransmission. Both `transaction` and `buffer`
+ * are borrowed until the request's last event (RESPONSE or FAILURE) is polled,
+ * or until the transaction is cancelled, after which the caller may reuse them.
+ * The agent doesn't write to `buffer` after this returns, so the bytes a SEND
+ * points to stay valid until the caller reuses the buffer, and may be sent
+ * asynchronously or batched. The request's last event, or its cancellation,
+ * means the agent is done with the buffer; sends of the caller's own that are
+ * still reading it are the caller's to wait for.
+ *
+ * On an error, nothing is linked and `buffer`'s contents are unspecified.
+ *
+ * The application should poll the agent afterwards, see stun_agent_poll.
+ *
+ * @param[in]     agent         The agent to ask
+ * @param[in,out] transaction   A transaction to track this request
+ * @param[out]    buffer        Where the message is built. No attribute value
+ *                              may point into it, since building copies them
+ * @param[in]     method        A method, e.g. STUN_METHOD_BINDING
+ * @param[in]     count         How many of `attributes` to send, which may be 0
+ *                              with `attributes` null
+ * @param[in]     attributes    The attributes, in the order they're sent
+ *
+ * @returns 0 on success, or an error: EBUSY if `transaction` is already in
+ *          flight on this agent (lending it or its buffer to another request,
+ *          or to another agent, is undefined), EIO if the RNG failed, EINVAL
+ *          for an attribute type it can't build, EMSGSIZE if the message
+ *          doesn't fit in `buffer`
+ */
+int stun_agent_request(stun_agent_t *agent,
+                       stun_transaction_t *transaction,
+                       stun_buffer_t buffer,
+                       stun_method_type_t method,
+                       size_t count,
+                       stun_attribute_t const attributes[]);
+
+/**
+ * @brief Cancel a transaction, stopping it from getting any more events
+ *
+ * Unlinks the transaction from the agent's list. After this call, the
+ * transaction gets no more events (no RESPONSE, FAILURE, or retransmissions),
+ * and both the transaction and its buffer may be reused.
+ * Does nothing if the transaction isn't in flight.
+ *
+ * @param[in]     agent       The agent managing the transaction
+ * @param[in,out] transaction The transaction to cancel
+ */
+void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
 
 /**
  * @brief Something the application has to handle, see stun_agent_poll
@@ -257,9 +310,11 @@ typedef struct stun_event {
     STUN_EVENT_TIMEOUT = 0,
     /// Send the request described by `send` to the server
     STUN_EVENT_SEND,
-    /// The server answered request `response.handle` with `response.message`
+    /// The server answered request `response.transaction` with
+    /// `response.message`
     STUN_EVENT_RESPONSE,
-    /// Request `failure.handle` ended without a response for `failure.reason`
+    /// Request `failure.transaction` ended without a response for
+    /// `failure.reason`
     STUN_EVENT_FAILURE,
     /// The server sent `indication.message`, which answers nothing
     STUN_EVENT_INDICATION,
@@ -267,19 +322,21 @@ typedef struct stun_event {
   union {
     struct {
       size_t size;
-      /// Points into the buffer lent to stun_agent_request, and retransmissions
-      /// send the same bytes from the same place. Valid until the request's
-      /// last event. If sending fails, it's fine to just drop it, the
-      /// retransmission is already scheduled.
+      /// Points into the buffer lent to stun_agent_request. The bytes are in
+      /// that buffer, unchanged for as long as the caller keeps it, not just
+      /// until the next poll. Retransmissions send the same bytes from the same
+      /// place. If sending fails, it's fine to just drop it, the retransmission
+      /// is already scheduled.
       uint8_t const *data;
+      stun_transaction_t *transaction;
     } send;
     struct {
-      stun_handle_t handle;
+      stun_transaction_t *transaction;
       /// A success or error response, see its `message_class`
       stun_message_t message;
     } response;
     struct {
-      stun_handle_t handle;
+      stun_transaction_t *transaction;
       stun_failure_t reason;
     } failure;
     struct {

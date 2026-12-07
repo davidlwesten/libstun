@@ -158,13 +158,14 @@ int main(int argc, char *argv[]) {
   }
 
   // borrowed until the request's last event is polled, so it outlives the loop
+  stun_transaction_t transaction = {};
   uint8_t buffer_bytes[256];
-  auto const request = stun_agent_request(
-      agent,
+  int const result = stun_agent_request(
+      agent, &transaction,
       (stun_buffer_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       STUN_METHOD_BINDING, 0, nullptr);
-  if (!request.has_value) {
-    fprintf(stderr, "stun_agent_request: %s\n", strerror(request.error));
+  if (result != 0) {
+    fprintf(stderr, "stun_agent_request: %s\n", strerror(result));
     return EXIT_FAILURE;
   }
 

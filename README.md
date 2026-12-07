@@ -40,13 +40,17 @@ datagram or the deadline:
 stun_agent_t *agent =
     stun_agent_begin((stun_config_t){.rng = {.fill = fill_random}});
 
-// the request's bytes go here, borrowed until the request's last event
+// the transaction and buffer are borrowed until the request's last event
+stun_transaction_t transaction = {};
 uint8_t buffer[256];
 
 // with the attributes to send, in order; none here
-auto const request = stun_agent_request(
-    agent, (stun_buffer_t){.size = sizeof(buffer), .data = buffer},
+int const result = stun_agent_request(
+    agent, &transaction, (stun_buffer_t){.size = sizeof(buffer), .data = buffer},
     STUN_METHOD_BINDING, 0, nullptr);
+if (result != 0) {
+  // handle error
+}
 
 while (running) {
   stun_event_t event;
@@ -58,7 +62,7 @@ while (running) {
       send(socket, event.send.data, event.send.size, 0);
       break;
     case STUN_EVENT_RESPONSE: {
-      // a success or error response to event.response.handle, see its class
+      // a success or error response to event.response.transaction, see its class
       auto const message = &event.response.message;
       for (auto next = stun_attribute_next(message->attributes); next.has_value;
            next = stun_attribute_next(message->attributes)) {
@@ -69,7 +73,7 @@ while (running) {
       break;
     }
     case STUN_EVENT_FAILURE:
-      // event.failure.handle timed out or got an unusable answer
+      // event.failure.transaction timed out or got an unusable answer
       break;
     case STUN_EVENT_INDICATION:
       // the server sent event.indication.message, e.g. to keep a binding alive
@@ -86,9 +90,8 @@ while (running) {
 stun_agent_end(agent);
 ```
 
-Requests go out right away, up to the agent's capacity (8 by default), and
-each is retransmitted as RFC 8489 has it until it's answered or fails 39.5 s
-after it was first sent.
+Requests go out right away, and each is retransmitted as RFC 8489 has it
+until it's answered or fails 39.5 s after it was first sent.
 
 `example/` has a complete client using a UDP socket and `poll`.
 
