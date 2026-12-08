@@ -272,6 +272,10 @@ void sim_give_client_datagram(sim_t *sim,
   run_client(sim);
 }
 
+void sim_set_server_behavior(sim_t *sim, sim_server_config_t config) {
+  sim->server.config = config;
+}
+
 sim_server_stats_t sim_server_stats(sim_t const *sim) {
   return sim->server.stats;
 }

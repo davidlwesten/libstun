@@ -59,4 +59,6 @@ sim_server_stats_t sim_server_stats(sim_t const *sim);
 
 sim_network_stats_t sim_network_stats(sim_t const *sim);
 
+void sim_set_server_behavior(sim_t *sim, sim_server_config_t config);
+
 void sim_assert_idle(sim_t const *sim);

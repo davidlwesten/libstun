@@ -6,6 +6,18 @@
 
 static constexpr size_t SIM_RESPONSE_MAX_SIZE = 100;
 
+typedef enum sim_server_behavior {
+  SIM_SERVER_ANSWER,
+  SIM_SERVER_ERROR,
+  SIM_SERVER_NO_ADDRESS,
+  SIM_SERVER_SILENT,
+} sim_server_behavior_t;
+
+typedef struct sim_server_config {
+  sim_server_behavior_t behavior;
+  uint16_t error_code;
+} sim_server_config_t;
+
 typedef struct sim_server_stats {
   size_t requests;
   /// Every answer sent, retransmissions included
@@ -14,6 +26,7 @@ typedef struct sim_server_stats {
 
 typedef struct sim_server {
   stun_socket_address_t source;
+  sim_server_config_t config;
   sim_server_stats_t stats;
 } sim_server_t;
 

@@ -105,6 +105,10 @@ SCENARIO(test_sim_cancel_only_inflight) {
   // let the in-flight datagram arrive and be ignored
   sim_run_for(sim, ROUND_TRIP);
 
+  auto const observed = sim_observer_find(&sim->observer, t);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_CANCELLED, observed->outcome);
+
   sim_assert_idle(sim);
 }
 
@@ -216,6 +220,140 @@ SCENARIO(test_sim_garbage) {
   sim_assert_idle(sim);
 }
 
+SCENARIO(test_sim_error_response) {
+  sim_start(sim);
+  sim_set_server_behavior(sim, (sim_server_config_t){
+                                   .behavior = SIM_SERVER_ERROR,
+                                   .error_code = STUN_ERROR_BAD_REQUEST,
+                               });
+
+  auto const transaction = binding(sim);
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_ERROR, observed->outcome);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_BAD_REQUEST, observed->error_code);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_no_address) {
+  sim_start(sim);
+  sim_set_server_behavior(
+      sim, (sim_server_config_t){.behavior = SIM_SERVER_NO_ADDRESS});
+
+  auto const transaction = binding(sim);
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_FAILURE_INVALID_RESPONSE, observed->outcome);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_silent_server) {
+  sim_start(sim);
+  sim_set_server_behavior(sim,
+                          (sim_server_config_t){.behavior = SIM_SERVER_SILENT});
+
+  auto const transaction = binding(sim);
+  sim_run_for(sim, 60 * SIM_SECOND);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_FAILURE_TIMEOUT, observed->outcome);
+  TEST_ASSERT_EQUAL_size_t(7, observed->send_count);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_cancel) {
+  sim_start(sim);
+
+  auto const t1 = binding(sim);
+  auto const t2 = binding(sim);
+
+  sim_client_cancel(&sim->client, t1);
+
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed2 = sim_observer_find(&sim->observer, t2);
+  TEST_ASSERT_TRUE(observed2->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed2->outcome);
+
+  auto const observed1 = sim_observer_find(&sim->observer, t1);
+  TEST_ASSERT_TRUE(observed1->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_CANCELLED, observed1->outcome);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_cancel_after_end) {
+  sim_start(sim);
+
+  auto const transaction = binding(sim);
+  sim_run_for(sim, ROUND_TRIP);
+
+  sim_client_cancel(&sim->client, transaction);
+
+  // outcome must still be SUCCESS (cancel on a completed slot is silent)
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
+
+  sim_run_for(sim, 0);
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_many_requests) {
+  sim_start(sim);
+  sim_set_faults(sim, (sim_random_faults_config_t){
+                          .loss_percent = 30,
+                          .duplicate_percent = 20,
+                          .jitter = 100,
+                          .rng = sim->seed ^ 0x6D616E7900,
+                      });
+
+  stun_transaction_t *transactions[8];
+  for (int i = 0; i < 8; ++i) {
+    transactions[i] = binding(sim);
+  }
+
+  sim_run_for(sim, 60 * SIM_SECOND);
+
+  for (int i = 0; i < 8; ++i) {
+    auto const observed = sim_observer_find(&sim->observer, transactions[i]);
+    TEST_ASSERT_TRUE(observed->has_outcome);
+  }
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_transaction_reuse) {
+  sim_start(sim);
+
+  auto const t1 = binding(sim);
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed1 = sim_observer_find(&sim->observer, t1);
+  TEST_ASSERT_TRUE(observed1->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed1->outcome);
+
+  stun_transaction_t *reused = nullptr;
+  stun_view_t buffer;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &reused, &buffer));
+  TEST_ASSERT_EQUAL_PTR(t1, reused);
+  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, reused, buffer));
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed2 = sim_observer_find(&sim->observer, t1);
+  TEST_ASSERT_TRUE(observed2->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed2->outcome);
+
+  sim_assert_idle(sim);
+}
+
 void scenario_tests() {
   RUN_TEST(test_sim_binding);
   RUN_TEST(test_sim_ebusy);
@@ -226,4 +364,11 @@ void scenario_tests() {
   RUN_TEST(test_sim_outage_long);
   RUN_TEST(test_sim_outage_short);
   RUN_TEST(test_sim_garbage);
+  RUN_TEST(test_sim_error_response);
+  RUN_TEST(test_sim_no_address);
+  RUN_TEST(test_sim_silent_server);
+  RUN_TEST(test_sim_cancel);
+  RUN_TEST(test_sim_cancel_after_end);
+  RUN_TEST(test_sim_many_requests);
+  RUN_TEST(test_sim_transaction_reuse);
 }
