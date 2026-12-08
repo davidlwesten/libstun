@@ -1,0 +1,149 @@
+#include "observer.h"
+
+#include <string.h>
+
+#include <unity.h>
+
+static sim_observed_request_t *find_request(sim_observer_t *observer,
+                                            stun_transaction_t *transaction) {
+  for (size_t i = observer->count; i > 0; --i) {
+    if (observer->requests[i - 1].transaction == transaction) {
+      return &observer->requests[i - 1];
+    }
+  }
+
+  TEST_FAIL_MESSAGE("event for a request the client never made");
+  return nullptr;
+}
+
+void sim_observer_on_request(sim_observer_t *observer,
+                             stun_transaction_t *transaction) {
+  TEST_ASSERT_LESS_THAN_size_t_MESSAGE(SIM_MAX_REQUESTS, observer->count,
+                                       "too many requests to keep track of");
+
+  auto const request = &observer->requests[observer->count++];
+  *request = (sim_observed_request_t){.has_outcome = false,
+                                      .transaction = transaction};
+}
+
+void sim_observer_on_send(sim_observer_t *observer,
+                          stun_transaction_t *transaction,
+                          size_t size,
+                          uint8_t const data[size],
+                          stun_view_t buffer) {
+  auto const request = find_request(observer, transaction);
+  TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
+                            "a SEND after a request's last event");
+
+  if (buffer.data) {
+    auto const ptr = (uint8_t const *)data;
+    TEST_ASSERT_TRUE_MESSAGE(
+        ptr >= buffer.data && ptr + size <= buffer.data + buffer.size,
+        "SEND data does not point into the transaction's buffer");
+  }
+
+  if (request->send_count == 0) {
+    TEST_ASSERT_LESS_OR_EQUAL_size_t_MESSAGE(
+        SIM_SEND_COPY_SIZE, size, "first SEND too large for observer copy");
+    request->first_send_size = size;
+    memcpy(request->first_send_bytes, data, size);
+  } else {
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(request->first_send_size, size,
+                                     "retransmission has different length");
+    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(request->first_send_bytes, data, size,
+                                          "retransmission has different bytes");
+  }
+
+  ++request->send_count;
+}
+
+void sim_observer_verify_buffer(sim_observer_t *observer,
+                                stun_transaction_t *transaction,
+                                stun_view_t buffer) {
+  auto const request = find_request(observer, transaction);
+  if (request->send_count == 0 || !buffer.data) {
+    return;
+  }
+
+  TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(
+      request->first_send_bytes, buffer.data, request->first_send_size,
+      "slot buffer corrupted after last event");
+}
+
+static void on_response(sim_observer_t *observer, stun_event_t const *event) {
+  auto const message = &event->response.message;
+  TEST_ASSERT_EQUAL_MESSAGE(STUN_METHOD_BINDING, message->method,
+                            "a response to another method");
+
+  bool found_address = false;
+  stun_socket_address_t mapped_address = {};
+  uint16_t error_code = 0;
+  for (auto next = stun_attribute_next(message->attributes); next.has_value;
+       next = stun_attribute_next(message->attributes)) {
+    if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+      found_address = true;
+      mapped_address = next.value.xor_mapped_address;
+    } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
+      error_code = next.value.error_code;
+    }
+  }
+
+  auto const request = find_request(observer, event->response.transaction);
+  TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
+                            "a second last event for the same request");
+  request->has_outcome = true;
+
+  if (message->message_class == STUN_CLASS_SUCCESS) {
+    TEST_ASSERT_TRUE_MESSAGE(found_address,
+                             "a success without an XOR-MAPPED-ADDRESS");
+    request->outcome = SIM_OUTCOME_SUCCESS;
+    request->mapped_address = mapped_address;
+  } else {
+    request->outcome = SIM_OUTCOME_ERROR;
+    request->error_code = error_code;
+  }
+}
+
+void sim_observer_on_event(sim_observer_t *observer,
+                           stun_event_t const *event) {
+  switch (event->type) {
+  case STUN_EVENT_RESPONSE:
+    on_response(observer, event);
+    break;
+  case STUN_EVENT_FAILURE: {
+    auto const request = find_request(observer, event->failure.transaction);
+    TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
+                              "two last events for the same request");
+    request->has_outcome = true;
+    switch (event->failure.reason) {
+    case STUN_FAILURE_TIMEOUT:
+      request->outcome = SIM_OUTCOME_FAILURE_TIMEOUT;
+      break;
+    case STUN_FAILURE_INVALID_RESPONSE:
+      request->outcome = SIM_OUTCOME_FAILURE_INVALID_RESPONSE;
+      break;
+    }
+    break;
+  }
+  case STUN_EVENT_INDICATION:
+    break;
+  default:
+    TEST_FAIL_MESSAGE("the client's loop handles SEND and TIMEOUT itself");
+    break;
+  }
+}
+
+void sim_observer_on_cancel(sim_observer_t *observer,
+                            stun_transaction_t *transaction) {
+  auto const request = find_request(observer, transaction);
+  TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
+                            "cancel of a request that already ended");
+  request->has_outcome = true;
+  request->outcome = SIM_OUTCOME_CANCELLED;
+}
+
+sim_observed_request_t const *
+sim_observer_find(sim_observer_t const *observer,
+                  stun_transaction_t *transaction) {
+  return find_request((sim_observer_t *)observer, transaction);
+}

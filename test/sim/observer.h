@@ -1,0 +1,52 @@
+#pragma once
+
+#include <byo/stun/stun.h>
+
+static constexpr size_t SIM_MAX_REQUESTS = 16;
+static constexpr size_t SIM_SEND_COPY_SIZE = 548;
+
+typedef struct sim_observed_request {
+  bool has_outcome;
+  stun_transaction_t *transaction;
+  size_t send_count;
+  size_t first_send_size;
+  uint8_t first_send_bytes[SIM_SEND_COPY_SIZE];
+
+  enum {
+    SIM_OUTCOME_SUCCESS = 0,
+    SIM_OUTCOME_ERROR,
+    SIM_OUTCOME_FAILURE_TIMEOUT,
+    SIM_OUTCOME_FAILURE_INVALID_RESPONSE,
+    SIM_OUTCOME_CANCELLED,
+  } outcome;
+  uint16_t error_code;
+  stun_socket_address_t mapped_address;
+} sim_observed_request_t;
+
+typedef struct sim_observer {
+  size_t count;
+  sim_observed_request_t requests[SIM_MAX_REQUESTS];
+} sim_observer_t;
+
+void sim_observer_on_request(sim_observer_t *observer,
+                             stun_transaction_t *transaction);
+
+void sim_observer_on_event(sim_observer_t *observer, stun_event_t const *event);
+
+void sim_observer_on_send(sim_observer_t *observer,
+                          stun_transaction_t *transaction,
+                          size_t size,
+                          uint8_t const data[size],
+                          stun_view_t buffer);
+
+/** Compares the slot's current contents with the first SEND's bytes. */
+void sim_observer_verify_buffer(sim_observer_t *observer,
+                                stun_transaction_t *transaction,
+                                stun_view_t buffer);
+
+void sim_observer_on_cancel(sim_observer_t *observer,
+                            stun_transaction_t *transaction);
+
+sim_observed_request_t const *
+sim_observer_find(sim_observer_t const *observer,
+                  stun_transaction_t *transaction);

@@ -41,6 +41,7 @@ function(stun_add_test_executable target)
 endfunction()
 
 add_subdirectory(unit)
+add_subdirectory(sim)
 
 # Applications only need C11 to include the public header. Only compiled, so
 # the build fails if it stops being C11.
