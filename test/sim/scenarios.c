@@ -1,5 +1,7 @@
 #include <byo/stun/stun.h>
 
+#include <errno.h>
+
 #include <unity.h>
 
 #include "runner.h"
@@ -47,4 +49,118 @@ SCENARIO(test_sim_binding) {
   TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).answers);
 }
 
-void scenario_tests() { RUN_TEST(test_sim_binding); }
+SCENARIO(test_sim_ebusy) {
+  sim_start(sim);
+
+  stun_transaction_t *t = nullptr;
+  stun_view_t buffer;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t, buffer));
+  sim_run_for(sim, 0);
+
+  // requesting again on the same requested slot passes through to the library
+  TEST_ASSERT_EQUAL_INT(EBUSY, sim_client_request(&sim->client, t, buffer));
+
+  sim_run_for(sim, ROUND_TRIP);
+  auto const observed = sim_observer_find(&sim->observer, t);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_second_request_during_retransmit) {
+  sim_start(sim);
+
+  sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
+  auto const t1 = binding(sim);
+
+  // advance past the first retransmission deadline
+  sim_run_for(sim, 600);
+
+  // make a second request while the first is waiting
+  sim_set_network_behavior(sim, SIM_NETWORK_UP);
+  auto const t2 = binding(sim);
+
+  // t2 succeeds within one round trip; t1 needs its next retransmission
+  sim_run_for(sim, 2 * SIM_SECOND);
+
+  auto const o1 = sim_observer_find(&sim->observer, t1);
+  TEST_ASSERT_TRUE(o1->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, o1->outcome);
+
+  auto const o2 = sim_observer_find(&sim->observer, t2);
+  TEST_ASSERT_TRUE(o2->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, o2->outcome);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_cancel_only_inflight) {
+  sim_start(sim);
+
+  auto const t = binding(sim);
+  sim_client_cancel(&sim->client, t);
+
+  // let the in-flight datagram arrive and be ignored
+  sim_run_for(sim, ROUND_TRIP);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_loss) {
+  sim_start(sim);
+
+  sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
+  auto const transaction = binding(sim);
+  sim_run_for(sim, 100);
+
+  auto const lost_after_down = sim_network_stats(sim).lost;
+  auto const sends_after_down =
+      sim_observer_find(&sim->observer, transaction)->send_count;
+
+  // switch to random faults for the rest of the run
+  sim_set_faults(sim, (sim_random_faults_config_t){
+                          .loss_percent = 30,
+                          .jitter = 10,
+                          .rng = sim->seed ^ 0x4C6F737300,
+                      });
+
+  sim_run_for(sim, 40 * SIM_SECOND);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
+  TEST_ASSERT_GREATER_THAN_UINT64(sends_after_down, observed->send_count);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT64(1, lost_after_down);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_duplicates) {
+  sim_start(sim);
+
+  sim_set_faults(sim, (sim_random_faults_config_t){
+                          .duplicate_percent = 50,
+                          .jitter = 20,
+                          .rng = sim->seed ^ 0xD3D14CA7e5,
+                      });
+
+  auto const transaction = binding(sim);
+  sim_run_for(sim, SIM_SECOND);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
+
+  sim_assert_idle(sim);
+}
+
+void scenario_tests() {
+  RUN_TEST(test_sim_binding);
+  RUN_TEST(test_sim_ebusy);
+  RUN_TEST(test_sim_second_request_during_retransmit);
+  RUN_TEST(test_sim_cancel_only_inflight);
+  RUN_TEST(test_sim_loss);
+  RUN_TEST(test_sim_duplicates);
+}
