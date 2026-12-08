@@ -56,6 +56,18 @@ SCENARIO(test_sim_ebusy) {
   // requesting again on the same requested slot passes through to the library
   TEST_ASSERT_EQUAL_INT(EBUSY, sim_client_request(&sim->client, t, buffer));
 
+  // misuse comes back as an error for the caller to catch
+  stun_transaction_t stranger = {};
+  TEST_ASSERT_EQUAL_INT(EINVAL,
+                        sim_client_request(&sim->client, &stranger, buffer));
+  TEST_ASSERT_EQUAL_INT(EINVAL, sim_client_cancel(&sim->client, &stranger));
+
+  stun_transaction_t *other = nullptr;
+  stun_view_t other_buffer;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &other, &other_buffer));
+  TEST_ASSERT_EQUAL_INT(EINVAL,
+                        sim_client_request(&sim->client, t, other_buffer));
+
   sim_run_for(sim, ROUND_TRIP);
   auto const observed = sim_observer_find(&sim->observer, t);
   TEST_ASSERT_TRUE(observed->has_outcome);
@@ -95,7 +107,7 @@ SCENARIO(test_sim_cancel_only_inflight) {
   sim_start(sim);
 
   auto const t = binding(sim);
-  sim_client_cancel(&sim->client, t);
+  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t));
 
   // let the in-flight datagram arrive and be ignored
   sim_run_for(sim, ROUND_TRIP);
@@ -270,7 +282,7 @@ SCENARIO(test_sim_cancel) {
   auto const t1 = binding(sim);
   auto const t2 = binding(sim);
 
-  sim_client_cancel(&sim->client, t1);
+  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t1));
 
   sim_run_for(sim, ROUND_TRIP);
 
@@ -291,7 +303,7 @@ SCENARIO(test_sim_cancel_after_end) {
   auto const transaction = binding(sim);
   sim_run_for(sim, ROUND_TRIP);
 
-  sim_client_cancel(&sim->client, transaction);
+  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, transaction));
 
   // outcome must still be SUCCESS (cancel on a completed slot is silent)
   auto const observed = sim_observer_find(&sim->observer, transaction);

@@ -3,8 +3,6 @@
 #include <errno.h>
 #include <string.h>
 
-#include <unity.h>
-
 bool sim_client_start(sim_client_t *client, stun_rng_t rng, sim_io_t io) {
   client->io = io;
   client->agent = stun_agent_begin((stun_config_t){.rng = rng});
@@ -55,14 +53,12 @@ int sim_client_request(sim_client_t *client,
                        stun_transaction_t *transaction,
                        stun_view_t buffer) {
   auto const slot = slot_of(client, transaction);
-  if (slot >= SIM_SLOTS) {
-    TEST_FAIL_MESSAGE("request on a transaction not from the pool");
-    return EBUSY;
+  if (slot >= SIM_SLOTS || buffer.data != client->buffers[slot]) {
+    if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_ACQUIRED) {
+      client->slots[slot] = SIM_SLOT_FREE;
+    }
+    return EINVAL;
   }
-
-  // assert that the buffer is this slot's own buffer
-  TEST_ASSERT_TRUE_MESSAGE(buffer.data == client->buffers[slot],
-                           "buffer does not belong to this slot");
 
   auto const result = stun_agent_request(client->agent, transaction, buffer,
                                          STUN_METHOD_BINDING, 0, nullptr);
@@ -77,11 +73,10 @@ int sim_client_request(sim_client_t *client,
   return result;
 }
 
-void sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
+int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
   if (slot >= SIM_SLOTS) {
-    TEST_FAIL_MESSAGE("cancel on a transaction not from the pool");
-    return;
+    return EINVAL;
   }
 
   stun_agent_cancel(client->agent, transaction);
@@ -92,6 +87,8 @@ void sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
   } else if (client->slots[slot] == SIM_SLOT_ACQUIRED) {
     client->slots[slot] = SIM_SLOT_FREE;
   }
+
+  return 0;
 }
 
 stun_optional_time_ms_t sim_client_run(sim_client_t *client,
@@ -103,10 +100,11 @@ stun_optional_time_ms_t sim_client_run(sim_client_t *client,
       return event.timeout.deadline;
     case STUN_EVENT_SEND: {
       auto const slot = slot_of(client, event.send.transaction);
-      TEST_ASSERT_TRUE_MESSAGE(slot < SIM_SLOTS,
-                               "SEND for a transaction not in a slot");
-      stun_view_t buffer = {.size = SIM_BUFFER_SIZE,
-                            .data = client->buffers[slot]};
+      // the observer fails the run on a SEND for a transaction not in a slot
+      stun_view_t buffer = (slot < SIM_SLOTS)
+                               ? (stun_view_t){.size = SIM_BUFFER_SIZE,
+                                               .data = client->buffers[slot]}
+                               : (stun_view_t){};
       client->io.on_send(client->io.ctx, event.send.transaction,
                          event.send.size, event.send.data, buffer);
       break;
