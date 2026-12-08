@@ -156,6 +156,66 @@ SCENARIO(test_sim_duplicates) {
   sim_assert_idle(sim);
 }
 
+SCENARIO(test_sim_outage_long) {
+  sim_start(sim);
+
+  sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
+  auto const transaction = binding(sim);
+
+  sim_run_for(sim, 60 * SIM_SECOND);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_FAILURE_TIMEOUT, observed->outcome);
+  TEST_ASSERT_EQUAL_size_t(7, observed->send_count);
+
+  // bring the network back and make a new request that succeeds
+  sim_set_network_behavior(sim, SIM_NETWORK_UP);
+  auto const t2 = binding(sim);
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed2 = sim_observer_find(&sim->observer, t2);
+  TEST_ASSERT_TRUE(observed2->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed2->outcome);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_outage_short) {
+  sim_start(sim);
+
+  sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
+  auto const transaction = binding(sim);
+  sim_run_for(sim, 100);
+
+  sim_set_network_behavior(sim, SIM_NETWORK_UP);
+  sim_run_for(sim, 5 * SIM_SECOND);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_garbage) {
+  sim_start(sim);
+
+  auto const transaction = binding(sim);
+
+  static const uint8_t garbage[] = {0xDE, 0xAD, 0xBE, 0xEF,
+                                    0xCA, 0xFE, 0xBA, 0xBE};
+  sim_give_client_datagram(sim, sizeof(garbage), garbage);
+
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
+
+  sim_assert_idle(sim);
+}
+
 void scenario_tests() {
   RUN_TEST(test_sim_binding);
   RUN_TEST(test_sim_ebusy);
@@ -163,4 +223,7 @@ void scenario_tests() {
   RUN_TEST(test_sim_cancel_only_inflight);
   RUN_TEST(test_sim_loss);
   RUN_TEST(test_sim_duplicates);
+  RUN_TEST(test_sim_outage_long);
+  RUN_TEST(test_sim_outage_short);
+  RUN_TEST(test_sim_garbage);
 }
