@@ -227,6 +227,7 @@ void sim_start(sim_t *sim) {
 
   sim_network_start(&sim->network, LATENCY);
   sim_server_start(&sim->server, SERVER_SOURCE);
+  sim_observer_start(&sim->observer, SERVER_SOURCE);
 
   TEST_ASSERT_TRUE(sim_client_start(&sim->client,
                                     (stun_rng_t){.fill = rng_fill, .ctx = sim},

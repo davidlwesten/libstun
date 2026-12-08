@@ -16,6 +16,11 @@ static sim_observed_request_t *find_request(sim_observer_t *observer,
   return nullptr;
 }
 
+void sim_observer_start(sim_observer_t *observer,
+                        stun_socket_address_t mapped) {
+  observer->mapped = mapped;
+}
+
 void sim_observer_on_request(sim_observer_t *observer,
                              stun_transaction_t *transaction) {
   TEST_ASSERT_LESS_THAN_size_t_MESSAGE(SIM_MAX_REQUESTS, observer->count,
@@ -96,6 +101,13 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
   if (message->message_class == STUN_CLASS_SUCCESS) {
     TEST_ASSERT_TRUE_MESSAGE(found_address,
                              "a success without an XOR-MAPPED-ADDRESS");
+    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(
+        observer->mapped.ip.addr, mapped_address.ip.addr,
+        sizeof(mapped_address.ip.addr),
+        "a success with an address other than the mapped one");
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(
+        observer->mapped.port, mapped_address.port,
+        "a success with a port other than the mapped one");
     request->outcome = SIM_OUTCOME_SUCCESS;
     request->mapped_address = mapped_address;
   } else {

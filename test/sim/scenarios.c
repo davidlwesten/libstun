@@ -39,11 +39,6 @@ SCENARIO(test_sim_binding) {
   TEST_ASSERT_EQUAL_size_t(1, observed->send_count);
   TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
 
-  auto const expected = &sim->server.source;
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected->ip.addr,
-                                observed->mapped_address.ip.addr, 16);
-  TEST_ASSERT_EQUAL_UINT16(expected->port, observed->mapped_address.port);
-
   sim_assert_idle(sim);
   TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).requests);
   TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).answers);

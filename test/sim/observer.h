@@ -24,9 +24,13 @@ typedef struct sim_observed_request {
 } sim_observed_request_t;
 
 typedef struct sim_observer {
+  /// The address the server sees the client at, carried in XOR-MAPPED-ADDRESS
+  stun_socket_address_t mapped;
   size_t count;
   sim_observed_request_t requests[SIM_MAX_REQUESTS];
 } sim_observer_t;
+
+void sim_observer_start(sim_observer_t *observer, stun_socket_address_t mapped);
 
 void sim_observer_on_request(sim_observer_t *observer,
                              stun_transaction_t *transaction);
