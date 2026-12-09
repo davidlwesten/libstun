@@ -140,7 +140,8 @@ stun_optional_time_ms_t sim_client_run(sim_client_t *client,
                                                .data = client->buffers[slot]}
                                : (stun_view_t){};
       client->io.on_send(client->io.ctx, event.send.transaction,
-                         event.send.size, event.send.data, buffer);
+                         event.send.transaction->message.size,
+                         event.send.transaction->message.data, buffer);
       if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_INDICATION) {
         client->slots[slot] = SIM_SLOT_INDICATION_SENT;
       }

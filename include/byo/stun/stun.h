@@ -191,10 +191,6 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
  */
 void stun_agent_end(stun_agent_t *agent);
 
-typedef struct stun_transaction_id {
-  uint8_t bytes[12];
-} stun_transaction_id_t;
-
 /**
  * @brief When to send a request again
  *
@@ -224,11 +220,9 @@ typedef struct stun_retransmit {
 typedef struct stun_transaction {
   /// Links transactions in flight, used by the agent
   struct stun_transaction *next;
-  stun_transaction_id_t id;
   stun_retransmit_t retransmit;
-  /// View of the built message in the caller's buffer, a request or an
-  /// indication
-  stun_const_view_t request;
+  /// View of the built message in the caller's buffer.
+  stun_const_view_t message;
 } stun_transaction_t;
 
 /**
@@ -289,8 +283,7 @@ int stun_agent_request(stun_agent_t *agent,
  *
  * An indication is sent once and never retransmitted: a later poll emits
  * STUN_EVENT_SEND for it once, in call order with the other sends, naming
- * `transaction`, and unlinks the transaction in that same poll. Nothing else
- * ever comes of it, no RESPONSE or FAILURE.
+ * `transaction`. Nothing else ever comes of it, no RESPONSE or FAILURE.
  *
  * The message is built into `buffer` once, as for stun_agent_request, and the
  * agent doesn't write to `buffer` after this returns, so the SEND's bytes stay
@@ -361,15 +354,11 @@ typedef struct stun_event {
   } type;
   union {
     struct {
-      size_t size;
-      /// Points into the buffer lent to stun_agent_request or
-      /// stun_agent_indication. The bytes are in that buffer, unchanged for as
-      /// long as the caller keeps it, not just until the next poll.
-      /// Retransmissions send the same bytes from the same place. For a
-      /// request, if sending fails it's fine to just drop it, the
-      /// retransmission is already scheduled. A failed indication send is
-      /// lost.
-      uint8_t const *data;
+      /// The message to send is in `transaction->message`, which stays valid
+      /// for as long as the caller keeps the buffer. Retransmissions send the
+      /// same bytes from the same place. For a request, if sending fails it's
+      /// fine to just drop it, the retransmission is already scheduled. A
+      /// failed indication send is lost.
       stun_transaction_t *transaction;
     } send;
     struct {

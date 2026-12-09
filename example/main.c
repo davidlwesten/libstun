@@ -174,7 +174,8 @@ int main(int argc, char *argv[]) {
     auto const event = stun_agent_poll(agent, now());
     switch (event.type) {
     case STUN_EVENT_SEND:
-      if (send(fd, event.send.data, event.send.size, 0) == -1) {
+      if (send(fd, event.send.transaction->message.data,
+               event.send.transaction->message.size, 0) == -1) {
         // the retransmission is already scheduled
         perror("send");
       }

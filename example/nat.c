@@ -181,7 +181,8 @@ static stun_event_t drain(probe_t const *probe, int fd) {
     }
 
     // if it doesn't go out, the retransmission is already scheduled
-    sendto(fd, event.send.data, event.send.size, 0,
+    sendto(fd, event.send.transaction->message.data,
+           event.send.transaction->message.size, 0,
            (struct sockaddr const *)&probe->peer, probe->peer_length);
   }
 }
