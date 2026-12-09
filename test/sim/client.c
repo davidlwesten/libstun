@@ -7,6 +7,14 @@ bool sim_client_start(sim_client_t *client, stun_rng_t rng, sim_io_t io) {
   client->io = io;
   client->agent = stun_agent_begin((stun_config_t){.rng = rng});
   memset(client->slots, 0, sizeof(client->slots));
+
+  for (size_t i = 0; i < SIM_SLOTS; ++i) {
+    stun_transaction_init(
+        &client->transactions[i],
+        (stun_view_t){.size = SIM_BUFFER_SIZE, .data = client->buffers[i]},
+        &client->slots[i]);
+  }
+
   return client->agent != nullptr;
 }
 
@@ -35,8 +43,7 @@ static size_t slot_of(sim_client_t const *client,
 }
 
 bool sim_client_acquire(sim_client_t *client,
-                        stun_transaction_t **transaction,
-                        stun_view_t *buffer) {
+                        stun_transaction_t **transaction) {
   auto const slot = find_slot(client);
   if (slot == SIM_SLOTS) {
     return false;
@@ -44,23 +51,16 @@ bool sim_client_acquire(sim_client_t *client,
 
   client->slots[slot] = SIM_SLOT_ACQUIRED;
   *transaction = &client->transactions[slot];
-  *buffer =
-      (stun_view_t){.size = SIM_BUFFER_SIZE, .data = client->buffers[slot]};
   return true;
 }
 
-int sim_client_request(sim_client_t *client,
-                       stun_transaction_t *transaction,
-                       stun_view_t buffer) {
+int sim_client_request(sim_client_t *client, stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
-  if (slot >= SIM_SLOTS || buffer.data != client->buffers[slot]) {
-    if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_ACQUIRED) {
-      client->slots[slot] = SIM_SLOT_FREE;
-    }
+  if (slot >= SIM_SLOTS) {
     return EINVAL;
   }
 
-  auto const result = stun_agent_request(client->agent, transaction, buffer,
+  auto const result = stun_agent_request(client->agent, transaction,
                                          STUN_METHOD_BINDING, 0, nullptr);
 
   if (result == 0) {
@@ -74,17 +74,13 @@ int sim_client_request(sim_client_t *client,
 }
 
 int sim_client_indication(sim_client_t *client,
-                          stun_transaction_t *transaction,
-                          stun_view_t buffer) {
+                          stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
-  if (slot >= SIM_SLOTS || buffer.data != client->buffers[slot]) {
-    if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_ACQUIRED) {
-      client->slots[slot] = SIM_SLOT_FREE;
-    }
+  if (slot >= SIM_SLOTS) {
     return EINVAL;
   }
 
-  auto const result = stun_agent_indication(client->agent, transaction, buffer,
+  auto const result = stun_agent_indication(client->agent, transaction,
                                             STUN_METHOD_BINDING, 0, nullptr);
 
   if (result == 0) {
@@ -140,8 +136,7 @@ stun_optional_time_ms_t sim_client_run(sim_client_t *client,
                                                .data = client->buffers[slot]}
                                : (stun_view_t){};
       client->io.on_send(client->io.ctx, event.send.transaction,
-                         event.send.transaction->message.size,
-                         event.send.transaction->message.data, buffer);
+                         event.send.size, event.send.data, buffer);
       if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_INDICATION) {
         client->slots[slot] = SIM_SLOT_INDICATION_SENT;
       }

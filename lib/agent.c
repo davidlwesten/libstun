@@ -22,6 +22,16 @@ struct stun_agent {
   stun_transaction_t *transactions;
 };
 
+void stun_transaction_init(stun_transaction_t *transaction,
+                           stun_view_t buffer,
+                           void *ctx) {
+  assert(transaction);
+  *transaction = (stun_transaction_t){
+      .ctx = ctx,
+      .buffer = buffer,
+  };
+}
+
 static void *default_alloc(void * /*ctx*/, size_t size) { return malloc(size); }
 
 static void default_free(void * /*ctx*/, void *ptr) { free(ptr); }
@@ -50,8 +60,12 @@ void stun_agent_end(stun_agent_t *agent) {
 static stun_transaction_t *find_transaction(stun_agent_t *agent,
                                             stun_transaction_id_t const *id) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
+    if (t->buffer.size < STUN_HEADER_SIZE) {
+      continue;
+    }
+
     stun_header_t header;
-    if (!stun_message_read_header(t->message.data, &header)) {
+    if (!stun_message_read_header(t->buffer.data, &header)) {
       continue;
     }
 
@@ -78,18 +92,16 @@ static void unlink_transaction(stun_agent_t *agent,
   }
 }
 
-// Builds the message into the caller's buffer and links the transaction at
-// the end of the list, so sends come out in call order
+// Links at the end of the list, so sends come out in call order
 static int send_message(stun_agent_t *agent,
                         stun_transaction_t *transaction,
-                        stun_view_t buffer,
                         stun_method_type_t method,
                         stun_class_t message_class,
                         size_t count,
                         stun_attribute_t const attributes[]) {
   assert(agent);
   assert(transaction);
-  assert(buffer.data);
+  assert(transaction->buffer.data);
   assert(count == 0 || attributes);
 
   stun_transaction_t *tail = nullptr;
@@ -100,7 +112,7 @@ static int send_message(stun_agent_t *agent,
     tail = t;
   }
 
-  if (buffer.size < STUN_HEADER_SIZE) {
+  if (transaction->buffer.size < STUN_HEADER_SIZE) {
     return EMSGSIZE;
   }
 
@@ -110,9 +122,10 @@ static int send_message(stun_agent_t *agent,
     return EIO;
   }
 
-  auto builder = stun_message_builder_begin(
-      (view_t){.size = buffer.size, .data = buffer.data}, message_class, method,
-      &id);
+  auto builder =
+      stun_message_builder_begin((view_t){.size = transaction->buffer.size,
+                                          .data = transaction->buffer.data},
+                                 message_class, method, &id);
 
   for (size_t i = 0; i < count; ++i) {
     switch (stun_message_builder_write(&builder, &attributes[i])) {
@@ -129,9 +142,8 @@ static int send_message(stun_agent_t *agent,
     return EMSGSIZE;
   }
 
-  *transaction = (stun_transaction_t){
-      .message = {.size = builder.size, .data = buffer.data},
-  };
+  transaction->next = nullptr;
+  transaction->retransmit = (stun_retransmit_t){};
   if (tail) {
     tail->next = transaction;
   } else {
@@ -143,22 +155,20 @@ static int send_message(stun_agent_t *agent,
 
 int stun_agent_request(stun_agent_t *agent,
                        stun_transaction_t *transaction,
-                       stun_view_t buffer,
                        stun_method_type_t method,
                        size_t count,
                        stun_attribute_t const attributes[]) {
-  return send_message(agent, transaction, buffer, method, STUN_CLASS_REQUEST,
-                      count, attributes);
+  return send_message(agent, transaction, method, STUN_CLASS_REQUEST, count,
+                      attributes);
 }
 
 int stun_agent_indication(stun_agent_t *agent,
                           stun_transaction_t *transaction,
-                          stun_view_t buffer,
                           stun_method_type_t method,
                           size_t count,
                           stun_attribute_t const attributes[]) {
-  return send_message(agent, transaction, buffer, method, STUN_CLASS_INDICATION,
-                      count, attributes);
+  return send_message(agent, transaction, method, STUN_CLASS_INDICATION, count,
+                      attributes);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {
@@ -256,12 +266,25 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       break;
     case STUN_RETRANSMIT_DUE: {
       stun_header_t header;
-      bool const ok =
-          stun_message_read_header(transaction->message.data, &header);
-      if (ok && header.message_class == STUN_CLASS_INDICATION) {
+      if (transaction->buffer.size < STUN_HEADER_SIZE ||
+          !stun_message_read_header(transaction->buffer.data, &header)) {
+        return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
+      }
+
+      size_t const message_size = STUN_HEADER_SIZE + header.length;
+      if (message_size > transaction->buffer.size) {
+        return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
+      }
+
+      if (header.message_class == STUN_CLASS_INDICATION) {
         auto const send = (stun_event_t){
             .type = STUN_EVENT_SEND,
-            .send = {.transaction = transaction},
+            .send =
+                {
+                    .transaction = transaction,
+                    .size = message_size,
+                    .data = transaction->buffer.data,
+                },
         };
         unlink_transaction(agent, transaction);
         return send;
@@ -269,7 +292,12 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       stun_retransmit_advance(&transaction->retransmit, now);
       return (stun_event_t){
           .type = STUN_EVENT_SEND,
-          .send = {.transaction = transaction},
+          .send =
+              {
+                  .transaction = transaction,
+                  .size = message_size,
+                  .data = transaction->buffer.data,
+              },
       };
     }
     case STUN_RETRANSMIT_GAVE_UP:

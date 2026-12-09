@@ -40,14 +40,17 @@ datagram or the deadline:
 stun_agent_t *agent =
     stun_agent_begin((stun_config_t){.rng = {.fill = fill_random}});
 
-// the transaction and buffer are borrowed until the request's last event
-stun_transaction_t transaction = {};
+// initialize the transaction once, binding it to a buffer and optionally a
+// caller context; reuse it for every request without re-initializing
+stun_transaction_t transaction;
 uint8_t buffer[256];
+stun_transaction_init(&transaction,
+                      (stun_view_t){.size = sizeof(buffer), .data = buffer},
+                      /*ctx=*/nullptr);
 
 // with the attributes to send, in order; none here
 int const result = stun_agent_request(
-    agent, &transaction, (stun_view_t){.size = sizeof(buffer), .data = buffer},
-    STUN_METHOD_BINDING, 0, nullptr);
+    agent, &transaction, STUN_METHOD_BINDING, 0, nullptr);
 if (result != 0) {
   // handle error
 }
@@ -55,12 +58,14 @@ if (result != 0) {
 // or send an indication, which gets no answer and is never retransmitted:
 // its transaction and buffer are borrowed until the poll after the one that
 // returned its SEND
-stun_transaction_t indication_transaction = {};
+stun_transaction_t indication_transaction;
 uint8_t indication_buffer[256];
+stun_transaction_init(&indication_transaction,
+                      (stun_view_t){.size = sizeof(indication_buffer),
+                                    .data = indication_buffer},
+                      /*ctx=*/nullptr);
 int const indication_result = stun_agent_indication(
-    agent, &indication_transaction,
-    (stun_view_t){.size = sizeof(indication_buffer), .data = indication_buffer},
-    STUN_METHOD_BINDING, 0, nullptr);
+    agent, &indication_transaction, STUN_METHOD_BINDING, 0, nullptr);
 if (indication_result != 0) {
   // handle error
 }

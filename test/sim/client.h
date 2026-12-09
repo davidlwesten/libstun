@@ -40,17 +40,12 @@ bool sim_client_start(sim_client_t *client, stun_rng_t rng, sim_io_t io);
 
 void sim_client_end(sim_client_t *client);
 
-bool sim_client_acquire(sim_client_t *client,
-                        stun_transaction_t **transaction,
-                        stun_view_t *buffer);
+bool sim_client_acquire(sim_client_t *client, stun_transaction_t **transaction);
 
-int sim_client_request(sim_client_t *client,
-                       stun_transaction_t *transaction,
-                       stun_view_t buffer);
+int sim_client_request(sim_client_t *client, stun_transaction_t *transaction);
 
 int sim_client_indication(sim_client_t *client,
-                          stun_transaction_t *transaction,
-                          stun_view_t buffer);
+                          stun_transaction_t *transaction);
 
 int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction);
 

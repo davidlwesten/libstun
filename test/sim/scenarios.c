@@ -18,10 +18,8 @@ static constexpr sim_duration_ms_t ROUND_TRIP = 100;
 
 static stun_transaction_t *binding(sim_t *sim) {
   stun_transaction_t *transaction = nullptr;
-  stun_view_t buffer;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction, &buffer));
-  TEST_ASSERT_EQUAL_INT(0,
-                        sim_client_request(&sim->client, transaction, buffer));
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, transaction));
 
   // poll after the call so the deadline is current
   sim_run_for(sim, 0);
@@ -31,10 +29,8 @@ static stun_transaction_t *binding(sim_t *sim) {
 
 static stun_transaction_t *indication(sim_t *sim) {
   stun_transaction_t *transaction = nullptr;
-  stun_view_t buffer;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction, &buffer));
-  TEST_ASSERT_EQUAL_INT(
-      0, sim_client_indication(&sim->client, transaction, buffer));
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, transaction));
 
   // poll after the call so the SEND comes out
   sim_run_for(sim, 0);
@@ -61,25 +57,17 @@ SCENARIO(test_sim_ebusy) {
   sim_start(sim);
 
   stun_transaction_t *t = nullptr;
-  stun_view_t buffer;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
-  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t, buffer));
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t));
   sim_run_for(sim, 0);
 
   // requesting again on the same requested slot passes through to the library
-  TEST_ASSERT_EQUAL_INT(EBUSY, sim_client_request(&sim->client, t, buffer));
+  TEST_ASSERT_EQUAL_INT(EBUSY, sim_client_request(&sim->client, t));
 
   // misuse comes back as an error for the caller to catch
   stun_transaction_t stranger = {};
-  TEST_ASSERT_EQUAL_INT(EINVAL,
-                        sim_client_request(&sim->client, &stranger, buffer));
+  TEST_ASSERT_EQUAL_INT(EINVAL, sim_client_request(&sim->client, &stranger));
   TEST_ASSERT_EQUAL_INT(EINVAL, sim_client_cancel(&sim->client, &stranger));
-
-  stun_transaction_t *other = nullptr;
-  stun_view_t other_buffer;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &other, &other_buffer));
-  TEST_ASSERT_EQUAL_INT(EINVAL,
-                        sim_client_request(&sim->client, t, other_buffer));
 
   sim_run_for(sim, ROUND_TRIP);
   auto const observed = sim_observer_find(&sim->observer, t);
@@ -361,10 +349,9 @@ SCENARIO(test_sim_transaction_reuse) {
   TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed1->outcome);
 
   stun_transaction_t *reused = nullptr;
-  stun_view_t buffer;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &reused, &buffer));
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &reused));
   TEST_ASSERT_EQUAL_PTR(t1, reused);
-  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, reused, buffer));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, reused));
   sim_run_for(sim, ROUND_TRIP);
 
   auto const observed2 = sim_observer_find(&sim->observer, t1);
@@ -426,9 +413,8 @@ SCENARIO(test_sim_indication_cancelled_before_send) {
   sim_start(sim);
 
   stun_transaction_t *t = nullptr;
-  stun_view_t buffer;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
-  TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t, buffer));
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t));
 
   // cancel before polling: nothing is sent
   TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t));
@@ -457,13 +443,12 @@ SCENARIO(test_sim_indications_under_faults) {
   stun_transaction_t *indications[4];
   for (int i = 0; i < 4; ++i) {
     stun_transaction_t *t = nullptr;
-    stun_view_t buffer;
-    TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
-    TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t, buffer));
+    TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
+    TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t));
     requests[i] = t;
 
-    TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
-    TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t, buffer));
+    TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
+    TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t));
     indications[i] = t;
   }
 
