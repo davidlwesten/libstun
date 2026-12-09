@@ -1,7 +1,5 @@
 #include <byo/stun/stun.h>
 
-#include <errno.h>
-
 #include <unity.h>
 
 #include "runner.h"
@@ -19,7 +17,8 @@ static constexpr sim_duration_ms_t ROUND_TRIP = 100;
 static stun_transaction_t *binding(sim_t *sim) {
   stun_transaction_t *transaction = nullptr;
   TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
-  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, transaction));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    sim_client_request(&sim->client, transaction));
 
   // poll after the call so the deadline is current
   sim_run_for(sim, 0);
@@ -30,7 +29,8 @@ static stun_transaction_t *binding(sim_t *sim) {
 static stun_transaction_t *indication(sim_t *sim) {
   stun_transaction_t *transaction = nullptr;
   TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
-  TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, transaction));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    sim_client_indication(&sim->client, transaction));
 
   // poll after the call so the SEND comes out
   sim_run_for(sim, 0);
@@ -58,16 +58,18 @@ SCENARIO(test_sim_ebusy) {
 
   stun_transaction_t *t = nullptr;
   TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
-  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_request(&sim->client, t));
   sim_run_for(sim, 0);
 
   // requesting again on the same requested slot passes through to the library
-  TEST_ASSERT_EQUAL_INT(EBUSY, sim_client_request(&sim->client, t));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, sim_client_request(&sim->client, t));
 
   // misuse comes back as an error for the caller to catch
   stun_transaction_t stranger = {};
-  TEST_ASSERT_EQUAL_INT(EINVAL, sim_client_request(&sim->client, &stranger));
-  TEST_ASSERT_EQUAL_INT(EINVAL, sim_client_cancel(&sim->client, &stranger));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    sim_client_request(&sim->client, &stranger));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    sim_client_cancel(&sim->client, &stranger));
 
   sim_run_for(sim, ROUND_TRIP);
   auto const observed = sim_observer_find(&sim->observer, t);
@@ -108,7 +110,7 @@ SCENARIO(test_sim_cancel_only_inflight) {
   sim_start(sim);
 
   auto const t = binding(sim);
-  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_cancel(&sim->client, t));
 
   // let the in-flight datagram arrive and be ignored
   sim_run_for(sim, ROUND_TRIP);
@@ -232,7 +234,7 @@ SCENARIO(test_sim_error_response) {
   sim_start(sim);
   sim_set_server_behavior(sim, (sim_server_config_t){
                                    .behavior = SIM_SERVER_ERROR,
-                                   .error_code = STUN_ERROR_BAD_REQUEST,
+                                   .error_code = STUN_ERROR_CODE_BAD_REQUEST,
                                });
 
   auto const transaction = binding(sim);
@@ -241,7 +243,7 @@ SCENARIO(test_sim_error_response) {
   auto const observed = sim_observer_find(&sim->observer, transaction);
   TEST_ASSERT_TRUE(observed->has_outcome);
   TEST_ASSERT_EQUAL(SIM_OUTCOME_ERROR, observed->outcome);
-  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_BAD_REQUEST, observed->error_code);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_BAD_REQUEST, observed->error_code);
 
   sim_assert_idle(sim);
 }
@@ -283,7 +285,7 @@ SCENARIO(test_sim_cancel) {
   auto const t1 = binding(sim);
   auto const t2 = binding(sim);
 
-  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t1));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_cancel(&sim->client, t1));
 
   sim_run_for(sim, ROUND_TRIP);
 
@@ -304,7 +306,8 @@ SCENARIO(test_sim_cancel_after_end) {
   auto const transaction = binding(sim);
   sim_run_for(sim, ROUND_TRIP);
 
-  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, transaction));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    sim_client_cancel(&sim->client, transaction));
 
   // outcome must still be SUCCESS (cancel on a completed slot is silent)
   auto const observed = sim_observer_find(&sim->observer, transaction);
@@ -351,7 +354,7 @@ SCENARIO(test_sim_transaction_reuse) {
   stun_transaction_t *reused = nullptr;
   TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &reused));
   TEST_ASSERT_EQUAL_PTR(t1, reused);
-  TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, reused));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_request(&sim->client, reused));
   sim_run_for(sim, ROUND_TRIP);
 
   auto const observed2 = sim_observer_find(&sim->observer, t1);
@@ -414,10 +417,10 @@ SCENARIO(test_sim_indication_cancelled_before_send) {
 
   stun_transaction_t *t = nullptr;
   TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
-  TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_indication(&sim->client, t));
 
   // cancel before polling: nothing is sent
-  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_cancel(&sim->client, t));
 
   sim_run_for(sim, ROUND_TRIP);
 
@@ -444,11 +447,11 @@ SCENARIO(test_sim_indications_under_faults) {
   for (int i = 0; i < 4; ++i) {
     stun_transaction_t *t = nullptr;
     TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
-    TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t));
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_request(&sim->client, t));
     requests[i] = t;
 
     TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t));
-    TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t));
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_indication(&sim->client, t));
     indications[i] = t;
   }
 

@@ -27,6 +27,20 @@ static stun_time_ms_t now() {
          (stun_time_ms_t)ts.tv_nsec / 1000000;
 }
 
+static char const *result_name(stun_result_t e) {
+  switch (e) {
+  case STUN_RESULT_OK:
+    return "ok";
+  case STUN_RESULT_INVALID:
+    return "invalid";
+  case STUN_RESULT_NO_SPACE:
+    return "no space";
+  case STUN_RESULT_CALLBACK:
+    return "callback failed";
+  }
+  return "unknown";
+}
+
 static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
   size_t filled = 0;
   while (filled < size) {
@@ -164,10 +178,10 @@ int main(int argc, char *argv[]) {
       &transaction,
       (stun_view_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       nullptr);
-  int const result =
+  auto const result =
       stun_agent_request(agent, &transaction, STUN_METHOD_BINDING, 0, nullptr);
-  if (result != 0) {
-    fprintf(stderr, "stun_agent_request: %s\n", strerror(result));
+  if (result != STUN_RESULT_OK) {
+    fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
     return EXIT_FAILURE;
   }
 

@@ -49,10 +49,10 @@ stun_transaction_init(&transaction,
                       /*ctx=*/nullptr);
 
 // with the attributes to send, in order; none here
-int const result = stun_agent_request(
+stun_result_t const result = stun_agent_request(
     agent, &transaction, STUN_METHOD_BINDING, 0, nullptr);
-if (result != 0) {
-  // handle error
+if (result != STUN_RESULT_OK) {
+  // handle result: STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE, STUN_RESULT_CALLBACK
 }
 
 // or send an indication, which gets no answer and is never retransmitted:
@@ -64,10 +64,10 @@ stun_transaction_init(&indication_transaction,
                       (stun_view_t){.size = sizeof(indication_buffer),
                                     .data = indication_buffer},
                       /*ctx=*/nullptr);
-int const indication_result = stun_agent_indication(
+stun_result_t const indication_result = stun_agent_indication(
     agent, &indication_transaction, STUN_METHOD_BINDING, 0, nullptr);
-if (indication_result != 0) {
-  // handle error
+if (indication_result != STUN_RESULT_OK) {
+  // handle result
 }
 
 while (running) {

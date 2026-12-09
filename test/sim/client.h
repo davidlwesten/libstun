@@ -42,12 +42,14 @@ void sim_client_end(sim_client_t *client);
 
 bool sim_client_acquire(sim_client_t *client, stun_transaction_t **transaction);
 
-int sim_client_request(sim_client_t *client, stun_transaction_t *transaction);
+stun_result_t sim_client_request(sim_client_t *client,
+                                 stun_transaction_t *transaction);
 
-int sim_client_indication(sim_client_t *client,
-                          stun_transaction_t *transaction);
+stun_result_t sim_client_indication(sim_client_t *client,
+                                    stun_transaction_t *transaction);
 
-int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction);
+stun_result_t sim_client_cancel(sim_client_t *client,
+                                stun_transaction_t *transaction);
 
 stun_optional_time_ms_t sim_client_run(sim_client_t *client,
                                        stun_time_ms_t now);

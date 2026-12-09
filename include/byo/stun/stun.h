@@ -4,6 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__cplusplus) && __cplusplus >= 201703L
+#define STUN_NODISCARD [[nodiscard]]
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#define STUN_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__)
+#define STUN_NODISCARD __attribute__((warn_unused_result))
+#else
+#define STUN_NODISCARD
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -124,12 +134,12 @@ typedef enum stun_class {
  * Servers can send others too.
  */
 enum {
-  STUN_ERROR_TRY_ALTERNATE = 300,
-  STUN_ERROR_BAD_REQUEST = 400,
-  STUN_ERROR_UNAUTHENTICATED = 401,
-  STUN_ERROR_UNKNOWN_ATTRIBUTE = 420,
-  STUN_ERROR_STALE_NONCE = 438,
-  STUN_ERROR_SERVER_ERROR = 500,
+  STUN_ERROR_CODE_TRY_ALTERNATE = 300,
+  STUN_ERROR_CODE_BAD_REQUEST = 400,
+  STUN_ERROR_CODE_UNAUTHENTICATED = 401,
+  STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE = 420,
+  STUN_ERROR_CODE_STALE_NONCE = 438,
+  STUN_ERROR_CODE_SERVER_ERROR = 500,
 };
 
 /**
@@ -165,6 +175,20 @@ typedef struct stun_config {
   stun_allocator_t allocator;
   stun_rng_t rng;
 } stun_config_t;
+
+/**
+ * @brief The result of a call that can fail, as a category of what the caller
+ *        does about it
+ */
+typedef enum stun_result {
+  STUN_RESULT_OK = 0,
+  /// The call can't be made with these arguments: fix the calling code
+  STUN_RESULT_INVALID,
+  /// What it needs doesn't fit in the space the caller gave it
+  STUN_RESULT_NO_SPACE,
+  /// A callback the caller configured failed
+  STUN_RESULT_CALLBACK,
+} stun_result_t;
 
 typedef struct stun_agent stun_agent_t;
 
@@ -256,16 +280,6 @@ void stun_transaction_init(stun_transaction_t *transaction,
                            void *ctx);
 
 /**
- * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
- */
-typedef enum stun_failure {
-  /// The server didn't answer in time
-  STUN_FAILURE_TIMEOUT,
-  /// The server's answer couldn't be used, e.g. it had no address
-  STUN_FAILURE_INVALID_RESPONSE,
-} stun_failure_t;
-
-/**
  * @brief Send a request with its attributes
  *
  * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
@@ -298,17 +312,19 @@ typedef enum stun_failure {
  *                              with `attributes` null
  * @param[in]     attributes    The attributes, in the order they're sent
  *
- * @returns 0 on success, or an error: EBUSY if `transaction` is already in
- *          flight on this agent (lending it or its buffer to another request,
- *          or to another agent, is undefined), EIO if the RNG failed, EINVAL
- *          for an attribute type it can't build, EMSGSIZE if the message
- *          doesn't fit in `transaction`'s buffer
+ * @returns STUN_RESULT_OK on success, otherwise:
+ *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
+ *            agent, or an attribute type it can't build
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in the transaction's
+ *            buffer
+ *          - STUN_RESULT_CALLBACK: the RNG failed
  */
-int stun_agent_request(stun_agent_t *agent,
-                       stun_transaction_t *transaction,
-                       stun_method_type_t method,
-                       size_t count,
-                       stun_attribute_t const attributes[]);
+STUN_NODISCARD stun_result_t
+stun_agent_request(stun_agent_t *agent,
+                   stun_transaction_t *transaction,
+                   stun_method_type_t method,
+                   size_t count,
+                   stun_attribute_t const attributes[]);
 
 /**
  * @brief Send an indication with its attributes
@@ -343,16 +359,20 @@ int stun_agent_request(stun_agent_t *agent,
  *                              with `attributes` null
  * @param[in]     attributes    The attributes, in the order they're sent
  *
- * @returns 0 on success, or an error just like stun_agent_request: EBUSY if
- *          `transaction` is already in flight on this agent, EIO if the RNG
- *          failed, EINVAL for an attribute type it can't build, EMSGSIZE if
- *          the message doesn't fit in `transaction`'s buffer
+ * @returns STUN_RESULT_OK on success, otherwise the same categories as
+ * stun_agent_request:
+ *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
+ *            agent, or an attribute type it can't build
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in the transaction's
+ *            buffer
+ *          - STUN_RESULT_CALLBACK: the RNG failed
  */
-int stun_agent_indication(stun_agent_t *agent,
-                          stun_transaction_t *transaction,
-                          stun_method_type_t method,
-                          size_t count,
-                          stun_attribute_t const attributes[]);
+STUN_NODISCARD stun_result_t
+stun_agent_indication(stun_agent_t *agent,
+                      stun_transaction_t *transaction,
+                      stun_method_type_t method,
+                      size_t count,
+                      stun_attribute_t const attributes[]);
 
 /**
  * @brief Cancel a transaction, stopping it from getting any more events
@@ -366,6 +386,16 @@ int stun_agent_indication(stun_agent_t *agent,
  * @param[in,out] transaction The transaction to cancel
  */
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
+
+/**
+ * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
+ */
+typedef enum stun_failure {
+  /// The server didn't answer in time
+  STUN_FAILURE_TIMEOUT,
+  /// The server's answer couldn't be used, e.g. it had no address
+  STUN_FAILURE_INVALID_RESPONSE,
+} stun_failure_t;
 
 /**
  * @brief Something the application has to handle, see stun_agent_poll

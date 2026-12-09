@@ -5,7 +5,6 @@
 #include "retransmit.h"
 
 #include <assert.h>
-#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -93,12 +92,12 @@ static void unlink_transaction(stun_agent_t *agent,
 }
 
 // Links at the end of the list, so sends come out in call order
-static int send_message(stun_agent_t *agent,
-                        stun_transaction_t *transaction,
-                        stun_method_type_t method,
-                        stun_class_t message_class,
-                        size_t count,
-                        stun_attribute_t const attributes[]) {
+static stun_result_t send_message(stun_agent_t *agent,
+                                  stun_transaction_t *transaction,
+                                  stun_method_type_t method,
+                                  stun_class_t message_class,
+                                  size_t count,
+                                  stun_attribute_t const attributes[]) {
   assert(agent);
   assert(transaction);
   assert(transaction->buffer.data);
@@ -107,19 +106,19 @@ static int send_message(stun_agent_t *agent,
   stun_transaction_t *tail = nullptr;
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
     if (t == transaction) {
-      return EBUSY;
+      return STUN_RESULT_INVALID;
     }
     tail = t;
   }
 
   if (transaction->buffer.size < STUN_HEADER_SIZE) {
-    return EMSGSIZE;
+    return STUN_RESULT_NO_SPACE;
   }
 
   stun_transaction_id_t id;
   if (!agent->config.rng.fill(agent->config.rng.ctx, sizeof(id.bytes),
                               id.bytes)) {
-    return EIO;
+    return STUN_RESULT_CALLBACK;
   }
 
   auto builder =
@@ -132,14 +131,14 @@ static int send_message(stun_agent_t *agent,
     case STUN_MESSAGE_BUILDER_WRITTEN:
       break;
     case STUN_MESSAGE_BUILDER_UNSUPPORTED:
-      return EINVAL;
+      return STUN_RESULT_INVALID;
     case STUN_MESSAGE_BUILDER_NO_SPACE:
-      return EMSGSIZE;
+      return STUN_RESULT_NO_SPACE;
     }
   }
 
   if (!stun_message_builder_end(&builder)) {
-    return EMSGSIZE;
+    return STUN_RESULT_NO_SPACE;
   }
 
   transaction->next = nullptr;
@@ -150,23 +149,25 @@ static int send_message(stun_agent_t *agent,
     agent->transactions = transaction;
   }
 
-  return 0;
+  return STUN_RESULT_OK;
 }
 
-int stun_agent_request(stun_agent_t *agent,
-                       stun_transaction_t *transaction,
-                       stun_method_type_t method,
-                       size_t count,
-                       stun_attribute_t const attributes[]) {
+STUN_NODISCARD stun_result_t
+stun_agent_request(stun_agent_t *agent,
+                   stun_transaction_t *transaction,
+                   stun_method_type_t method,
+                   size_t count,
+                   stun_attribute_t const attributes[]) {
   return send_message(agent, transaction, method, STUN_CLASS_REQUEST, count,
                       attributes);
 }
 
-int stun_agent_indication(stun_agent_t *agent,
-                          stun_transaction_t *transaction,
-                          stun_method_type_t method,
-                          size_t count,
-                          stun_attribute_t const attributes[]) {
+STUN_NODISCARD stun_result_t
+stun_agent_indication(stun_agent_t *agent,
+                      stun_transaction_t *transaction,
+                      stun_method_type_t method,
+                      size_t count,
+                      stun_attribute_t const attributes[]) {
   return send_message(agent, transaction, method, STUN_CLASS_INDICATION, count,
                       attributes);
 }

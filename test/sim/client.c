@@ -1,6 +1,5 @@
 #include "client.h"
 
-#include <errno.h>
 #include <string.h>
 
 bool sim_client_start(sim_client_t *client, stun_rng_t rng, sim_io_t io) {
@@ -56,16 +55,17 @@ bool sim_client_acquire(sim_client_t *client,
   return true;
 }
 
-int sim_client_request(sim_client_t *client, stun_transaction_t *transaction) {
+stun_result_t sim_client_request(sim_client_t *client,
+                                 stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
   if (slot >= SIM_SLOTS) {
-    return EINVAL;
+    return STUN_RESULT_INVALID;
   }
 
   auto const result = stun_agent_request(client->agent, transaction,
                                          STUN_METHOD_BINDING, 0, nullptr);
 
-  if (result == 0) {
+  if (result == STUN_RESULT_OK) {
     client->slots[slot] = SIM_SLOT_REQUESTED;
     client->io.on_request(client->io.ctx, transaction);
   } else if (client->slots[slot] == SIM_SLOT_ACQUIRED) {
@@ -75,17 +75,17 @@ int sim_client_request(sim_client_t *client, stun_transaction_t *transaction) {
   return result;
 }
 
-int sim_client_indication(sim_client_t *client,
-                          stun_transaction_t *transaction) {
+stun_result_t sim_client_indication(sim_client_t *client,
+                                    stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
   if (slot >= SIM_SLOTS) {
-    return EINVAL;
+    return STUN_RESULT_INVALID;
   }
 
   auto const result = stun_agent_indication(client->agent, transaction,
                                             STUN_METHOD_BINDING, 0, nullptr);
 
-  if (result == 0) {
+  if (result == STUN_RESULT_OK) {
     client->slots[slot] = SIM_SLOT_INDICATION;
     client->io.on_indication_queued(client->io.ctx, transaction);
   } else if (client->slots[slot] == SIM_SLOT_ACQUIRED) {
@@ -95,10 +95,11 @@ int sim_client_indication(sim_client_t *client,
   return result;
 }
 
-int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
+stun_result_t sim_client_cancel(sim_client_t *client,
+                                stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
   if (slot >= SIM_SLOTS) {
-    return EINVAL;
+    return STUN_RESULT_INVALID;
   }
 
   stun_agent_cancel(client->agent, transaction);
@@ -111,7 +112,7 @@ int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
     client->slots[slot] = SIM_SLOT_FREE;
   }
 
-  return 0;
+  return STUN_RESULT_OK;
 }
 
 stun_optional_time_ms_t sim_client_run(sim_client_t *client,
