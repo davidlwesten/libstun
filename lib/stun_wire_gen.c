@@ -173,6 +173,76 @@ static size_t stun_wire_pad_len(size_t n, size_t align) {
             return st_; \
     } while (0)
 
+/* ---- message Header ----------------------------------------------------- */
+
+static bool stun_wire_header_read(struct stun_wire_rd *r,
+                                  struct stun_wire_header *out) {
+    uint8_t bits0;
+    STUN_WIRE_CHECK(stun_wire_rd_u8(r, &bits0));
+    STUN_WIRE_CHECK((bits0 >> 6) == 0);
+    out->method_high = (uint8_t)((bits0 >> 1) & 0x1f);
+    out->class_high = (uint8_t)(bits0 & 0x1);
+    uint8_t bits1;
+    STUN_WIRE_CHECK(stun_wire_rd_u8(r, &bits1));
+    out->method_mid = (uint8_t)(bits1 >> 5);
+    out->class_low = (uint8_t)((bits1 >> 4) & 0x1);
+    out->method_low = (uint8_t)(bits1 & 0xf);
+    STUN_WIRE_CHECK(stun_wire_rd_u16(r, &out->length));
+    uint32_t bits3;
+    STUN_WIRE_CHECK(stun_wire_rd_u32(r, &bits3));
+    STUN_WIRE_CHECK(bits3 == 0x2112a442);
+    return stun_wire_rd_raw(r, out->transaction_id, 12);
+}
+
+static stun_wire_status stun_wire_header_write(
+    struct stun_wire_wr *w, const struct stun_wire_header *in) {
+    if (in->method_high > 0x1f)
+        return STUN_WIRE_INVALID;
+    if (in->class_high > 0x1)
+        return STUN_WIRE_INVALID;
+    STUN_WIRE_TRY(stun_wire_wr_u8(w, (uint8_t)(((uint8_t)in->method_high << 1) |
+                                               in->class_high)));
+    if (in->method_mid > 0x7)
+        return STUN_WIRE_INVALID;
+    if (in->class_low > 0x1)
+        return STUN_WIRE_INVALID;
+    if (in->method_low > 0xf)
+        return STUN_WIRE_INVALID;
+    STUN_WIRE_TRY(stun_wire_wr_u8(w, (uint8_t)(((uint8_t)in->method_mid << 5) |
+                                               ((uint8_t)in->class_low << 4) |
+                                               in->method_low)));
+    STUN_WIRE_TRY(stun_wire_wr_u16(w, in->length));
+    STUN_WIRE_TRY(stun_wire_wr_u32(w, (uint32_t)(0x2112a442)));
+    return stun_wire_wr_raw(w, in->transaction_id, 12);
+}
+
+static size_t stun_wire_header_size(const struct stun_wire_header *in) {
+    (void)in;
+    return 20;
+}
+
+stun_wire_status stun_wire_header_decode(struct stun_wire_header *out,
+                                         const uint8_t *buf, size_t len) {
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_header_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_header_encode(const struct stun_wire_header *in,
+                                         uint8_t *buf, size_t cap,
+                                         size_t *written) {
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_header_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_header_encoded_size(const struct stun_wire_header *in) {
+    return stun_wire_header_size(in);
+}
+
 /* ---- struct Attribute --------------------------------------------------- */
 
 static bool stun_wire_attribute_read(struct stun_wire_rd *r,

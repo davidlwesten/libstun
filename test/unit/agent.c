@@ -81,13 +81,15 @@ typedef struct transaction_id {
 static transaction_id_t expect_send(stun_time_ms_t now) {
   auto const event = stun_agent_poll(agent, now);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
-  TEST_ASSERT_EQUAL_size_t(28, event.send.size);
+  TEST_ASSERT_EQUAL_size_t(28, event.send.transaction->message.size);
   uint8_t const header[] = {0x00, 0x01, 0, 0x08, 0x21, 0x12, 0xA4, 0x42};
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(header, event.send.data, sizeof(header));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(header, event.send.transaction->message.data,
+                                sizeof(header));
 
   // its FINGERPRINT checks the message up to it
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = event.send.size, .data = event.send.data},
+      (const_view_t){.size = event.send.transaction->message.size,
+                     .data = event.send.transaction->message.data},
       &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   auto const fingerprint = stun_attribute_next(&attributes);
@@ -95,7 +97,7 @@ static transaction_id_t expect_send(stun_time_ms_t now) {
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
 
   transaction_id_t id;
-  memcpy(id.bytes, event.send.data + 8, sizeof(id.bytes));
+  memcpy(id.bytes, event.send.transaction->message.data + 8, sizeof(id.bytes));
   return id;
 }
 
@@ -263,9 +265,11 @@ static void test_agent_requests_in_flight_together() {
   TEST_ASSERT_EQUAL_PTR(second, second_event.send.transaction);
 
   transaction_id_t first_id;
-  memcpy(first_id.bytes, first_event.send.data + 8, sizeof(first_id.bytes));
+  memcpy(first_id.bytes, first_event.send.transaction->message.data + 8,
+         sizeof(first_id.bytes));
   transaction_id_t second_id;
-  memcpy(second_id.bytes, second_event.send.data + 8, sizeof(second_id.bytes));
+  memcpy(second_id.bytes, second_event.send.transaction->message.data + 8,
+         sizeof(second_id.bytes));
   TEST_ASSERT_FALSE(memcmp(first_id.bytes, second_id.bytes, 12) == 0);
   expect_timeout(0, 500);
 
@@ -519,13 +523,15 @@ static void test_agent_sends_attributes() {
   auto const event = stun_agent_poll(agent, 0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   // sent from the buffer the caller lent
-  TEST_ASSERT_EQUAL_PTR(buffer.data, event.send.data);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request, event.send.data,
+  TEST_ASSERT_EQUAL_PTR(buffer.data, event.send.transaction->message.data);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request,
+                                event.send.transaction->message.data,
                                 sizeof(software_request));
 
   // it parses back with the same SOFTWARE value
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = event.send.size, .data = event.send.data},
+      (const_view_t){.size = event.send.transaction->message.size,
+                     .data = event.send.transaction->message.data},
       &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   auto const next = stun_attribute_next(&attributes);
@@ -536,7 +542,7 @@ static void test_agent_sends_attributes() {
 
   // and it works as a request all the same
   transaction_id_t id;
-  memcpy(id.bytes, event.send.data + 8, sizeof(id.bytes));
+  memcpy(id.bytes, event.send.transaction->message.data + 8, sizeof(id.bytes));
   expect_timeout(499, 500);
   respond(id);
   expect_bound(500, t);
@@ -561,14 +567,16 @@ static void test_agent_retransmits_attributes_unchanged() {
 
   // built once into the caller's buffer, so the same bytes from the same
   // place every time
-  TEST_ASSERT_EQUAL_PTR(buffer.data, first.send.data);
-  TEST_ASSERT_EQUAL_PTR(buffer.data, again.send.data);
-  TEST_ASSERT_EQUAL_size_t(sizeof(software_request), again.send.size);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(first.send.data, again.send.data,
-                                again.send.size);
+  TEST_ASSERT_EQUAL_PTR(buffer.data, first.send.transaction->message.data);
+  TEST_ASSERT_EQUAL_PTR(buffer.data, again.send.transaction->message.data);
+  TEST_ASSERT_EQUAL_size_t(sizeof(software_request),
+                           again.send.transaction->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(first.send.transaction->message.data,
+                                again.send.transaction->message.data,
+                                again.send.transaction->message.size);
 
   transaction_id_t id;
-  memcpy(id.bytes, first.send.data + 8, sizeof(id.bytes));
+  memcpy(id.bytes, first.send.transaction->message.data + 8, sizeof(id.bytes));
   respond(id);
   expect_bound(600, t);
   stun_agent_end(agent);
@@ -645,7 +653,8 @@ static void test_agent_rejects_requests_that_dont_fit() {
   TEST_ASSERT_EQUAL_INT(0, r3);
   auto const event = stun_agent_poll(agent, 0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request, event.send.data,
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request,
+                                event.send.transaction->message.data,
                                 sizeof(software_request));
   stun_agent_end(agent);
 }
@@ -658,22 +667,26 @@ static void test_transaction_buffer_stays_valid() {
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first_send.type);
   TEST_ASSERT_EQUAL_PTR(t, first_send.send.transaction);
   uint8_t saved[sizeof(buffers[0])];
-  memcpy(saved, first_send.send.data, first_send.send.size);
+  memcpy(saved, first_send.send.transaction->message.data,
+         first_send.send.transaction->message.size);
 
   auto const retransmit = stun_agent_poll(agent, 500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, retransmit.type);
   TEST_ASSERT_EQUAL_PTR(t, retransmit.send.transaction);
-  TEST_ASSERT_EQUAL_PTR(first_send.send.data, retransmit.send.data);
+  TEST_ASSERT_EQUAL_PTR(first_send.send.transaction->message.data,
+                        retransmit.send.transaction->message.data);
 
   transaction_id_t id;
-  memcpy(id.bytes, first_send.send.data + 8, sizeof(id.bytes));
+  memcpy(id.bytes, first_send.send.transaction->message.data + 8,
+         sizeof(id.bytes));
   respond(id);
   auto const response = stun_agent_poll(agent, 600);
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
   TEST_ASSERT_EQUAL_PTR(t, response.response.transaction);
 
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(saved, first_send.send.data,
-                                first_send.send.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(saved,
+                                first_send.send.transaction->message.data,
+                                first_send.send.transaction->message.size);
 
   stun_agent_end(agent);
 }
@@ -843,13 +856,15 @@ static void test_agent_sends_indication() {
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   TEST_ASSERT_EQUAL_PTR(t, event.send.transaction);
   // sent from the buffer the caller lent
-  TEST_ASSERT_EQUAL_PTR(buffer.data, event.send.data);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_indication, event.send.data,
+  TEST_ASSERT_EQUAL_PTR(buffer.data, event.send.transaction->message.data);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_indication,
+                                event.send.transaction->message.data,
                                 sizeof(software_indication));
 
   // it parses back as an indication with the same SOFTWARE value
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = event.send.size, .data = event.send.data},
+      (const_view_t){.size = event.send.transaction->message.size,
+                     .data = event.send.transaction->message.data},
       &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.header.message_class);
@@ -898,7 +913,8 @@ static void test_agent_sends_requests_and_indications_in_order() {
   auto const second = stun_agent_poll(agent, 0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second.type);
   TEST_ASSERT_EQUAL_PTR(ind, second.send.transaction);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_indication, second.send.data,
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_indication,
+                                second.send.transaction->message.data,
                                 sizeof(expected_indication));
   auto const third = stun_agent_poll(agent, 0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, third.type);

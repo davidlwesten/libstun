@@ -44,6 +44,31 @@ struct stun_wire_bytes {
     size_t len;
 };
 
+/* message Header {
+ *     zero: u2 = 0;
+ *     method_high: u5;
+ *     class_high: u1;
+ *     method_mid: u3;
+ *     class_low: u1;
+ *     method_low: u4;
+ *     length: u16;
+ *     cookie: u32 = 0x2112a442;
+ *     transaction_id: u8[12];
+ * } */
+struct stun_wire_header {
+    uint8_t method_high;
+    uint8_t class_high;
+    uint8_t method_mid;
+    uint8_t class_low;
+    uint8_t method_low;
+    uint16_t length;
+    uint8_t transaction_id[12];
+};
+
+/* Size limits of an encoded Header, in bytes. */
+constexpr size_t STUN_WIRE_HEADER_MIN_SIZE = 20;
+constexpr size_t STUN_WIRE_HEADER_MAX_SIZE = 20;
+
 /* struct Attribute { type: u16; length: u16; value: u8[length] pad 4; } */
 struct stun_wire_attribute {
     uint16_t type;
@@ -150,6 +175,19 @@ struct stun_wire_software {
  * reject a Software larger than STUN_WIRE_SOFTWARE_MAX_SIZE. */
 constexpr size_t STUN_WIRE_SOFTWARE_MIN_SIZE = 0;
 constexpr size_t STUN_WIRE_SOFTWARE_MAX_SIZE = 763;
+
+/* Decode one Header. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_header_decode(struct stun_wire_header *out,
+                                         const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_header_encode(const struct stun_wire_header *in,
+                                         uint8_t *buf, size_t cap,
+                                         size_t *written);
+
+/* Exact number of bytes stun_wire_header_encode will write, if it succeeds. */
+size_t stun_wire_header_encoded_size(const struct stun_wire_header *in);
 
 /* Decode one Message. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */

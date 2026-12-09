@@ -50,9 +50,14 @@ void stun_agent_end(stun_agent_t *agent) {
 static stun_transaction_t *find_transaction(stun_agent_t *agent,
                                             stun_transaction_id_t const *id) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
-    if (memcmp(t->id.bytes, id->bytes, sizeof(id->bytes)) == 0) {
-      if (stun_message_class(t->request.data, t->request.size) ==
-          STUN_CLASS_INDICATION) {
+    stun_header_t header;
+    if (!stun_message_read_header(t->message.data, &header)) {
+      continue;
+    }
+
+    constexpr size_t size = sizeof(id->bytes);
+    if (memcmp(header.transaction_id.bytes, id->bytes, size) == 0) {
+      if (header.message_class == STUN_CLASS_INDICATION) {
         continue;
       }
       return t;
@@ -125,8 +130,7 @@ static int send_message(stun_agent_t *agent,
   }
 
   *transaction = (stun_transaction_t){
-      .id = id,
-      .request = {.size = builder.size, .data = buffer.data},
+      .message = {.size = builder.size, .data = buffer.data},
   };
   if (tail) {
     tail->next = transaction;
@@ -250,15 +254,14 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
         };
       }
       break;
-    case STUN_RETRANSMIT_DUE:
-      if (stun_message_class(transaction->request.data,
-                             transaction->request.size) ==
-          STUN_CLASS_INDICATION) {
+    case STUN_RETRANSMIT_DUE: {
+      stun_header_t header;
+      bool const ok =
+          stun_message_read_header(transaction->message.data, &header);
+      if (ok && header.message_class == STUN_CLASS_INDICATION) {
         auto const send = (stun_event_t){
             .type = STUN_EVENT_SEND,
-            .send = {.size = transaction->request.size,
-                     .data = transaction->request.data,
-                     .transaction = transaction},
+            .send = {.transaction = transaction},
         };
         unlink_transaction(agent, transaction);
         return send;
@@ -266,10 +269,9 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       stun_retransmit_advance(&transaction->retransmit, now);
       return (stun_event_t){
           .type = STUN_EVENT_SEND,
-          .send = {.size = transaction->request.size,
-                   .data = transaction->request.data,
-                   .transaction = transaction},
+          .send = {.transaction = transaction},
       };
+    }
     case STUN_RETRANSMIT_GAVE_UP:
       return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
     }

@@ -51,12 +51,13 @@ stun_message_parse(const_view_t datagram,
                    stun_attribute_iterator_t *attributes);
 
 /**
- * @brief Read the message class from a built STUN message's bytes
+ * @brief Read the header of a built STUN message's bytes
  *
- * Uses the generated decoder to extract class_high and class_low, so the
- * class is computed in one place. `size` must be the full message length.
+ * Decodes through the generated decoder: class, method and transaction ID.
+ * Returns false if the bytes are not a valid STUN message.
  */
-stun_class_t stun_message_class(const uint8_t *data, size_t size);
+bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
+                              stun_header_t *out);
 
 /**
  * @brief A message being written into a buffer that was handed over

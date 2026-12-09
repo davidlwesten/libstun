@@ -53,13 +53,29 @@ static bool method_from_wire(uint16_t wire, stun_method_type_t *out) {
   return false;
 }
 
-stun_class_t stun_message_class(const uint8_t *data, size_t size) {
-  assert(data);
-  struct stun_wire_message wire = {};
-  if (stun_wire_message_decode(&wire, data, size) != STUN_WIRE_OK) {
-    return STUN_CLASS_REQUEST;
+bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
+                              stun_header_t *out) {
+  struct stun_wire_header wire;
+  if (stun_wire_header_decode(&wire, data, STUN_HEADER_SIZE) != STUN_WIRE_OK) {
+    return false;
   }
-  return (stun_class_t)(wire.class_high << 1 | wire.class_low);
+
+  auto const wire_method =
+      (uint16_t)(wire.method_high << METHOD_HIGH_SHIFT |
+                 wire.method_mid << METHOD_MID_SHIFT | wire.method_low);
+
+  stun_method_type_t method;
+  if (!method_from_wire(wire_method, &method)) {
+    return false;
+  }
+
+  *out = (stun_header_t){
+      .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
+      .method = method,
+  };
+  memcpy(out->transaction_id.bytes, wire.transaction_id,
+         sizeof(out->transaction_id.bytes));
+  return true;
 }
 
 stun_message_parse_result_t
@@ -68,7 +84,7 @@ stun_message_parse(const_view_t datagram,
   assert(datagram.data);
   assert(attributes);
 
-  // the generated decoder checks the zero bits, the cookie and the lengths
+  // the generated decoder checks zero bits, cookie and attribute framing
   struct stun_wire_message wire;
   if (stun_wire_message_decode(&wire, datagram.data, datagram.size) !=
       STUN_WIRE_OK) {
@@ -85,7 +101,7 @@ stun_message_parse(const_view_t datagram,
   }
 
   stun_header_t header = {
-      .message_class = stun_message_class(datagram.data, datagram.size),
+      .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
       .method = method,
   };
   memcpy(header.transaction_id.bytes, wire.transaction_id,

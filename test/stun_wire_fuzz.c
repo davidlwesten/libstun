@@ -64,6 +64,10 @@ static void take_bytes(struct src *in, struct stun_wire_bytes *v, size_t max) {
     in->p += v->len;
 }
 
+static void walk_header(const struct stun_wire_header *v) {
+    (void)v;
+}
+
 static void walk_attribute(const struct stun_wire_attribute *v) {
     walk_bytes(&v->value);
 }
@@ -109,6 +113,16 @@ static void walk_error_code(const struct stun_wire_error_code *v) {
 
 static void walk_software(const struct stun_wire_software *v) {
     walk_bytes(&v->description);
+}
+
+static void build_header(struct src *in, struct stun_wire_header *v) {
+    v->method_high = (uint8_t)(take_u32(in) & 0x1f);
+    v->class_high = (uint8_t)(take_u32(in) & 0x1);
+    v->method_mid = (uint8_t)(take_u32(in) & 0x7);
+    v->class_low = (uint8_t)(take_u32(in) & 0x1);
+    v->method_low = (uint8_t)(take_u32(in) & 0xf);
+    v->length = (uint16_t)(take_u32(in) & 0xffff);
+    take_raw(in, v->transaction_id, 12);
 }
 
 static void build_attribute(struct src *in, struct stun_wire_attribute *v) {
@@ -170,6 +184,56 @@ static void build_error_code(struct src *in, struct stun_wire_error_code *v) {
 
 static void build_software(struct src *in, struct stun_wire_software *v) {
     take_bytes(in, &v->description, SIZE_MAX);
+}
+
+/* Decode then encode must give back the input exactly. */
+static void decode_header(const uint8_t *buf, size_t size) {
+    struct stun_wire_header msg;
+    if (stun_wire_header_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_header(&msg);
+    if (stun_wire_header_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_header_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_header_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    if (memcmp(a, buf, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid Header from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_header(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_header msg = {};
+    arena_used = 0;
+    build_header(&in, &msg);
+    size_t size = stun_wire_header_encoded_size(&msg);
+    size_t n = 0;
+    if (size > STUN_WIRE_HEADER_MAX_SIZE) {
+        if (stun_wire_header_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+            abort();
+        return;
+    }
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_header_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_header back;
+    if (stun_wire_header_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_header_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
 }
 
 /* Decode then encode must give back the input exactly. */
@@ -436,6 +500,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     uint8_t *buf = malloc(size != 0 ? size : 1);
     if (size != 0)
         memcpy(buf, data, size);
+    decode_header(buf, size);
+    encode_header(buf, size);
     decode_message(buf, size);
     encode_message(buf, size);
     decode_xor_mapped_address(buf, size);
