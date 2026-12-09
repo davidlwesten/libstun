@@ -29,6 +29,19 @@ static stun_transaction_t *binding(sim_t *sim) {
   return transaction;
 }
 
+static stun_transaction_t *indication(sim_t *sim) {
+  stun_transaction_t *transaction = nullptr;
+  stun_view_t buffer;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction, &buffer));
+  TEST_ASSERT_EQUAL_INT(
+      0, sim_client_indication(&sim->client, transaction, buffer));
+
+  // poll after the call so the SEND comes out
+  sim_run_for(sim, 0);
+
+  return transaction;
+}
+
 SCENARIO(test_sim_binding) {
   sim_start(sim);
   auto const transaction = binding(sim);
@@ -361,6 +374,121 @@ SCENARIO(test_sim_transaction_reuse) {
   sim_assert_idle(sim);
 }
 
+SCENARIO(test_sim_indication) {
+  sim_start(sim);
+
+  auto const t = indication(sim);
+
+  // the indication was sent exactly once, with no retransmission
+  auto const observed = sim_observer_find(&sim->observer, t);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_INDICATION_SENT, observed->outcome);
+  TEST_ASSERT_EQUAL_size_t(1, observed->send_count);
+
+  // let the datagram reach the server so it's no longer in flight
+  sim_run_for(sim, ROUND_TRIP);
+
+  // the server stayed silent (indications get no answer)
+  TEST_ASSERT_EQUAL_size_t(0, sim_server_stats(sim).requests);
+  TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).indications);
+  TEST_ASSERT_EQUAL_size_t(0, sim_server_stats(sim).answers);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_indication_and_request) {
+  sim_start(sim);
+
+  // send a request and an indication together
+  auto const t1 = binding(sim);
+  auto const t2 = indication(sim);
+
+  // the indication is done immediately; the request still needs its response
+  auto const o2 = sim_observer_find(&sim->observer, t2);
+  TEST_ASSERT_TRUE(o2->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_INDICATION_SENT, o2->outcome);
+  TEST_ASSERT_EQUAL_size_t(1, o2->send_count);
+
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const o1 = sim_observer_find(&sim->observer, t1);
+  TEST_ASSERT_TRUE(o1->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, o1->outcome);
+  TEST_ASSERT_EQUAL_size_t(1, o1->send_count);
+
+  TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).requests);
+  TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).indications);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_indication_cancelled_before_send) {
+  sim_start(sim);
+
+  stun_transaction_t *t = nullptr;
+  stun_view_t buffer;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
+  TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t, buffer));
+
+  // cancel before polling: nothing is sent
+  TEST_ASSERT_EQUAL_INT(0, sim_client_cancel(&sim->client, t));
+
+  sim_run_for(sim, ROUND_TRIP);
+
+  auto const observed = sim_observer_find(&sim->observer, t);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_CANCELLED, observed->outcome);
+  TEST_ASSERT_EQUAL_size_t(0, observed->send_count);
+
+  sim_assert_idle(sim);
+}
+
+SCENARIO(test_sim_indications_under_faults) {
+  sim_start(sim);
+  sim_set_faults(sim, (sim_random_faults_config_t){
+                          .loss_percent = 30,
+                          .duplicate_percent = 20,
+                          .jitter = 50,
+                          .rng = sim->seed ^ 0xF04D1C7E,
+                      });
+
+  // acquire all slots up front so none are reused during the run
+  stun_transaction_t *requests[4];
+  stun_transaction_t *indications[4];
+  for (int i = 0; i < 4; ++i) {
+    stun_transaction_t *t = nullptr;
+    stun_view_t buffer;
+    TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
+    TEST_ASSERT_EQUAL_INT(0, sim_client_request(&sim->client, t, buffer));
+    requests[i] = t;
+
+    TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &t, &buffer));
+    TEST_ASSERT_EQUAL_INT(0, sim_client_indication(&sim->client, t, buffer));
+    indications[i] = t;
+  }
+
+  // poll everything that's ready at t=0
+  sim_run_for(sim, 0);
+
+  sim_run_for(sim, 60 * SIM_SECOND);
+
+  for (int i = 0; i < 4; ++i) {
+    auto const o = sim_observer_find(&sim->observer, requests[i]);
+    TEST_ASSERT_TRUE(o->has_outcome);
+  }
+
+  for (int i = 0; i < 4; ++i) {
+    auto const o = sim_observer_find(&sim->observer, indications[i]);
+    TEST_ASSERT_EQUAL(SIM_OUTCOME_INDICATION_SENT, o->outcome);
+    TEST_ASSERT_EQUAL_size_t(1, o->send_count);
+  }
+
+  // at most 8: duplicates can add extra copies the server receives
+  TEST_ASSERT_LESS_OR_EQUAL_size_t(8, sim_server_stats(sim).indications);
+
+  sim_assert_idle(sim);
+}
+
 void scenario_tests() {
   RUN_TEST(test_sim_binding);
   RUN_TEST(test_sim_ebusy);
@@ -378,4 +506,8 @@ void scenario_tests() {
   RUN_TEST(test_sim_cancel_after_end);
   RUN_TEST(test_sim_many_requests);
   RUN_TEST(test_sim_transaction_reuse);
+  RUN_TEST(test_sim_indication);
+  RUN_TEST(test_sim_indication_and_request);
+  RUN_TEST(test_sim_indication_cancelled_before_send);
+  RUN_TEST(test_sim_indications_under_faults);
 }

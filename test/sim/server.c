@@ -87,8 +87,6 @@ void sim_server_on_datagram(sim_server_t *server,
                             uint8_t const data[size],
                             size_t *out_size,
                             uint8_t out[SIM_RESPONSE_MAX_SIZE]) {
-  ++server->stats.requests;
-
   struct stun_wire_message msg;
   TEST_ASSERT_EQUAL_MESSAGE(STUN_WIRE_OK,
                             stun_wire_message_decode(&msg, data, size),
@@ -97,17 +95,27 @@ void sim_server_on_datagram(sim_server_t *server,
   uint16_t const method =
       (uint16_t)(msg.method_high << 7 | msg.method_mid << 4 | msg.method_low);
   uint8_t const cls = (uint8_t)(msg.class_high << 1 | msg.class_low);
-  TEST_ASSERT_EQUAL_UINT8_MESSAGE(0, cls,
-                                  "a datagram with a non-request class");
+
+  TEST_ASSERT_TRUE_MESSAGE(cls == 0 || cls == 1,
+                           "a datagram with a class that is neither request"
+                           " nor indication");
   TEST_ASSERT_EQUAL_UINT16_MESSAGE(STUN_WIRE_METHOD_BINDING, method,
                                    "a datagram for anything but Binding");
 
   size_t const attributes_len = msg.attributes.raw_len;
   TEST_ASSERT_EQUAL_size_t_MESSAGE(
       STUN_WIRE_MESSAGE_MIN_SIZE + attributes_len, size,
-      "a request whose declared length doesn't match its datagram");
+      "a message whose declared length doesn't match its datagram");
 
   check_fingerprint(size, data);
+
+  // indications get no answer
+  if (cls == 1) {
+    ++server->stats.indications;
+    return;
+  }
+
+  ++server->stats.requests;
 
   switch (server->config.behavior) {
   case SIM_SERVER_SILENT:

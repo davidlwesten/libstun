@@ -20,6 +20,7 @@ typedef struct sim_server_config {
 
 typedef struct sim_server_stats {
   size_t requests;
+  size_t indications;
   /// Every answer sent, retransmissions included
   size_t answers;
 } sim_server_stats_t;

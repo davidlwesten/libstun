@@ -18,6 +18,7 @@ typedef struct sim_observed_request {
     SIM_OUTCOME_FAILURE_TIMEOUT,
     SIM_OUTCOME_FAILURE_INVALID_RESPONSE,
     SIM_OUTCOME_CANCELLED,
+    SIM_OUTCOME_INDICATION_SENT,
   } outcome;
   uint16_t error_code;
   stun_socket_address_t mapped_address;
@@ -47,6 +48,9 @@ void sim_observer_on_send(sim_observer_t *observer,
 void sim_observer_verify_buffer(sim_observer_t *observer,
                                 stun_transaction_t *transaction,
                                 stun_view_t buffer);
+
+void sim_observer_on_indication_sent(sim_observer_t *observer,
+                                     stun_transaction_t *transaction);
 
 void sim_observer_on_cancel(sim_observer_t *observer,
                             stun_transaction_t *transaction);

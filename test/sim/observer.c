@@ -145,6 +145,17 @@ void sim_observer_on_event(sim_observer_t *observer,
   }
 }
 
+void sim_observer_on_indication_sent(sim_observer_t *observer,
+                                     stun_transaction_t *transaction) {
+  auto const request = find_request(observer, transaction);
+  TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
+                            "indication sent after it already ended");
+  TEST_ASSERT_EQUAL_size_t_MESSAGE(1, request->send_count,
+                                   "indication sent more than once");
+  request->has_outcome = true;
+  request->outcome = SIM_OUTCOME_INDICATION_SENT;
+}
+
 void sim_observer_on_cancel(sim_observer_t *observer,
                             stun_transaction_t *transaction) {
   auto const request = find_request(observer, transaction);

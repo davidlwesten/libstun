@@ -128,6 +128,22 @@ static void on_client_request(void *ctx, stun_transaction_t *transaction) {
   sim_observer_on_request(&sim->observer, transaction);
 }
 
+static void on_client_indication_queued(void *ctx,
+                                        stun_transaction_t *transaction) {
+  sim_t *sim = ctx;
+  trace(sim, "application queued an indication");
+  sim_observer_on_request(&sim->observer, transaction);
+}
+
+static void on_client_indication_sent(void *ctx,
+                                      stun_transaction_t *transaction) {
+  sim_t *sim = ctx;
+  trace(sim, "indication sent (once)");
+  auto const buffer = sim_client_buffer(&sim->client, transaction);
+  sim_observer_verify_buffer(&sim->observer, transaction, buffer);
+  sim_observer_on_indication_sent(&sim->observer, transaction);
+}
+
 static void on_client_cancelled(void *ctx, stun_transaction_t *transaction) {
   sim_t *sim = ctx;
   trace(sim, "application cancelled a request");
@@ -229,15 +245,17 @@ void sim_start(sim_t *sim) {
   sim_server_start(&sim->server, SERVER_SOURCE);
   sim_observer_start(&sim->observer, SERVER_SOURCE);
 
-  TEST_ASSERT_TRUE(sim_client_start(&sim->client,
-                                    (stun_rng_t){.fill = rng_fill, .ctx = sim},
-                                    (sim_io_t){
-                                        .on_send = on_client_send,
-                                        .on_event = on_client_event,
-                                        .on_request = on_client_request,
-                                        .on_cancelled = on_client_cancelled,
-                                        .ctx = sim,
-                                    }));
+  TEST_ASSERT_TRUE(
+      sim_client_start(&sim->client, (stun_rng_t){.fill = rng_fill, .ctx = sim},
+                       (sim_io_t){
+                           .on_send = on_client_send,
+                           .on_event = on_client_event,
+                           .on_request = on_client_request,
+                           .on_indication_queued = on_client_indication_queued,
+                           .on_indication_sent = on_client_indication_sent,
+                           .on_cancelled = on_client_cancelled,
+                           .ctx = sim,
+                       }));
 }
 
 void sim_run_for(sim_t *sim, sim_duration_ms_t duration) {

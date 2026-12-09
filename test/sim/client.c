@@ -73,6 +73,30 @@ int sim_client_request(sim_client_t *client,
   return result;
 }
 
+int sim_client_indication(sim_client_t *client,
+                          stun_transaction_t *transaction,
+                          stun_view_t buffer) {
+  auto const slot = slot_of(client, transaction);
+  if (slot >= SIM_SLOTS || buffer.data != client->buffers[slot]) {
+    if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_ACQUIRED) {
+      client->slots[slot] = SIM_SLOT_FREE;
+    }
+    return EINVAL;
+  }
+
+  auto const result = stun_agent_indication(client->agent, transaction, buffer,
+                                            STUN_METHOD_BINDING, 0, nullptr);
+
+  if (result == 0) {
+    client->slots[slot] = SIM_SLOT_INDICATION;
+    client->io.on_indication_queued(client->io.ctx, transaction);
+  } else if (client->slots[slot] == SIM_SLOT_ACQUIRED) {
+    client->slots[slot] = SIM_SLOT_FREE;
+  }
+
+  return result;
+}
+
 int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
   auto const slot = slot_of(client, transaction);
   if (slot >= SIM_SLOTS) {
@@ -81,7 +105,8 @@ int sim_client_cancel(sim_client_t *client, stun_transaction_t *transaction) {
 
   stun_agent_cancel(client->agent, transaction);
 
-  if (client->slots[slot] == SIM_SLOT_REQUESTED) {
+  if (client->slots[slot] == SIM_SLOT_REQUESTED ||
+      client->slots[slot] == SIM_SLOT_INDICATION) {
     client->slots[slot] = SIM_SLOT_FREE;
     client->io.on_cancelled(client->io.ctx, transaction);
   } else if (client->slots[slot] == SIM_SLOT_ACQUIRED) {
@@ -96,8 +121,17 @@ stun_optional_time_ms_t sim_client_run(sim_client_t *client,
   while (true) {
     auto const event = stun_agent_poll(client->agent, now);
     switch (event.type) {
-    case STUN_EVENT_TIMEOUT:
+    case STUN_EVENT_TIMEOUT: {
+      // verify and free indication slots whose SEND fired during this run
+      for (size_t i = 0; i < SIM_SLOTS; ++i) {
+        if (client->slots[i] == SIM_SLOT_INDICATION_SENT) {
+          client->io.on_indication_sent(client->io.ctx,
+                                        &client->transactions[i]);
+          client->slots[i] = SIM_SLOT_FREE;
+        }
+      }
       return event.timeout.deadline;
+    }
     case STUN_EVENT_SEND: {
       auto const slot = slot_of(client, event.send.transaction);
       // the observer fails the run on a SEND for a transaction not in a slot
@@ -107,6 +141,9 @@ stun_optional_time_ms_t sim_client_run(sim_client_t *client,
                                : (stun_view_t){};
       client->io.on_send(client->io.ctx, event.send.transaction,
                          event.send.size, event.send.data, buffer);
+      if (slot < SIM_SLOTS && client->slots[slot] == SIM_SLOT_INDICATION) {
+        client->slots[slot] = SIM_SLOT_INDICATION_SENT;
+      }
       break;
     }
     case STUN_EVENT_RESPONSE:
