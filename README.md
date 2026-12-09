@@ -46,9 +46,22 @@ uint8_t buffer[256];
 
 // with the attributes to send, in order; none here
 int const result = stun_agent_request(
-    agent, &transaction, (stun_buffer_t){.size = sizeof(buffer), .data = buffer},
+    agent, &transaction, (stun_view_t){.size = sizeof(buffer), .data = buffer},
     STUN_METHOD_BINDING, 0, nullptr);
 if (result != 0) {
+  // handle error
+}
+
+// or send an indication, which gets no answer and is never retransmitted:
+// its transaction and buffer are borrowed until the poll after the one that
+// returned its SEND
+stun_transaction_t indication_transaction = {};
+uint8_t indication_buffer[256];
+int const indication_result = stun_agent_indication(
+    agent, &indication_transaction,
+    (stun_view_t){.size = sizeof(indication_buffer), .data = indication_buffer},
+    STUN_METHOD_BINDING, 0, nullptr);
+if (indication_result != 0) {
   // handle error
 }
 

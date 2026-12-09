@@ -51,6 +51,10 @@ static stun_transaction_t *find_transaction(stun_agent_t *agent,
                                             stun_transaction_id_t const *id) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
     if (memcmp(t->id.bytes, id->bytes, sizeof(id->bytes)) == 0) {
+      if (stun_message_class(t->request.data, t->request.size) ==
+          STUN_CLASS_INDICATION) {
+        continue;
+      }
       return t;
     }
   }
@@ -69,12 +73,15 @@ static void unlink_transaction(stun_agent_t *agent,
   }
 }
 
-int stun_agent_request(stun_agent_t *agent,
-                       stun_transaction_t *transaction,
-                       stun_view_t buffer,
-                       stun_method_type_t method,
-                       size_t count,
-                       stun_attribute_t const attributes[]) {
+// Builds the message into the caller's buffer and links the transaction at
+// the end of the list, so sends come out in call order
+static int send_message(stun_agent_t *agent,
+                        stun_transaction_t *transaction,
+                        stun_view_t buffer,
+                        stun_method_type_t method,
+                        stun_class_t message_class,
+                        size_t count,
+                        stun_attribute_t const attributes[]) {
   assert(agent);
   assert(transaction);
   assert(buffer.data);
@@ -99,8 +106,8 @@ int stun_agent_request(stun_agent_t *agent,
   }
 
   auto builder = stun_message_builder_begin(
-      (view_t){.size = buffer.size, .data = buffer.data}, STUN_CLASS_REQUEST,
-      method, &id);
+      (view_t){.size = buffer.size, .data = buffer.data}, message_class, method,
+      &id);
 
   for (size_t i = 0; i < count; ++i) {
     switch (stun_message_builder_write(&builder, &attributes[i])) {
@@ -128,6 +135,26 @@ int stun_agent_request(stun_agent_t *agent,
   }
 
   return 0;
+}
+
+int stun_agent_request(stun_agent_t *agent,
+                       stun_transaction_t *transaction,
+                       stun_view_t buffer,
+                       stun_method_type_t method,
+                       size_t count,
+                       stun_attribute_t const attributes[]) {
+  return send_message(agent, transaction, buffer, method, STUN_CLASS_REQUEST,
+                      count, attributes);
+}
+
+int stun_agent_indication(stun_agent_t *agent,
+                          stun_transaction_t *transaction,
+                          stun_view_t buffer,
+                          stun_method_type_t method,
+                          size_t count,
+                          stun_attribute_t const attributes[]) {
+  return send_message(agent, transaction, buffer, method, STUN_CLASS_INDICATION,
+                      count, attributes);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {
@@ -224,6 +251,18 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       }
       break;
     case STUN_RETRANSMIT_DUE:
+      if (stun_message_class(transaction->request.data,
+                             transaction->request.size) ==
+          STUN_CLASS_INDICATION) {
+        auto const send = (stun_event_t){
+            .type = STUN_EVENT_SEND,
+            .send = {.size = transaction->request.size,
+                     .data = transaction->request.data,
+                     .transaction = transaction},
+        };
+        unlink_transaction(agent, transaction);
+        return send;
+      }
       stun_retransmit_advance(&transaction->retransmit, now);
       return (stun_event_t){
           .type = STUN_EVENT_SEND,

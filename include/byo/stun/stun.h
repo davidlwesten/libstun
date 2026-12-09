@@ -210,11 +210,13 @@ typedef struct stun_retransmit {
 } stun_retransmit_t;
 
 /**
- * @brief A transaction lent by the caller to track a request
+ * @brief A transaction lent by the caller to track a request or indication
  *
- * The caller allocates this and lends it to stun_agent_request. The agent
- * borrows it until the request's last event (RESPONSE or FAILURE) is polled,
- * or until it's cancelled. An in-flight transaction must stay where it is,
+ * The caller allocates this and lends it to stun_agent_request or
+ * stun_agent_indication. For a request, the agent borrows it until the
+ * request's last event (RESPONSE or FAILURE) is polled, or until it's
+ * cancelled. For an indication, it's borrowed until the poll after the one
+ * that returned its SEND. An in-flight transaction must stay where it is,
  * neither moved nor copied, since the agent links to it by address.
  * All fields are private; the caller should not modify them while the
  * transaction is in flight.
@@ -224,7 +226,8 @@ typedef struct stun_transaction {
   struct stun_transaction *next;
   stun_transaction_id_t id;
   stun_retransmit_t retransmit;
-  /// View of the built request bytes in the caller's buffer
+  /// View of the built message in the caller's buffer, a request or an
+  /// indication
   stun_const_view_t request;
 } stun_transaction_t;
 
@@ -282,6 +285,46 @@ int stun_agent_request(stun_agent_t *agent,
                        stun_attribute_t const attributes[]);
 
 /**
+ * @brief Send an indication with its attributes
+ *
+ * An indication is sent once and never retransmitted: a later poll emits
+ * STUN_EVENT_SEND for it once, in call order with the other sends, naming
+ * `transaction`, and unlinks the transaction in that same poll. Nothing else
+ * ever comes of it, no RESPONSE or FAILURE.
+ *
+ * The message is built into `buffer` once, as for stun_agent_request, and the
+ * agent doesn't write to `buffer` after this returns, so the SEND's bytes stay
+ * valid until the caller reuses the buffer. Both `transaction` and `buffer`
+ * are borrowed until the poll after the one that returned its SEND, after
+ * which the caller may reuse them. Cancelling the transaction before the
+ * poll that returns its SEND means nothing is sent.
+ *
+ * On an error, nothing is linked and `buffer`'s contents are unspecified.
+ *
+ * The application should poll the agent afterwards, see stun_agent_poll.
+ *
+ * @param[in]     agent         The agent to ask
+ * @param[in,out] transaction   A transaction to carry this indication
+ * @param[out]    buffer        Where the message is built. No attribute value
+ *                              may point into it, since building copies them
+ * @param[in]     method        A method, e.g. STUN_METHOD_BINDING
+ * @param[in]     count         How many of `attributes` to send, which may be 0
+ *                              with `attributes` null
+ * @param[in]     attributes    The attributes, in the order they're sent
+ *
+ * @returns 0 on success, or an error just like stun_agent_request: EBUSY if
+ *          `transaction` is already in flight on this agent, EIO if the RNG
+ *          failed, EINVAL for an attribute type it can't build, EMSGSIZE if
+ *          the message doesn't fit in `buffer`
+ */
+int stun_agent_indication(stun_agent_t *agent,
+                          stun_transaction_t *transaction,
+                          stun_view_t buffer,
+                          stun_method_type_t method,
+                          size_t count,
+                          stun_attribute_t const attributes[]);
+
+/**
  * @brief Cancel a transaction, stopping it from getting any more events
  *
  * Unlinks the transaction from the agent's list. After this call, the
@@ -304,7 +347,8 @@ typedef struct stun_event {
   enum {
     /// Nothing more to do before `timeout.deadline`, see stun_agent_poll
     STUN_EVENT_TIMEOUT = 0,
-    /// Send the request described by `send` to the server
+    /// Send the message described by `send` to the server, a request or an
+    /// indication
     STUN_EVENT_SEND,
     /// The server answered request `response.transaction` with
     /// `response.message`
@@ -318,11 +362,13 @@ typedef struct stun_event {
   union {
     struct {
       size_t size;
-      /// Points into the buffer lent to stun_agent_request. The bytes are in
-      /// that buffer, unchanged for as long as the caller keeps it, not just
-      /// until the next poll. Retransmissions send the same bytes from the same
-      /// place. If sending fails, it's fine to just drop it, the retransmission
-      /// is already scheduled.
+      /// Points into the buffer lent to stun_agent_request or
+      /// stun_agent_indication. The bytes are in that buffer, unchanged for as
+      /// long as the caller keeps it, not just until the next poll.
+      /// Retransmissions send the same bytes from the same place. For a
+      /// request, if sending fails it's fine to just drop it, the
+      /// retransmission is already scheduled. A failed indication send is
+      /// lost.
       uint8_t const *data;
       stun_transaction_t *transaction;
     } send;

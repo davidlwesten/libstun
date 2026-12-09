@@ -51,6 +51,14 @@ stun_message_parse(const_view_t datagram,
                    stun_attribute_iterator_t *attributes);
 
 /**
+ * @brief Read the message class from a built STUN message's bytes
+ *
+ * Uses the generated decoder to extract class_high and class_low, so the
+ * class is computed in one place. `size` must be the full message length.
+ */
+stun_class_t stun_message_class(const uint8_t *data, size_t size);
+
+/**
  * @brief A message being written into a buffer that was handed over
  */
 typedef struct stun_message_builder {

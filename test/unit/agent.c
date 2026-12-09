@@ -799,6 +799,193 @@ static void test_agent_indications_answer_nothing() {
   stun_agent_end(agent);
 }
 
+static void test_agent_indication_not_matched_by_response() {
+  begin();
+  // queue an indication; its transaction ID comes from the RNG (0..11)
+  stun_transaction_t *const ind = next_transaction();
+  int const result = stun_agent_indication(agent, ind, next_buffer(),
+                                           STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_EQUAL_INT(0, result);
+
+  // hand the agent a success response carrying that same transaction ID
+  transaction_id_t id;
+  memcpy(id.bytes, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B", 12);
+  receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
+
+  // the poll returns the indication's SEND, not a RESPONSE
+  auto const event = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
+  TEST_ASSERT_EQUAL_PTR(ind, event.send.transaction);
+
+  // next poll is idle: the response was discarded and the indication is gone
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+// a Binding indication carrying SOFTWARE "abc", transaction ID 0 to 11
+static uint8_t const software_indication[] = {
+    0x00, 0x11, 0,    0x10, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x01, 0x02, 0x03,
+    0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x80, 0x22, 0,    3,
+    'a',  'b',  'c',  0,    0x80, 0x28, 0,    4,    0x62, 0x17, 0x5E, 0x84,
+};
+
+static void test_agent_sends_indication() {
+  begin();
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  auto const buffer = next_buffer();
+  stun_transaction_t *const t = next_transaction();
+  int const result =
+      stun_agent_indication(agent, t, buffer, STUN_METHOD_BINDING, 1, &attr);
+  TEST_ASSERT_EQUAL_INT(0, result);
+
+  auto const event = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
+  TEST_ASSERT_EQUAL_PTR(t, event.send.transaction);
+  // sent from the buffer the caller lent
+  TEST_ASSERT_EQUAL_PTR(buffer.data, event.send.data);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(software_indication, event.send.data,
+                                sizeof(software_indication));
+
+  // it parses back as an indication with the same SOFTWARE value
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = event.send.size, .data = event.send.data},
+      &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.software.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.software.data, sizeof(value));
+
+  // sent once: no more sends and no deadline for it
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_agent_sends_requests_and_indications_in_order() {
+  begin();
+  auto const r1 = request();
+
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  auto const ind = next_transaction();
+  int const result = stun_agent_indication(agent, ind, next_buffer(),
+                                           STUN_METHOD_BINDING, 1, &attr);
+  TEST_ASSERT_EQUAL_INT(0, result);
+
+  // the transaction ID continues from the first request's, so the bytes
+  // differ from test_agent_sends_indication's: both the ID and FINGERPRINT
+  uint8_t expected_indication[sizeof(software_indication)];
+  memcpy(expected_indication, software_indication, sizeof(software_indication));
+  // the transaction ID is 12 to 23 instead of 0 to 11
+  for (size_t i = 0; i < 12; ++i) {
+    expected_indication[8 + i] = (uint8_t)(12 + i);
+  }
+  expected_indication[32] = 0xF5;
+  expected_indication[33] = 0x39;
+  expected_indication[34] = 0xB3;
+  expected_indication[35] = 0x2F;
+
+  auto const r2 = request();
+
+  // the sends come out in call order
+  auto const first = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
+  TEST_ASSERT_EQUAL_PTR(r1, first.send.transaction);
+  auto const second = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second.type);
+  TEST_ASSERT_EQUAL_PTR(ind, second.send.transaction);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_indication, second.send.data,
+                                sizeof(expected_indication));
+  auto const third = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, third.type);
+  TEST_ASSERT_EQUAL_PTR(r2, third.send.transaction);
+
+  // the requests still retransmit, the indication never again
+  expect_timeout(499, 500);
+
+  // both requests are due at t=500; poll returns one per call
+  auto const r1_again = stun_agent_poll(agent, 500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r1_again.type);
+  TEST_ASSERT_EQUAL_PTR(r1, r1_again.send.transaction);
+  auto const r2_again = stun_agent_poll(agent, 500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r2_again.type);
+  TEST_ASSERT_EQUAL_PTR(r2, r2_again.send.transaction);
+
+  // both next due at t=1500 (500 + 500*2)
+  expect_timeout(1499, 1500);
+  auto const r1_once_more = stun_agent_poll(agent, 1500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r1_once_more.type);
+  TEST_ASSERT_EQUAL_PTR(r1, r1_once_more.send.transaction);
+  auto const r2_once_more = stun_agent_poll(agent, 1500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r2_once_more.type);
+  TEST_ASSERT_EQUAL_PTR(r2, r2_once_more.send.transaction);
+  stun_agent_end(agent);
+}
+
+static void test_agent_indication_transaction_reusable() {
+  begin();
+  auto const t = next_transaction();
+  auto const buffer = next_buffer();
+  int const r1 =
+      stun_agent_indication(agent, t, buffer, STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_EQUAL_INT(0, r1);
+
+  auto const send = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
+
+  // borrowed until the poll after the one that returned the SEND
+  expect_idle(10);
+
+  int const r2 =
+      stun_agent_request(agent, t, buffer, STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_EQUAL_INT(0, r2);
+  auto const again = stun_agent_poll(agent, 10);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
+  TEST_ASSERT_EQUAL_PTR(t, again.send.transaction);
+  stun_agent_end(agent);
+}
+
+static void test_agent_indication_rejects() {
+  // a buffer too small for the header can't hold a message
+  begin();
+  uint8_t tiny[4];
+  stun_transaction_t *const t1 = next_transaction();
+  int const r1 = stun_agent_indication(
+      agent, t1, (stun_view_t){.size = sizeof(tiny), .data = tiny},
+      STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_EQUAL_INT(EMSGSIZE, r1);
+
+  // an attribute the agent can't build
+  stun_transaction_t *const t2 = next_transaction();
+  int const r2 = stun_agent_indication(
+      agent, t2, next_buffer(), STUN_METHOD_BINDING, 1,
+      &(stun_attribute_t){.type = STUN_ATTRIBUTE_FINGERPRINT,
+                          .fingerprint = 0});
+  TEST_ASSERT_EQUAL_INT(EINVAL, r2);
+
+  // neither left anything linked
+  request();
+  expect_send(0);
+  stun_agent_end(agent);
+}
+
+static void test_agent_indication_cancelled_before_send() {
+  begin();
+  auto const t = next_transaction();
+  int const result = stun_agent_indication(agent, t, next_buffer(),
+                                           STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_EQUAL_INT(0, result);
+
+  stun_agent_cancel(agent, t);
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
 static void test_agent_rng_fails() {
   begin();
   rng_fails = true;
@@ -858,6 +1045,12 @@ void agent_tests() {
   RUN_TEST(test_agent_indication);
   RUN_TEST(test_agent_ignores_invalid_indications);
   RUN_TEST(test_agent_indications_answer_nothing);
+  RUN_TEST(test_agent_indication_not_matched_by_response);
+  RUN_TEST(test_agent_sends_indication);
+  RUN_TEST(test_agent_sends_requests_and_indications_in_order);
+  RUN_TEST(test_agent_indication_transaction_reusable);
+  RUN_TEST(test_agent_indication_rejects);
+  RUN_TEST(test_agent_indication_cancelled_before_send);
   RUN_TEST(test_agent_rng_fails);
   RUN_TEST(test_agent_end_in_flight);
 }
