@@ -26,9 +26,12 @@ void sim_observer_on_request(sim_observer_t *observer,
   TEST_ASSERT_LESS_THAN_size_t_MESSAGE(SIM_MAX_REQUESTS, observer->count,
                                        "too many requests to keep track of");
 
+  // the simulator's client never changes ctx, so a change can only come from
+  // the agent
   auto const request = &observer->requests[observer->count++];
   *request = (sim_observed_request_t){.has_outcome = false,
-                                      .transaction = transaction};
+                                      .transaction = transaction,
+                                      .expected_ctx = transaction->ctx};
 }
 
 void sim_observer_on_send(sim_observer_t *observer,
@@ -39,6 +42,8 @@ void sim_observer_on_send(sim_observer_t *observer,
   auto const request = find_request(observer, transaction);
   TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
                             "a SEND after a request's last event");
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(request->expected_ctx, transaction->ctx,
+                                "the agent changed the transaction's ctx");
 
   if (buffer.data) {
     auto const ptr = (uint8_t const *)data;
@@ -96,6 +101,9 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
   auto const request = find_request(observer, event->response.transaction);
   TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
                             "a second last event for the same request");
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(request->expected_ctx,
+                                event->response.transaction->ctx,
+                                "the agent changed the transaction's ctx");
   request->has_outcome = true;
 
   if (message->message_class == STUN_CLASS_SUCCESS) {
@@ -126,6 +134,9 @@ void sim_observer_on_event(sim_observer_t *observer,
     auto const request = find_request(observer, event->failure.transaction);
     TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
                               "two last events for the same request");
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(request->expected_ctx,
+                                  event->failure.transaction->ctx,
+                                  "the agent changed the transaction's ctx");
     request->has_outcome = true;
     switch (event->failure.reason) {
     case STUN_FAILURE_TIMEOUT:
@@ -150,6 +161,8 @@ void sim_observer_on_indication_sent(sim_observer_t *observer,
   auto const request = find_request(observer, transaction);
   TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
                             "indication sent after it already ended");
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(request->expected_ctx, transaction->ctx,
+                                "the agent changed the transaction's ctx");
   TEST_ASSERT_EQUAL_size_t_MESSAGE(1, request->send_count,
                                    "indication sent more than once");
   request->has_outcome = true;
@@ -161,6 +174,8 @@ void sim_observer_on_cancel(sim_observer_t *observer,
   auto const request = find_request(observer, transaction);
   TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
                             "cancel of a request that already ended");
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(request->expected_ctx, transaction->ctx,
+                                "the agent changed the transaction's ctx");
   request->has_outcome = true;
   request->outcome = SIM_OUTCOME_CANCELLED;
 }

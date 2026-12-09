@@ -8,6 +8,7 @@ static constexpr size_t SIM_SEND_COPY_SIZE = 548;
 typedef struct sim_observed_request {
   bool has_outcome;
   stun_transaction_t *transaction;
+  void *expected_ctx;
   size_t send_count;
   size_t first_send_size;
   uint8_t first_send_bytes[SIM_SEND_COPY_SIZE];

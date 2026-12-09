@@ -34,8 +34,10 @@ static size_t find_slot(sim_client_t const *client) {
 
 static size_t slot_of(sim_client_t const *client,
                       stun_transaction_t const *transaction) {
+  sim_slot_state_t const *const slot_state =
+      (sim_slot_state_t const *)transaction->ctx;
   for (size_t i = 0; i < SIM_SLOTS; ++i) {
-    if (&client->transactions[i] == transaction) {
+    if (&client->slots[i] == slot_state) {
       return i;
     }
   }
