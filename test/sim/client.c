@@ -7,13 +7,6 @@ bool sim_client_start(sim_client_t *client, stun_rng_t rng, sim_io_t io) {
   client->agent = stun_agent_begin((stun_config_t){.rng = rng});
   memset(client->slots, 0, sizeof(client->slots));
 
-  for (size_t i = 0; i < SIM_SLOTS; ++i) {
-    stun_transaction_init(
-        &client->transactions[i],
-        (stun_view_t){.size = SIM_BUFFER_SIZE, .data = client->buffers[i]},
-        &client->slots[i]);
-  }
-
   return client->agent != nullptr;
 }
 
@@ -51,6 +44,10 @@ bool sim_client_acquire(sim_client_t *client,
   }
 
   client->slots[slot] = SIM_SLOT_ACQUIRED;
+  stun_transaction_init(
+      &client->transactions[slot],
+      (stun_view_t){.size = SIM_BUFFER_SIZE, .data = client->buffers[slot]},
+      &client->slots[slot]);
   *transaction = &client->transactions[slot];
   return true;
 }
