@@ -35,18 +35,26 @@ returns `STUN_EVENT_TIMEOUT`, handles the events in between and waits for a
 datagram or the deadline:
 
 ```c
+// where a transaction goes: the application's own peer struct
+typedef struct peer {
+  struct sockaddr_storage address;
+  socklen_t length;
+} peer_t;
+
 // fill_random writes cryptographically secure random bytes, e.g. with
 // getrandom or arc4random_buf
 stun_agent_t *agent =
     stun_agent_begin((stun_config_t){.rng = {.fill = fill_random}});
 
-// initialize the transaction once, binding it to a buffer and optionally a
-// caller context; reuse it for every request without re-initializing
+peer_t peer = {/* resolve the server's address into it */};
+
+// initialize the transaction once, binding it to a buffer and a caller
+// context; reuse it for every request without re-initializing
 stun_transaction_t transaction;
 uint8_t buffer[256];
 stun_transaction_init(&transaction,
                       (stun_view_t){.size = sizeof(buffer), .data = buffer},
-                      /*ctx=*/nullptr);
+                      &peer);
 
 // with the attributes to send, in order; none here
 stun_result_t const result = stun_agent_request(
@@ -63,7 +71,7 @@ uint8_t indication_buffer[256];
 stun_transaction_init(&indication_transaction,
                       (stun_view_t){.size = sizeof(indication_buffer),
                                     .data = indication_buffer},
-                      /*ctx=*/nullptr);
+                      &peer);
 stun_result_t const indication_result = stun_agent_indication(
     agent, &indication_transaction, STUN_METHOD_BINDING, 0, nullptr);
 if (indication_result != STUN_RESULT_OK) {
@@ -75,10 +83,12 @@ while (running) {
   do {
     event = stun_agent_poll(agent, now_ms());
     switch (event.type) {
-    case STUN_EVENT_SEND:
-      // to the server, port 3478 unless it says otherwise
-      send(socket, event.send.data, event.send.size, 0);
+    case STUN_EVENT_SEND: {
+      auto *p = (peer_t *)event.send.transaction->ctx;
+      sendto(socket, event.send.data, event.send.size, 0,
+             (struct sockaddr const *)&p->address, p->length);
       break;
+    }
     case STUN_EVENT_RESPONSE: {
       // a success or error response to event.response.transaction, see its class
       auto const message = &event.response.message;
@@ -100,9 +110,9 @@ while (running) {
     }
   } while (event.type != STUN_EVENT_TIMEOUT);
 
-  // wait for a datagram or until event.timeout.deadline, and hand a datagram
-  // from the server to stun_agent_on_datagram(agent, size, data), keeping its
-  // bytes as they are until the next STUN_EVENT_TIMEOUT
+  // wait for a datagram or until event.timeout.deadline, and hand a received
+  // datagram to stun_agent_on_datagram(agent, size, data), keeping its bytes
+  // as they are until the next STUN_EVENT_TIMEOUT
 }
 
 stun_agent_end(agent);
@@ -141,12 +151,12 @@ cmake --build build
 
 [pktc]: https://github.com/davidlwesten/pktc
 
-The example client takes the server's address or hostname, and optionally a
+The example client takes the server's address or hostname, with an optional
 port:
 
 ```sh
 ./build/example/stunc stun.example.org
-./build/example/stunc 192.0.2.1 3478
+./build/example/stunc 192.0.2.1:3478
 ```
 
 The second example classifies the NAT in front of us. With one server it
