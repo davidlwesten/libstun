@@ -190,6 +190,14 @@ typedef enum stun_result {
   STUN_RESULT_CALLBACK,
 } stun_result_t;
 
+/**
+ * @brief A STUN agent
+ *
+ * An agent has no locks: calls that use the same agent, or read its events'
+ * attributes, must not overlap. Different agents can be used from different
+ * threads at once, since the library has no global state. If agents share an
+ * allocator or RNG, those callbacks have to allow it.
+ */
 typedef struct stun_agent stun_agent_t;
 
 /**
@@ -211,7 +219,8 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
  * @brief Free the agent
  *
  * Leaves the transactions and buffers lent to it untouched, after which the
- * caller may re-initialize and reuse them.
+ * caller may re-initialize and reuse them once its own sends of them are done,
+ * see stun_transaction_t.
  */
 void stun_agent_end(stun_agent_t *agent);
 
@@ -237,9 +246,11 @@ typedef struct stun_retransmit {
  * last event (RESPONSE or FAILURE) or its cancellation, or until the poll after
  * its SEND for an indication. After that, message and its bytes stay as the
  * agent left them until the caller re-initializes or reuses the transaction,
- * so an asynchronous sender can keep reading them until then. An in-flight
- * transaction must stay where it is, neither moved nor copied, since the agent
- * links to it by address.
+ * so another thread can keep reading them until then. The caller reuses a
+ * transaction only once its own sends of it are done, since a RESPONSE can come
+ * while a retransmission is still waiting to be sent. An in-flight transaction
+ * must stay where it is, neither moved nor copied, since the agent links to it
+ * by address.
  *
  * Every field except ctx belongs to the agent; the caller must not change
  * them while the transaction is in flight. Lending a transaction to a second
@@ -387,7 +398,8 @@ stun_agent_indication(stun_agent_t *agent,
  *
  * Unlinks the transaction from the agent's list. After this call, the
  * transaction gets no more events (no RESPONSE, FAILURE, or retransmissions),
- * and both the transaction and its buffer may be re-initialized and reused.
+ * and both the transaction and its buffer may be re-initialized and reused
+ * once the caller's own sends of them are done, see stun_transaction_t.
  * Does nothing if the transaction isn't in flight.
  *
  * @param[in]     agent       The agent managing the transaction
