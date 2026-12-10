@@ -168,7 +168,6 @@ deliver_to_server(sim_t *sim, size_t size, uint8_t const data[size]) {
 }
 
 static void run_client(sim_t *sim) {
-  sim->events_this_run = 0;
   sim->deadline = sim_client_run(&sim->client, sim->now);
   if (sim->deadline.has_value) {
     TEST_ASSERT_GREATER_THAN_UINT64_MESSAGE(
@@ -187,7 +186,7 @@ static void deliver_due(sim_t *sim) {
     case SIM_ENDPOINT_CLIENT:
       memcpy(sim->received_bytes, datagram.data, datagram.size);
       sim_client_receive(&sim->client, datagram.size, sim->received_bytes);
-      run_client(sim);
+      memset(sim->received_bytes, 0xFF, sizeof(sim->received_bytes));
       break;
     }
   }
@@ -267,6 +266,7 @@ void sim_run_for(sim_t *sim, sim_duration_ms_t duration) {
     }
 
     sim->now = next_time(sim, until);
+    sim->events_this_run = 0;
   }
 }
 
@@ -285,6 +285,7 @@ void sim_give_client_datagram(sim_t *sim,
       SIM_MAX_DATAGRAM_SIZE, size, "datagram too large for received_bytes");
   memcpy(sim->received_bytes, data, size);
   sim_client_receive(&sim->client, size, sim->received_bytes);
+  memset(sim->received_bytes, 0xFF, sizeof(sim->received_bytes));
   run_client(sim);
 }
 
