@@ -6,8 +6,9 @@
 //   stun-nat -6 stun1.example.org                   IPv6 only
 //
 // With one server it can only report the address the server sees us at. With
-// two, it sends a Binding request to each over the same socket, so the source
-// address and port stay the same, and compares how the two servers saw us:
+// two, it sends a Binding request to each over the same socket through one
+// agent, so the source address and port stay the same, and compares how the
+// two servers saw us:
 //
 //   different addresses           symmetric NAT
 //   same address, different ports address-dependent mapping
@@ -151,11 +152,9 @@ static endpoint_t resolve(server_t const *server, int family) {
   return resolved;
 }
 
-/// One server we asked: the agent talking to it, where its datagrams go and
-/// what it answered
+/// One server we asked: where its datagrams go and what it answered
 typedef struct probe {
   server_t server;
-  stun_agent_t *agent;
   stun_transaction_t transaction;
   /// The request's bytes, borrowed by the agent until its last event
   uint8_t buffer[256];
@@ -185,25 +184,9 @@ static void record_response(stun_message_t const *message, probe_t *probe) {
   }
 }
 
-// poll one agent, sending whatever it wants to send, until it has an answer,
-// a failure, or a deadline to wait for; the probe has to be running
-static stun_event_t drain(probe_t const *probe, int fd) {
-  for (;;) {
-    auto const event = stun_agent_poll(probe->agent, now());
-    if (event.type != STUN_EVENT_SEND) {
-      return event;
-    }
-
-    // if it doesn't go out, the retransmission is already scheduled
-    sendto(fd, event.send.data, event.send.size, 0,
-           (struct sockaddr const *)&probe->peer, probe->peer_length);
-  }
-}
-
-// wait for a datagram until the earliest deadline and hand it to every agent
-// still waiting; each one picks its own response out by transaction ID
-static void
-receive(int fd, size_t count, probe_t probes[count], stun_time_ms_t deadline) {
+// wait for a datagram until the deadline and hand it to the agent, which
+// matches responses by transaction ID
+static void receive(int fd, stun_agent_t *agent, stun_time_ms_t deadline) {
   fd_set readable;
   FD_ZERO(&readable);
   FD_SET(fd, &readable);
@@ -231,11 +214,7 @@ receive(int fd, size_t count, probe_t probes[count], stun_time_ms_t deadline) {
     return;
   }
 
-  for (size_t i = 0; i < count; i++) {
-    if (probes[i].running) {
-      stun_agent_on_datagram(probes[i].agent, (size_t)size, data);
-    }
-  }
+  stun_agent_on_datagram(agent, (size_t)size, data);
 }
 
 static void print_address(stun_socket_address_t const *address) {
@@ -313,24 +292,24 @@ static int classify(int fd,
                     endpoint_t const endpoints[]) {
   probe_t probes[2] = {};
 
+  stun_agent_t *const agent =
+      stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
+  if (!agent) {
+    fprintf(stderr, "out of memory\n");
+    exit(EXIT_FAILURE);
+  }
+
   for (size_t i = 0; i < count; i++) {
     probes[i].server = servers[i];
     probes[i].peer = endpoints[i].address;
     probes[i].peer_length = endpoints[i].length;
 
-    probes[i].agent = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
-    if (!probes[i].agent) {
-      fprintf(stderr, "out of memory\n");
-      exit(EXIT_FAILURE);
-    }
-
     stun_transaction_init(&probes[i].transaction,
                           (stun_view_t){.size = sizeof(probes[i].buffer),
                                         .data = probes[i].buffer},
-                          nullptr);
-    auto const result =
-        stun_agent_request(probes[i].agent, &probes[i].transaction,
-                           STUN_METHOD_BINDING, 0, nullptr);
+                          &probes[i]);
+    auto const result = stun_agent_request(agent, &probes[i].transaction,
+                                           STUN_METHOD_BINDING, 0, nullptr);
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
       exit(EXIT_FAILURE);
@@ -339,48 +318,52 @@ static int classify(int fd,
     probes[i].running = true;
   }
 
-  // drain both agents, then wait for a datagram or the earliest deadline
+  // drain the agent until it returns TIMEOUT, handling every event on the way
   while (probes[0].running || probes[1].running) {
     stun_optional_time_ms_t deadline = {.has_value = false};
 
-    for (size_t i = 0; i < count; i++) {
-      if (!probes[i].running) {
-        continue;
-      }
-
-      auto const event = drain(&probes[i], fd);
+    for (;;) {
+      auto const event = stun_agent_poll(agent, now());
       switch (event.type) {
-      case STUN_EVENT_RESPONSE:
-        record_response(&event.response.message, &probes[i]);
+      case STUN_EVENT_SEND: {
+        probe_t *const probe = (probe_t *)event.send.transaction->ctx;
+        sendto(fd, event.send.data, event.send.size, 0,
+               (struct sockaddr const *)&probe->peer, probe->peer_length);
         break;
-      case STUN_EVENT_FAILURE:
-        probes[i].running = false;
+      }
+      case STUN_EVENT_RESPONSE: {
+        probe_t *const probe = (probe_t *)event.response.transaction->ctx;
+        record_response(&event.response.message, probe);
         break;
+      }
+      case STUN_EVENT_FAILURE: {
+        probe_t *const probe = (probe_t *)event.failure.transaction->ctx;
+        probe->running = false;
+        break;
+      }
       case STUN_EVENT_TIMEOUT:
-        if (event.timeout.deadline.has_value &&
-            (!deadline.has_value ||
-             event.timeout.deadline.value < deadline.value)) {
-          deadline = event.timeout.deadline;
-        }
+        deadline = event.timeout.deadline;
         break;
       default:
-        // a Binding request has no use for indications
+        // a Binding request has no use for indications, and unknown events
+        // are ignored
+        break;
+      }
+
+      if (event.type == STUN_EVENT_TIMEOUT) {
         break;
       }
     }
 
-    // only a probe that is still running produces a deadline, so an empty
-    // one means there is nothing left to wait for
+    // an empty deadline means nothing is left in flight
     if (deadline.has_value) {
-      receive(fd, count, probes, deadline.value);
+      receive(fd, agent, deadline.value);
     }
   }
 
   int const status = verdict(count, probes) ? EXIT_SUCCESS : EXIT_FAILURE;
 
-  for (size_t i = 0; i < count; i++) {
-    stun_agent_end(probes[i].agent);
-  }
+  stun_agent_end(agent);
 
   return status;
 }
