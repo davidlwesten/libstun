@@ -10,16 +10,16 @@
 
 static stun_agent_t *agent;
 
+// the last event returned by receive(), for expect helpers to read
+static stun_optional_event_t last_received;
+
 // the last parsed send's attributes
 static stun_attribute_iterator_t attributes;
 
 static uint8_t next_random;
 static bool rng_fails;
 
-// what the agent was handed, each kept for the whole test since events can
-// point into them
-static uint8_t datagrams[8][64];
-static size_t datagram_count;
+static uint8_t datagram[64];
 
 // the buffers requests are built into, each kept for the whole test since the
 // agent refers to them until the request's last event
@@ -45,9 +45,9 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 static void begin() {
   next_random = 0;
   rng_fails = false;
-  datagram_count = 0;
   buffer_count = 0;
   transaction_count = 0;
+  last_received = (stun_optional_event_t){};
   agent = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
   TEST_ASSERT_NOT_NULL(agent);
 }
@@ -114,16 +114,13 @@ static void receive(uint8_t const type[2],
                     transaction_id_t id,
                     size_t size,
                     uint8_t const attributes[]) {
-  TEST_ASSERT_LESS_THAN_size_t(sizeof(datagrams) / sizeof(datagrams[0]),
-                               datagram_count);
-  auto const data = datagrams[datagram_count++];
-  TEST_ASSERT_LESS_OR_EQUAL_size_t(sizeof(datagrams[0]) - 20, size);
+  TEST_ASSERT_LESS_OR_EQUAL_size_t(sizeof(datagram) - 20, size);
   uint8_t const header[] = {type[0], type[1], 0,    (uint8_t)size,
                             0x21,    0x12,    0xA4, 0x42};
-  memcpy(data, header, sizeof(header));
-  memcpy(data + 8, id.bytes, sizeof(id.bytes));
-  memcpy(data + 20, attributes, size);
-  stun_agent_on_datagram(agent, 20 + size, data);
+  memcpy(datagram, header, sizeof(header));
+  memcpy(datagram + 8, id.bytes, sizeof(id.bytes));
+  memcpy(datagram + 20, attributes, size);
+  last_received = stun_agent_receive(agent, 20 + size, datagram);
 }
 
 static uint8_t const binding_success[] = {0x01, 0x01};
@@ -161,9 +158,9 @@ static stun_attribute_t expect_attribute(stun_message_t const *message,
 }
 
 // a Binding success response mapping 192.0.2.1:32853
-static void expect_bound(stun_time_ms_t now,
-                         stun_transaction_t *expected_transaction) {
-  auto const event = stun_agent_poll(agent, now);
+static void expect_bound(stun_transaction_t *expected_transaction) {
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
   TEST_ASSERT_EQUAL_PTR(expected_transaction, event.response.transaction);
   TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, event.response.message.message_class);
@@ -176,19 +173,26 @@ static void expect_bound(stun_time_ms_t now,
   TEST_ASSERT_EQUAL_UINT16(32853, address.port);
 }
 
-static void expect_failed(stun_time_ms_t now,
-                          stun_transaction_t *expected_transaction,
-                          stun_failure_t reason) {
+static void expect_timeout_failure(stun_time_ms_t now,
+                                   stun_transaction_t *expected_transaction) {
   auto const event = stun_agent_poll(agent, now);
   TEST_ASSERT_EQUAL(STUN_EVENT_FAILURE, event.type);
   TEST_ASSERT_EQUAL_PTR(expected_transaction, event.failure.transaction);
-  TEST_ASSERT_EQUAL(reason, event.failure.reason);
+  TEST_ASSERT_EQUAL(STUN_FAILURE_TIMEOUT, event.failure.reason);
 }
 
-static void expect_error_response(stun_time_ms_t now,
-                                  stun_transaction_t *expected_transaction,
+static void expect_invalid_response(stun_transaction_t *expected_transaction) {
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_FAILURE, event.type);
+  TEST_ASSERT_EQUAL_PTR(expected_transaction, event.failure.transaction);
+  TEST_ASSERT_EQUAL(STUN_FAILURE_INVALID_RESPONSE, event.failure.reason);
+}
+
+static void expect_error_response(stun_transaction_t *expected_transaction,
                                   uint16_t error_code) {
-  auto const event = stun_agent_poll(agent, now);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
   TEST_ASSERT_EQUAL_PTR(expected_transaction, event.response.transaction);
   TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, event.response.message.message_class);
@@ -212,7 +216,7 @@ static void test_agent_binding() {
   expect_timeout(1000, 1500);
   respond(id);
 
-  expect_bound(1010, t);
+  expect_bound(t);
   expect_idle(1010);
   stun_agent_end(agent);
 }
@@ -231,7 +235,7 @@ static void test_agent_retransmits_until_it_gives_up() {
   }
 
   expect_timeout(39499, 39500);
-  expect_failed(39500, t, STUN_FAILURE_TIMEOUT);
+  expect_timeout_failure(39500, t);
   expect_idle(39500);
   stun_agent_end(agent);
 }
@@ -246,10 +250,11 @@ static void test_agent_answer_to_a_retransmission() {
   TEST_ASSERT_EQUAL_PTR(t, retransmit.send.transaction);
 
   respond(id);
-  expect_bound(600, t);
+  expect_bound(t);
 
   // the server answered both
   respond(id);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(610);
   stun_agent_end(agent);
 }
@@ -278,11 +283,11 @@ static void test_agent_requests_in_flight_together() {
   expect_timeout(0, 500);
 
   respond(second_id);
-  expect_bound(10, second);
+  expect_bound(second);
   expect_timeout(10, 500);
 
   respond(first_id);
-  expect_bound(20, first);
+  expect_bound(first);
   expect_idle(20);
   stun_agent_end(agent);
 }
@@ -293,6 +298,7 @@ static void test_agent_ignores_unknown_transactions() {
   auto id = expect_send(0);
   id.bytes[0] ^= 1;
   respond(id);
+  TEST_ASSERT_FALSE(last_received.has_value);
 
   expect_timeout(10, 500);
   stun_agent_end(agent);
@@ -310,7 +316,7 @@ static void test_agent_first_address_counts() {
   };
   receive(binding_success, id, sizeof(attributes), attributes);
 
-  expect_bound(10, t);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -325,7 +331,7 @@ static void test_agent_skips_optional_attributes() {
   };
   receive(binding_success, id, sizeof(attributes), attributes);
 
-  expect_bound(10, t);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -346,7 +352,7 @@ static void test_agent_fails_on_unusable_responses() {
       0,    8,    0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
   };
   receive(binding_success, required_id, sizeof(unknown), unknown);
-  expect_failed(10, required, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(required);
 
   // the same after the address
   uint8_t const unknown_after[] = {
@@ -355,17 +361,17 @@ static void test_agent_fails_on_unusable_responses() {
   };
   receive(binding_success, required_after_id, sizeof(unknown_after),
           unknown_after);
-  expect_failed(10, required_after, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(required_after);
 
   // no address
   receive(binding_success, missing_id, 0, unknown);
-  expect_failed(10, missing, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(missing);
 
   // an address of an unknown family
   uint8_t const unknown_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
                                     0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
   receive(binding_success, family_id, sizeof(unknown_family), unknown_family);
-  expect_failed(10, family, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(family);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -376,9 +382,10 @@ static void test_agent_first_answer_decides() {
   auto const id = expect_send(0);
   expect_send(500);
   receive(binding_success, id, 0, xor_mapped_address);
-  expect_failed(600, t, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(t);
 
   respond(id);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(610);
   stun_agent_end(agent);
 }
@@ -400,7 +407,7 @@ static void test_agent_error_response() {
   };
   receive(binding_error, id, sizeof(attributes), attributes);
 
-  expect_error_response(10, t, STUN_ERROR_CODE_BAD_REQUEST);
+  expect_error_response(t, STUN_ERROR_CODE_BAD_REQUEST);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -416,17 +423,17 @@ static void test_agent_fails_on_unusable_error_responses() {
 
   // no ERROR-CODE
   receive(binding_error, missing_id, 0, xor_mapped_address);
-  expect_failed(10, missing, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(missing);
 
   // a class above 6
   uint8_t const class_7[] = {0x00, 0x09, 0, 4, 0, 0, 7, 0};
   receive(binding_error, invalid_id, sizeof(class_7), class_7);
-  expect_failed(10, invalid, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(invalid);
 
   // an attribute we'd have to understand
   uint8_t const unknown[] = {ERROR_CODE_400, 0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
   receive(binding_error, required_id, sizeof(unknown), unknown);
-  expect_failed(10, required, STUN_FAILURE_INVALID_RESPONSE);
+  expect_invalid_response(required);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -439,13 +446,16 @@ static void test_agent_ignores_other_messages() {
   // other classes and methods with the same transaction ID
   uint8_t const binding_request[] = {0x00, 0x01};
   receive(binding_request, id, sizeof(xor_mapped_address), xor_mapped_address);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_timeout(10, 500);
   uint8_t const other_success[] = {0x01, 0x02};
   receive(other_success, id, sizeof(xor_mapped_address), xor_mapped_address);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_timeout(10, 500);
   uint8_t const other_error[] = {0x01, 0x12};
   uint8_t const error_code[] = {ERROR_CODE_400};
   receive(other_error, id, sizeof(error_code), error_code);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_timeout(10, 500);
   stun_agent_end(agent);
 }
@@ -455,7 +465,8 @@ static void test_agent_ignores_garbage() {
   request();
   expect_send(0);
   uint8_t const data[] = {1, 2, 3};
-  stun_agent_on_datagram(agent, sizeof(data), data);
+  auto const event = stun_agent_receive(agent, sizeof(data), data);
+  TEST_ASSERT_FALSE(event.has_value);
 
   expect_timeout(10, 500);
   stun_agent_end(agent);
@@ -490,10 +501,10 @@ static void test_request_rejects_in_flight_transaction() {
   auto const t2_id = expect_send(0);
 
   respond(t1_id);
-  expect_bound(10, t1);
+  expect_bound(t1);
 
   respond(t2_id);
-  expect_bound(10, t2);
+  expect_bound(t2);
 
   stun_agent_end(agent);
 }
@@ -543,7 +554,7 @@ static void test_agent_sends_attributes() {
   memcpy(id.bytes, message.data + 8, sizeof(id.bytes));
   expect_timeout(499, 500);
   respond(id);
-  expect_bound(500, t);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -574,7 +585,7 @@ static void test_agent_retransmits_attributes_unchanged() {
   transaction_id_t id;
   memcpy(id.bytes, first_msg.data + 8, sizeof(id.bytes));
   respond(id);
-  expect_bound(600, t);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -675,7 +686,8 @@ static void test_transaction_buffer_stays_valid() {
   transaction_id_t id;
   memcpy(id.bytes, t->message.data + 8, sizeof(id.bytes));
   respond(id);
-  auto const response = stun_agent_poll(agent, 600);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const response = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
   TEST_ASSERT_EQUAL_PTR(t, response.response.transaction);
 
@@ -691,8 +703,8 @@ static void test_transaction_reused_without_reinit_fits_same_size() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   respond(expect_send(0));
 
-  // poll the response, then immediately reuse the transaction and buffer
-  auto const event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
   TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
 
@@ -723,14 +735,17 @@ static void test_transaction_cancelled_gets_no_events() {
   stun_agent_cancel(agent, t3);
 
   respond(t1_id);
-  auto const event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
   TEST_ASSERT_EQUAL_PTR(t1, event.response.transaction);
 
   // late responses to cancelled transactions are ignored
   respond(t2_id);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(10);
   respond(t3_id);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -740,7 +755,7 @@ static void test_transaction_cancelled_after_completion() {
   stun_transaction_t *const t = request();
   auto const id = expect_send(0);
   respond(id);
-  expect_bound(10, t);
+  expect_bound(t);
 
   // cancelling a transaction that already completed does nothing
   stun_agent_cancel(agent, t);
@@ -750,9 +765,9 @@ static void test_transaction_cancelled_after_completion() {
 
 static uint8_t const binding_indication[] = {0x00, 0x11};
 
-static stun_message_t expect_indication(stun_time_ms_t now,
-                                        stun_method_type_t method) {
-  auto const event = stun_agent_poll(agent, now);
+static stun_message_t expect_indication(stun_method_type_t method) {
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_INDICATION, event.type);
   TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION,
                     event.indication.message.message_class);
@@ -764,7 +779,7 @@ static void test_agent_indication() {
   begin();
   uint8_t const software[] = {0x80, 0x22, 0, 3, 'a', 'b', 'c', 0};
   receive(binding_indication, (transaction_id_t){}, sizeof(software), software);
-  auto const message = expect_indication(0, STUN_METHOD_BINDING);
+  auto const message = expect_indication(STUN_METHOD_BINDING);
   auto const next = stun_attribute_next(message.attributes);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
@@ -774,6 +789,7 @@ static void test_agent_indication() {
   // an indication with an unknown method is dropped
   uint8_t const other_indication[] = {0x00, 0x12};
   receive(other_indication, (transaction_id_t){}, 0, software);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -783,6 +799,7 @@ static void test_agent_ignores_invalid_indications() {
   // an attribute we'd have to understand
   uint8_t const unknown[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
   receive(binding_indication, (transaction_id_t){}, sizeof(unknown), unknown);
+  TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(0);
   stun_agent_end(agent);
 }
@@ -795,11 +812,11 @@ static void test_agent_indications_answer_nothing() {
   // with the request's transaction ID
   receive(binding_indication, id, sizeof(xor_mapped_address),
           xor_mapped_address);
-  expect_indication(10, STUN_METHOD_BINDING);
+  expect_indication(STUN_METHOD_BINDING);
   expect_timeout(10, 500);
 
   respond(id);
-  expect_bound(20, t);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -815,6 +832,8 @@ static void test_agent_indication_not_matched_by_response() {
   transaction_id_t id;
   memcpy(id.bytes, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B", 12);
   receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
+
+  TEST_ASSERT_FALSE(last_received.has_value);
 
   // the poll returns the indication's SEND, not a RESPONSE
   auto const event = stun_agent_poll(agent, 0);
@@ -1028,7 +1047,7 @@ static void test_transaction_corrupted_header_fails() {
   memset(t->message.data + 4, 0xFF, 4);
 
   // at t=500 the retransmission is due; instead of a SEND it fails
-  expect_failed(500, t, STUN_FAILURE_TIMEOUT);
+  expect_timeout_failure(500, t);
   expect_idle(500);
   stun_agent_end(agent);
 }
@@ -1066,7 +1085,8 @@ static void test_transaction_rebind_after_completion() {
   TEST_ASSERT_EQUAL_INT(0, r1);
   respond(expect_send(0));
 
-  auto const event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
   TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
 
@@ -1089,7 +1109,8 @@ static void test_transaction_rebind_after_completion() {
   memcpy(id.bytes, message.data + 8, sizeof(id.bytes));
   respond(id);
 
-  auto const resp_event = stun_agent_poll(agent, 20);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const resp_event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, resp_event.type);
   TEST_ASSERT_EQUAL_PTR(t, resp_event.response.transaction);
   TEST_ASSERT_EQUAL_PTR(&new_ctx, t->ctx);
@@ -1186,7 +1207,8 @@ static void test_transaction_reuse_without_reinit_larger_fails() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   respond(expect_send(0));
 
-  auto const event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
 
   // reuse without re-initializing: larger message doesn't fit (36 > 28)
@@ -1208,7 +1230,8 @@ static void test_transaction_reinit_restores_full_buffer() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   respond(expect_send(0));
 
-  auto const event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
 
   // re-initialize with a larger buffer: now a larger request fits
@@ -1222,6 +1245,103 @@ static void test_transaction_reinit_restores_full_buffer() {
   auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
   TEST_ASSERT_EQUAL_size_t(36, t->message.size);
+  stun_agent_end(agent);
+}
+
+// XOR-MAPPED-ADDRESS encoding 203.0.113.1:80 (port ^ 0x2112, addr ^ magic
+// cookie)
+static uint8_t const other_xor_mapped_address[] = {
+    0x00, 0x20, 0, 8, 0x00, 0x01, 0x21, 0x42, 0xEA, 0x12, 0xD5, 0x43};
+
+static void test_receive_two_responses_without_polling() {
+  begin();
+  auto const t1 = request();
+  auto const t2 = request();
+
+  expect_send(0);
+  expect_send(0);
+  transaction_id_t id1, id2;
+  memcpy(id1.bytes, t1->message.data + 8, sizeof(id1.bytes));
+  memcpy(id2.bytes, t2->message.data + 8, sizeof(id2.bytes));
+
+  respond(id1);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event1 = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event1.type);
+  TEST_ASSERT_EQUAL_PTR(t1, event1.response.transaction);
+  auto const addr1 = expect_attribute(&event1.response.message,
+                                      STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
+                         .xor_mapped_address;
+
+  receive(binding_success, id2, sizeof(other_xor_mapped_address),
+          other_xor_mapped_address);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event2 = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event2.type);
+  TEST_ASSERT_EQUAL_PTR(t2, event2.response.transaction);
+  auto const addr2 = expect_attribute(&event2.response.message,
+                                      STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
+                         .xor_mapped_address;
+
+  uint8_t const ip1[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
+  uint8_t const ip2[16] = {[10] = 0xFF, 0xFF, 203, 0, 113, 1};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip1, addr1.ip.addr, sizeof(ip1));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip2, addr2.ip.addr, sizeof(ip2));
+  TEST_ASSERT_EQUAL_UINT16(32853, addr1.port);
+  TEST_ASSERT_EQUAL_UINT16(80, addr2.port);
+
+  stun_agent_end(agent);
+}
+
+static void test_receive_between_polls_that_return_sends() {
+  begin();
+  auto const t1 = request();
+  auto const t2 = request();
+
+  auto const event1 = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event1.type);
+  TEST_ASSERT_EQUAL_PTR(t1, event1.send.transaction);
+
+  transaction_id_t id;
+  memcpy(id.bytes, t1->message.data + 8, sizeof(id.bytes));
+
+  respond(id);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const recv_event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, recv_event.type);
+  TEST_ASSERT_EQUAL_PTR(t1, recv_event.response.transaction);
+
+  auto const event2 = stun_agent_poll(agent, 0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event2.type);
+  TEST_ASSERT_EQUAL_PTR(t2, event2.send.transaction);
+
+  stun_agent_end(agent);
+}
+
+static void test_response_attributes_valid_after_poll() {
+  begin();
+  auto const t = request();
+  expect_send(0);
+
+  transaction_id_t id;
+  memcpy(id.bytes, t->message.data + 8, sizeof(id.bytes));
+
+  respond(id);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+
+  auto const poll_event = stun_agent_poll(agent, 10);
+  TEST_ASSERT_EQUAL(STUN_EVENT_TIMEOUT, poll_event.type);
+
+  auto const address = expect_attribute(&event.response.message,
+                                        STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
+                           .xor_mapped_address;
+  uint8_t const expected_ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_ip, address.ip.addr,
+                                sizeof(expected_ip));
+  TEST_ASSERT_EQUAL_UINT16(32853, address.port);
+
   stun_agent_end(agent);
 }
 
@@ -1270,4 +1390,7 @@ void agent_tests() {
   RUN_TEST(test_message_view_unchanged_on_invalid);
   RUN_TEST(test_transaction_reuse_without_reinit_larger_fails);
   RUN_TEST(test_transaction_reinit_restores_full_buffer);
+  RUN_TEST(test_receive_two_responses_without_polling);
+  RUN_TEST(test_receive_between_polls_that_return_sends);
+  RUN_TEST(test_response_attributes_valid_after_poll);
 }

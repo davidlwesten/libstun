@@ -186,8 +186,7 @@ static void deliver_due(sim_t *sim) {
       break;
     case SIM_ENDPOINT_CLIENT:
       memcpy(sim->received_bytes, datagram.data, datagram.size);
-      stun_agent_on_datagram(sim->client.agent, datagram.size,
-                             sim->received_bytes);
+      sim_client_receive(&sim->client, datagram.size, sim->received_bytes);
       run_client(sim);
       break;
     }
@@ -285,7 +284,7 @@ void sim_give_client_datagram(sim_t *sim,
   TEST_ASSERT_LESS_OR_EQUAL_size_t_MESSAGE(
       SIM_MAX_DATAGRAM_SIZE, size, "datagram too large for received_bytes");
   memcpy(sim->received_bytes, data, size);
-  stun_agent_on_datagram(sim->client.agent, size, sim->received_bytes);
+  sim_client_receive(&sim->client, size, sim->received_bytes);
   run_client(sim);
 }
 

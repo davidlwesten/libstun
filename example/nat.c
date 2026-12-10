@@ -151,6 +151,31 @@ static void record_response(stun_message_t const *message, probe_t *probe) {
   }
 }
 
+// handle an event from either poll or receive
+static void handle_event(int fd, stun_event_t event) {
+  switch (event.type) {
+  case STUN_EVENT_SEND: {
+    probe_t *const probe = (probe_t *)event.send.transaction->ctx;
+    auto const message = event.send.transaction->message;
+    sendto(fd, message.data, message.size, 0,
+           (struct sockaddr const *)&probe->peer, probe->peer_length);
+    break;
+  }
+  case STUN_EVENT_RESPONSE: {
+    probe_t *const probe = (probe_t *)event.response.transaction->ctx;
+    record_response(&event.response.message, probe);
+    break;
+  }
+  case STUN_EVENT_FAILURE: {
+    probe_t *const probe = (probe_t *)event.failure.transaction->ctx;
+    probe->running = false;
+    break;
+  }
+  default:
+    break;
+  }
+}
+
 // wait for a datagram until the deadline and hand it to the agent, which
 // matches responses by transaction ID
 static void receive(int fd, stun_agent_t *agent, stun_time_ms_t deadline) {
@@ -181,7 +206,10 @@ static void receive(int fd, stun_agent_t *agent, stun_time_ms_t deadline) {
     return;
   }
 
-  stun_agent_on_datagram(agent, (size_t)size, data);
+  auto const result = stun_agent_receive(agent, (size_t)size, data);
+  if (result.has_value) {
+    handle_event(fd, result.value);
+  }
 }
 
 static void print_address(stun_socket_address_t const *address) {
@@ -291,34 +319,9 @@ static int classify(int fd,
 
     for (;;) {
       auto const event = stun_agent_poll(agent, now());
-      switch (event.type) {
-      case STUN_EVENT_SEND: {
-        probe_t *const probe = (probe_t *)event.send.transaction->ctx;
-        auto const message = event.send.transaction->message;
-        sendto(fd, message.data, message.size, 0,
-               (struct sockaddr const *)&probe->peer, probe->peer_length);
-        break;
-      }
-      case STUN_EVENT_RESPONSE: {
-        probe_t *const probe = (probe_t *)event.response.transaction->ctx;
-        record_response(&event.response.message, probe);
-        break;
-      }
-      case STUN_EVENT_FAILURE: {
-        probe_t *const probe = (probe_t *)event.failure.transaction->ctx;
-        probe->running = false;
-        break;
-      }
-      case STUN_EVENT_TIMEOUT:
-        deadline = event.timeout.deadline;
-        break;
-      default:
-        // a Binding request has no use for indications, and unknown events
-        // are ignored
-        break;
-      }
-
+      handle_event(fd, event);
       if (event.type == STUN_EVENT_TIMEOUT) {
+        deadline = event.timeout.deadline;
         break;
       }
     }

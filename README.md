@@ -30,9 +30,9 @@ waiting for anything.
 
 ## Usage
 
-The application makes requests, then calls `stun_agent_poll` until it
-returns `STUN_EVENT_TIMEOUT`, handles the events in between and waits for a
-datagram or the deadline:
+The application makes requests, then receives datagrams and polls until
+`STUN_EVENT_TIMEOUT`. Both receiving a datagram and polling give events;
+handle them through one function:
 
 ```c
 // where a transaction goes: the application's own peer struct
@@ -78,42 +78,57 @@ if (indication_result != STUN_RESULT_OK) {
   // handle result
 }
 
+void handle_event(stun_event_t event) {
+  switch (event.type) {
+  case STUN_EVENT_SEND: {
+    auto *p = (peer_t *)event.send.transaction->ctx;
+    auto const message = event.send.transaction->message;
+    sendto(socket, message.data, message.size, 0,
+           (struct sockaddr const *)&p->address, p->length);
+    break;
+  }
+  case STUN_EVENT_RESPONSE: {
+    // a success or error response to event.response.transaction
+    auto const message = &event.response.message;
+    for (auto next = stun_attribute_next(message->attributes); next.has_value;
+         next = stun_attribute_next(message->attributes)) {
+      if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+        // the server sees us at next.value.xor_mapped_address
+      }
+    }
+    break;
+  }
+  case STUN_EVENT_FAILURE:
+    // event.failure.transaction timed out or got an unusable answer
+    break;
+  case STUN_EVENT_INDICATION:
+    // the server sent event.indication.message
+  case STUN_EVENT_TIMEOUT:
+    break;
+  default:
+    break;
+  }
+}
+
 while (running) {
+  // drain the socket
+  uint8_t data[1500];
+  ssize_t size;
+  while ((size = recv(socket, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
+    auto const received = stun_agent_receive(agent, (size_t)size, data);
+    if (received.has_value) {
+      handle_event(received.value);
+    }
+  }
+
+  // poll until TIMEOUT
   stun_event_t event;
   do {
     event = stun_agent_poll(agent, now_ms());
-    switch (event.type) {
-    case STUN_EVENT_SEND: {
-      auto *p = (peer_t *)event.send.transaction->ctx;
-      auto const message = event.send.transaction->message;
-      sendto(socket, message.data, message.size, 0,
-             (struct sockaddr const *)&p->address, p->length);
-      break;
-    }
-    case STUN_EVENT_RESPONSE: {
-      // a success or error response to event.response.transaction, see its class
-      auto const message = &event.response.message;
-      for (auto next = stun_attribute_next(message->attributes); next.has_value;
-           next = stun_attribute_next(message->attributes)) {
-        if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
-          // the server sees us at next.value.xor_mapped_address
-        }
-      }
-      break;
-    }
-    case STUN_EVENT_FAILURE:
-      // event.failure.transaction timed out or got an unusable answer
-      break;
-    case STUN_EVENT_INDICATION:
-      // the server sent event.indication.message, e.g. to keep a binding alive
-    case STUN_EVENT_TIMEOUT:
-      break;
-    }
+    handle_event(event);
   } while (event.type != STUN_EVENT_TIMEOUT);
 
-  // wait for a datagram or until event.timeout.deadline, and hand a received
-  // datagram to stun_agent_on_datagram(agent, size, data), keeping its bytes
-  // as they are until the next STUN_EVENT_TIMEOUT
+  // wait for a datagram or until the deadline from the last TIMEOUT
 }
 
 stun_agent_end(agent);

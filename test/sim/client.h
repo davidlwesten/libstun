@@ -52,6 +52,10 @@ stun_result_t sim_client_cancel(sim_client_t *client,
 stun_optional_time_ms_t sim_client_run(sim_client_t *client,
                                        stun_time_ms_t now);
 
+void sim_client_receive(sim_client_t *client,
+                        size_t size,
+                        uint8_t const data[size]);
+
 /** Returns the buffer view for a transaction's slot. */
 stun_view_t sim_client_buffer(sim_client_t const *client,
                               stun_transaction_t *transaction);

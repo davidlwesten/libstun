@@ -13,10 +13,8 @@
 
 struct stun_agent {
   stun_config_t config;
-  /// The datagram handed over since the last poll, empty if there's none
-  const_view_t received;
-  /// The polled message's attributes, until the next poll
-  stun_attribute_iterator_t polled_attributes;
+  /// The received message's attributes, until the next receive
+  stun_attribute_iterator_t attributes;
   /// Singly linked list of in-flight transactions, in request order
   stun_transaction_t *transactions;
 };
@@ -186,68 +184,8 @@ static stun_event_t fail(stun_agent_t *agent,
   };
 }
 
-// the event for the datagram handed over since the last poll, unless it's
-// ignored
-static bool receive(stun_agent_t *agent, stun_event_t *event) {
-  auto const parsed =
-      stun_message_parse(agent->received, &agent->polled_attributes);
-  agent->received = (const_view_t){};
-  if (parsed.status == STUN_MESSAGE_PARSE_NOT_STUN) {
-    return false;
-  }
-
-  auto const header = &parsed.header;
-  stun_message_t const message = {
-      .message_class = header->message_class,
-      .method = header->method,
-      .attributes = &agent->polled_attributes,
-  };
-
-  // nothing answers indications, so an invalid one is just dropped
-  if (header->message_class == STUN_CLASS_INDICATION) {
-    if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
-      return false;
-    }
-
-    *event = (stun_event_t){
-        .type = STUN_EVENT_INDICATION,
-        .indication = {.message = message},
-    };
-    return true;
-  }
-
-  // only responses answer our requests
-  if (header->message_class != STUN_CLASS_SUCCESS &&
-      header->message_class != STUN_CLASS_ERROR) {
-    return false;
-  }
-
-  // a late answer to a retransmission finds its transaction done or gone
-  auto const transaction = find_transaction(agent, &header->transaction_id);
-  if (!transaction) {
-    return false;
-  }
-
-  if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
-    *event = fail(agent, transaction, STUN_FAILURE_INVALID_RESPONSE);
-    return true;
-  }
-
-  unlink_transaction(agent, transaction);
-  *event = (stun_event_t){
-      .type = STUN_EVENT_RESPONSE,
-      .response = {.transaction = transaction, .message = message},
-  };
-  return true;
-}
-
 stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
   assert(agent);
-
-  stun_event_t event;
-  if (agent->received.data && receive(agent, &event)) {
-    return event;
-  }
 
   stun_optional_time_ms_t deadline = {.has_value = false};
   for (stun_transaction_t *transaction = agent->transactions; transaction;
@@ -291,13 +229,67 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
                         .timeout = {.deadline = deadline}};
 }
 
-void stun_agent_on_datagram(stun_agent_t *agent,
-                            size_t size,
-                            uint8_t const data[]) {
+STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
+                                                        size_t size,
+                                                        uint8_t const data[]) {
   assert(agent);
   assert(data);
-  // one per poll cycle
-  assert(!agent->received.data);
 
-  agent->received = (const_view_t){.size = size, .data = data};
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = size, .data = data}, &agent->attributes);
+  if (parsed.status == STUN_MESSAGE_PARSE_NOT_STUN) {
+    return (stun_optional_event_t){};
+  }
+
+  auto const header = &parsed.header;
+  stun_message_t const message = {
+      .message_class = header->message_class,
+      .method = header->method,
+      .attributes = &agent->attributes,
+  };
+
+  // nothing answers indications, so an invalid one is just dropped
+  if (header->message_class == STUN_CLASS_INDICATION) {
+    if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
+      return (stun_optional_event_t){};
+    }
+
+    return (stun_optional_event_t){
+        .has_value = true,
+        .value =
+            (stun_event_t){
+                .type = STUN_EVENT_INDICATION,
+                .indication = {.message = message},
+            },
+    };
+  }
+
+  // only responses answer our requests
+  if (header->message_class != STUN_CLASS_SUCCESS &&
+      header->message_class != STUN_CLASS_ERROR) {
+    return (stun_optional_event_t){};
+  }
+
+  // a late answer to a retransmission finds its transaction done or gone
+  auto const transaction = find_transaction(agent, &header->transaction_id);
+  if (!transaction) {
+    return (stun_optional_event_t){};
+  }
+
+  if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
+    return (stun_optional_event_t){
+        .has_value = true,
+        .value = fail(agent, transaction, STUN_FAILURE_INVALID_RESPONSE),
+    };
+  }
+
+  unlink_transaction(agent, transaction);
+  return (stun_optional_event_t){
+      .has_value = true,
+      .value =
+          (stun_event_t){
+              .type = STUN_EVENT_RESPONSE,
+              .response = {.transaction = transaction, .message = message},
+          },
+  };
 }

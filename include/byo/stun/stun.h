@@ -406,7 +406,8 @@ typedef enum stun_failure {
 } stun_failure_t;
 
 /**
- * @brief Something the application has to handle, see stun_agent_poll
+ * @brief Something the application has to handle, see stun_agent_poll and
+ *        stun_agent_receive
  *
  * Later versions may add event types, so ignore any you don't know, e.g. with
  * a default case.
@@ -457,14 +458,13 @@ typedef struct stun_event {
 /**
  * @brief Advance the agent and get the next event
  *
- * Call this until it returns STUN_EVENT_TIMEOUT whenever something happens:
- * a datagram arrived, the deadline passed or a request was made. Then wait
- * until `timeout.deadline` or the next datagram.
+ * Returns STUN_EVENT_SEND, STUN_EVENT_TIMEOUT, or STUN_EVENT_FAILURE for a
+ * request nobody answered. Call this until it returns STUN_EVENT_TIMEOUT
+ * whenever something happens: a datagram arrived, the deadline passed or a
+ * request was made. Then wait until `timeout.deadline` or the next datagram.
  *
- * Every call invalidates the attributes of its `response.message` or
- * `indication.message`. A SEND's `transaction->message` stays as the agent left
- * it until the caller re-initializes or reuses the transaction, see
- * stun_transaction_t.
+ * A SEND's `transaction->message` stays as the agent left it until the caller
+ * re-initializes or reuses the transaction, see stun_transaction_t.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time
@@ -474,24 +474,40 @@ typedef struct stun_event {
 stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now);
 
 /**
- * @brief Hand a received datagram to the agent
+ * @brief A received event, empty if the datagram was ignored
+ */
+typedef struct stun_optional_event {
+  bool has_value;
+  stun_event_t value;
+} stun_optional_event_t;
+
+/**
+ * @brief Hand a received datagram to the agent and get back its event
  *
- * Responses are matched by transaction ID whatever their source. Indications
- * are passed on, as long as they're valid. Other datagrams that don't answer
- * a request in flight are ignored, and the first answer to a request decides
+ * Returns STUN_EVENT_RESPONSE, STUN_EVENT_INDICATION, or STUN_EVENT_FAILURE
+ * for a response that can't be used. Empty if the datagram is ignored (not
+ * STUN, not answering a request in flight, etc.). Responses are matched by
+ * transaction ID whatever their source; the first answer to a request decides
  * it.
  *
- * Call it once between polls, after stun_agent_poll has returned
- * STUN_EVENT_TIMEOUT, and poll the agent afterwards until it does again. Keep
- * `data` as it is until then: the events in between can point into it.
+ * May be called any number of times before polling, and at any time. The
+ * returned event is valid until the next stun_agent_receive or
+ * stun_agent_end on that agent, since the agent holds the iterator over its
+ * attributes. Polling doesn't invalidate it. The event's message attributes
+ * point into `data`, so keep that as long as you read them.
+ *
+ * Receive everything there is before polling, so that a response already there
+ * isn't failed for its deadline.
  *
  * @param[in] agent The agent to update
  * @param[in] size  The size of `data`
  * @param[in] data  The datagram's payload
+ *
+ * @returns The event the datagram gives, or empty if it's ignored
  */
-void stun_agent_on_datagram(stun_agent_t *agent,
-                            size_t size,
-                            uint8_t const data[]);
+STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
+                                                        size_t size,
+                                                        uint8_t const data[]);
 
 #ifdef __cplusplus
 }

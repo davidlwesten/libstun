@@ -84,41 +84,6 @@ static int connect_to_server(server_t const *server) {
   return fd;
 }
 
-// wait for a datagram until the deadline, if any, and hand it to the agent
-static void
-receive(int fd, stun_agent_t *agent, stun_optional_time_ms_t deadline) {
-  int timeout = -1;
-  if (deadline.has_value) {
-    auto const current = now();
-    timeout = deadline.value > current ? (int)(deadline.value - current) : 0;
-  }
-
-  struct pollfd pfd = {.fd = fd, .events = POLLIN};
-  int const ready = poll(&pfd, 1, timeout);
-  if (ready == -1) {
-    perror("poll");
-    exit(EXIT_FAILURE);
-  }
-
-  if (ready == 0) {
-    // the deadline passed
-    return;
-  }
-
-  // the events the agent reports for it can point into it, until the agent
-  // asks to wait again and this runs next
-  static uint8_t data[1500];
-  ssize_t const size = recv(fd, data, sizeof(data), 0);
-  if (size == -1) {
-    // e.g. ECONNREFUSED when nothing listens on the server, the
-    // retransmissions keep trying
-    perror("recv");
-    return;
-  }
-
-  stun_agent_on_datagram(agent, (size_t)size, data);
-}
-
 static void print_address(stun_socket_address_t const *address) {
   static uint8_t const v4_mapped[12] = {[10] = 0xFF, 0xFF};
   char text[INET6_ADDRSTRLEN];
@@ -150,6 +115,78 @@ static int print_response(stun_message_t const *message) {
   }
 
   return EXIT_FAILURE;
+}
+
+// handle an event from either poll or receive; returns false when done
+static bool handle_event(int fd, stun_event_t event, int *status) {
+  switch (event.type) {
+  case STUN_EVENT_SEND: {
+    auto const message = event.send.transaction->message;
+    if (send(fd, message.data, message.size, 0) == -1) {
+      // the retransmission is already scheduled
+      perror("send");
+    }
+    return true;
+  }
+  case STUN_EVENT_RESPONSE:
+    *status = print_response(&event.response.message);
+    return false;
+  case STUN_EVENT_FAILURE:
+    switch (event.failure.reason) {
+    case STUN_FAILURE_TIMEOUT:
+      fprintf(stderr, "the server didn't answer\n");
+      break;
+    case STUN_FAILURE_INVALID_RESPONSE:
+      fprintf(stderr, "the server's answer couldn't be used\n");
+      break;
+    default:
+      fprintf(stderr, "the request failed\n");
+      break;
+    }
+    return false;
+  default:
+    break;
+  }
+  return true;
+}
+
+// wait for a datagram until the deadline, if any, and hand it to the agent
+static bool receive(int fd,
+                    stun_agent_t *agent,
+                    stun_optional_time_ms_t deadline,
+                    int *status) {
+  int timeout = -1;
+  if (deadline.has_value) {
+    auto const current = now();
+    timeout = deadline.value > current ? (int)(deadline.value - current) : 0;
+  }
+
+  struct pollfd pfd = {.fd = fd, .events = POLLIN};
+  int const ready = poll(&pfd, 1, timeout);
+  if (ready == -1) {
+    perror("poll");
+    exit(EXIT_FAILURE);
+  }
+
+  if (ready == 0) {
+    // the deadline passed
+    return true;
+  }
+
+  static uint8_t data[1500];
+  ssize_t const size = recv(fd, data, sizeof(data), 0);
+  if (size == -1) {
+    // e.g. ECONNREFUSED when nothing listens on the server, the
+    // retransmissions keep trying
+    perror("recv");
+    return true;
+  }
+
+  auto const event = stun_agent_receive(agent, (size_t)size, data);
+  if (event.has_value) {
+    return handle_event(fd, event.value, status);
+  }
+  return true;
 }
 
 // Asks a STUN server for the address it sees us at:
@@ -194,41 +231,16 @@ int main(int argc, char *argv[]) {
   }
 
   int status = EXIT_FAILURE;
-  for (bool running = true; running;) {
+  for (;;) {
     auto const event = stun_agent_poll(agent, now());
-    switch (event.type) {
-    case STUN_EVENT_SEND: {
-      auto const message = event.send.transaction->message;
-      if (send(fd, message.data, message.size, 0) == -1) {
-        // the retransmission is already scheduled
-        perror("send");
-      }
+    if (!handle_event(fd, event, &status)) {
       break;
     }
-    case STUN_EVENT_RESPONSE:
-      status = print_response(&event.response.message);
-      running = false;
-      break;
-    case STUN_EVENT_FAILURE:
-      switch (event.failure.reason) {
-      case STUN_FAILURE_TIMEOUT:
-        fprintf(stderr, "the server didn't answer\n");
-        break;
-      case STUN_FAILURE_INVALID_RESPONSE:
-        fprintf(stderr, "the server's answer couldn't be used\n");
-        break;
-      default:
-        fprintf(stderr, "the request failed\n");
+
+    if (event.type == STUN_EVENT_TIMEOUT) {
+      if (!receive(fd, agent, event.timeout.deadline, &status)) {
         break;
       }
-      running = false;
-      break;
-    case STUN_EVENT_INDICATION:
-      // a single Binding request has no use for them
-      break;
-    case STUN_EVENT_TIMEOUT:
-      receive(fd, agent, event.timeout.deadline);
-      break;
     }
   }
 
