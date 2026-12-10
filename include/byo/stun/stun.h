@@ -427,11 +427,9 @@ typedef enum stun_failure {
  */
 typedef struct stun_event {
   enum {
-    /// Nothing more to do before `timeout.deadline`, see stun_agent_poll
-    STUN_EVENT_TIMEOUT = 0,
     /// Send the message described by `send`, a request or an indication,
     /// where the transaction goes (e.g. as its ctx records)
-    STUN_EVENT_SEND,
+    STUN_EVENT_SEND = 0,
     /// The server answered request `response.transaction` with
     /// `response.message`
     STUN_EVENT_RESPONSE,
@@ -460,21 +458,22 @@ typedef struct stun_event {
     struct {
       stun_message_t message;
     } indication;
-    struct {
-      /// Always later than `now`. Empty if nothing is scheduled, in which case
-      /// just wait for the next datagram.
-      stun_optional_time_ms_t deadline;
-    } timeout;
   };
 } stun_event_t;
+
+typedef struct stun_optional_event {
+  bool has_value;
+  stun_event_t value;
+} stun_optional_event_t;
 
 /**
  * @brief Advance the agent and get the next event
  *
- * Returns STUN_EVENT_SEND, STUN_EVENT_TIMEOUT, or STUN_EVENT_FAILURE for a
- * request nobody answered. Call this until it returns STUN_EVENT_TIMEOUT
+ * Returns STUN_EVENT_SEND, STUN_EVENT_FAILURE for a request nobody answered,
+ * or nothing when there's nothing to do. Call this until it returns nothing
  * whenever something happens: a datagram arrived, the deadline passed or a
- * request was made. Then wait until `timeout.deadline` or the next datagram.
+ * message was queued. Then wait until stun_agent_deadline or the next
+ * datagram.
  *
  * A SEND's `transaction->message` stays as the agent left it until the caller
  * re-initializes or reuses the transaction, see stun_transaction_t.
@@ -482,17 +481,10 @@ typedef struct stun_event {
  * @param[in] agent The agent to advance
  * @param[in] now   The current time
  *
- * @returns The next event to handle
+ * @returns The next event to handle, or nothing if there's nothing to do
  */
-stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now);
-
-/**
- * @brief A received event, empty if the datagram was ignored
- */
-typedef struct stun_optional_event {
-  bool has_value;
-  stun_event_t value;
-} stun_optional_event_t;
+STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
+                                                     stun_time_ms_t now);
 
 /**
  * @brief Hand a received datagram to the agent and get back its event
@@ -521,6 +513,20 @@ typedef struct stun_optional_event {
 STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
                                                         size_t size,
                                                         uint8_t const data[]);
+
+/**
+ * @brief When stun_agent_poll next has something to return
+ *
+ * Empty when nothing is in flight. In the past when something is due already,
+ * e.g. right after a send call. Any call that sends, receives, polls or
+ * cancels can change it, so ask just before waiting.
+ *
+ * @param[in] agent The agent to query
+ *
+ * @returns The deadline, or empty if nothing is scheduled
+ */
+STUN_NODISCARD stun_optional_time_ms_t
+stun_agent_deadline(stun_agent_t const *agent);
 
 #ifdef __cplusplus
 }

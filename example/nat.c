@@ -152,22 +152,22 @@ static void record_response(stun_message_t const *message, probe_t *probe) {
 }
 
 // handle an event from either poll or receive
-static void handle_event(int fd, stun_event_t event) {
-  switch (event.type) {
+static void handle_event(stun_event_t const *event, int fd) {
+  switch (event->type) {
   case STUN_EVENT_SEND: {
-    probe_t *const probe = (probe_t *)event.send.transaction->ctx;
-    auto const message = event.send.transaction->message;
+    probe_t *const probe = (probe_t *)event->send.transaction->ctx;
+    auto const message = event->send.transaction->message;
     sendto(fd, message.data, message.size, 0,
            (struct sockaddr const *)&probe->peer, probe->peer_length);
     break;
   }
   case STUN_EVENT_RESPONSE: {
-    probe_t *const probe = (probe_t *)event.response.transaction->ctx;
-    record_response(&event.response.message, probe);
+    probe_t *const probe = (probe_t *)event->response.transaction->ctx;
+    record_response(&event->response.message, probe);
     break;
   }
   case STUN_EVENT_FAILURE: {
-    probe_t *const probe = (probe_t *)event.failure.transaction->ctx;
+    probe_t *const probe = (probe_t *)event->failure.transaction->ctx;
     probe->running = false;
     break;
   }
@@ -176,39 +176,27 @@ static void handle_event(int fd, stun_event_t event) {
   }
 }
 
-// wait for a datagram until the deadline and hand it to the agent, which
-// matches responses by transaction ID
-static void receive(int fd, stun_agent_t *agent, stun_time_ms_t deadline) {
+static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
   fd_set readable;
   FD_ZERO(&readable);
   FD_SET(fd, &readable);
 
-  // select wants a timeval, the deadline is in milliseconds
-  auto const current = now();
-  auto const remaining = deadline > current ? deadline - current : 0;
-  struct timeval wait = {.tv_sec = (time_t)(remaining / 1000),
-                         .tv_usec = (suseconds_t)(remaining % 1000) * 1000};
+  struct timeval tv = {};
+  struct timeval *timeout = &tv;
+  if (deadline.has_value) {
+    auto const current = now();
+    auto const remaining =
+        deadline.value > current ? deadline.value - current : 0;
+    tv.tv_sec = (time_t)(remaining / 1000);
+    tv.tv_usec = (suseconds_t)(remaining % 1000) * 1000;
+  } else {
+    timeout = nullptr;
+  }
 
-  int const ready = select(fd + 1, &readable, nullptr, nullptr, &wait);
+  int const ready = select(fd + 1, &readable, nullptr, nullptr, timeout);
   if (ready == -1) {
     perror("select");
     exit(EXIT_FAILURE);
-  }
-  if (ready == 0) {
-    // the deadline passed
-    return;
-  }
-
-  static uint8_t data[1500];
-  ssize_t const size = recv(fd, data, sizeof(data), 0);
-  if (size == -1) {
-    perror("recv");
-    return;
-  }
-
-  auto const result = stun_agent_receive(agent, (size_t)size, data);
-  if (result.has_value) {
-    handle_event(fd, result.value);
   }
 }
 
@@ -313,22 +301,25 @@ static int classify(int fd,
     probes[i].running = true;
   }
 
-  // drain the agent until it returns TIMEOUT, handling every event on the way
   while (probes[0].running || probes[1].running) {
-    stun_optional_time_ms_t deadline = {.has_value = false};
+    wait_readable(fd, stun_agent_deadline(agent));
 
-    for (;;) {
-      auto const event = stun_agent_poll(agent, now());
-      handle_event(fd, event);
-      if (event.type == STUN_EVENT_TIMEOUT) {
-        deadline = event.timeout.deadline;
-        break;
+    static uint8_t data[1500];
+    ssize_t size;
+    while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
+      auto const event = stun_agent_receive(agent, (size_t)size, data);
+      if (event.has_value) {
+        handle_event(&event.value, fd);
       }
     }
 
-    // an empty deadline means nothing is left in flight
-    if (deadline.has_value) {
-      receive(fd, agent, deadline.value);
+    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
+      perror("recv");
+    }
+
+    stun_optional_event_t event;
+    while ((event = stun_agent_poll(agent, now())).has_value) {
+      handle_event(&event.value, fd);
     }
   }
 

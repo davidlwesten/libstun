@@ -117,22 +117,29 @@ static int print_response(stun_message_t const *message) {
   return EXIT_FAILURE;
 }
 
-// handle an event from either poll or receive; returns false when done
-static bool handle_event(int fd, stun_event_t event, int *status) {
-  switch (event.type) {
+typedef struct app {
+  int socket;
+  int exit_status;
+  bool running;
+} app_t;
+
+// handle an event from either poll or receive
+static void handle_event(stun_event_t const *event, app_t *app) {
+  switch (event->type) {
   case STUN_EVENT_SEND: {
-    auto const message = event.send.transaction->message;
-    if (send(fd, message.data, message.size, 0) == -1) {
+    auto const message = event->send.transaction->message;
+    if (send(app->socket, message.data, message.size, 0) == -1) {
       // the retransmission is already scheduled
       perror("send");
     }
-    return true;
+    break;
   }
   case STUN_EVENT_RESPONSE:
-    *status = print_response(&event.response.message);
-    return false;
+    app->exit_status = print_response(&event->response.message);
+    app->running = false;
+    break;
   case STUN_EVENT_FAILURE:
-    switch (event.failure.reason) {
+    switch (event->failure.reason) {
     case STUN_FAILURE_TIMEOUT:
       fprintf(stderr, "the server didn't answer\n");
       break;
@@ -143,18 +150,14 @@ static bool handle_event(int fd, stun_event_t event, int *status) {
       fprintf(stderr, "the request failed\n");
       break;
     }
-    return false;
+    app->running = false;
+    break;
   default:
     break;
   }
-  return true;
 }
 
-// wait for a datagram until the deadline, if any, and hand it to the agent
-static bool receive(int fd,
-                    stun_agent_t *agent,
-                    stun_optional_time_ms_t deadline,
-                    int *status) {
+static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
   int timeout = -1;
   if (deadline.has_value) {
     auto const current = now();
@@ -167,26 +170,6 @@ static bool receive(int fd,
     perror("poll");
     exit(EXIT_FAILURE);
   }
-
-  if (ready == 0) {
-    // the deadline passed
-    return true;
-  }
-
-  static uint8_t data[1500];
-  ssize_t const size = recv(fd, data, sizeof(data), 0);
-  if (size == -1) {
-    // e.g. ECONNREFUSED when nothing listens on the server, the
-    // retransmissions keep trying
-    perror("recv");
-    return true;
-  }
-
-  auto const event = stun_agent_receive(agent, (size_t)size, data);
-  if (event.has_value) {
-    return handle_event(fd, event.value, status);
-  }
-  return true;
 }
 
 // Asks a STUN server for the address it sees us at:
@@ -230,21 +213,30 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  int status = EXIT_FAILURE;
-  for (;;) {
-    auto const event = stun_agent_poll(agent, now());
-    if (!handle_event(fd, event, &status)) {
-      break;
+  app_t app = {.socket = fd, .exit_status = EXIT_FAILURE, .running = true};
+  while (app.running) {
+    wait_readable(fd, stun_agent_deadline(agent));
+
+    static uint8_t data[1500];
+    ssize_t size;
+    while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
+      auto const event = stun_agent_receive(agent, (size_t)size, data);
+      if (event.has_value) {
+        handle_event(&event.value, &app);
+      }
     }
 
-    if (event.type == STUN_EVENT_TIMEOUT) {
-      if (!receive(fd, agent, event.timeout.deadline, &status)) {
-        break;
-      }
+    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
+      perror("recv");
+    }
+
+    stun_optional_event_t event;
+    while ((event = stun_agent_poll(agent, now())).has_value) {
+      handle_event(&event.value, &app);
     }
   }
 
   stun_agent_end(agent);
   close(fd);
-  return status;
+  return app.exit_status;
 }

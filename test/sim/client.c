@@ -114,16 +114,6 @@ stun_result_t sim_client_cancel(sim_client_t *client,
 
 static void handle_event(sim_client_t *client, stun_event_t const *event) {
   switch (event->type) {
-  case STUN_EVENT_TIMEOUT: {
-    // verify and free indication slots whose SEND fired during this run
-    for (size_t i = 0; i < SIM_SLOTS; ++i) {
-      if (client->slots[i] == SIM_SLOT_INDICATION_SENT) {
-        client->io.on_indication_sent(client->io.ctx, &client->transactions[i]);
-        client->slots[i] = SIM_SLOT_FREE;
-      }
-    }
-    break;
-  }
   case STUN_EVENT_SEND: {
     auto const slot = slot_of(client, event->send.transaction);
     // the observer fails the run on a SEND for a transaction not in a slot
@@ -157,13 +147,23 @@ static void handle_event(sim_client_t *client, stun_event_t const *event) {
 
 stun_optional_time_ms_t sim_client_run(sim_client_t *client,
                                        stun_time_ms_t now) {
-  while (true) {
+  for (;;) {
     auto const event = stun_agent_poll(client->agent, now);
-    handle_event(client, &event);
-    if (event.type == STUN_EVENT_TIMEOUT) {
-      return event.timeout.deadline;
+    if (!event.has_value) {
+      break;
+    }
+    handle_event(client, &event.value);
+  }
+
+  // free indication slots whose SEND fired during this run
+  for (size_t i = 0; i < SIM_SLOTS; ++i) {
+    if (client->slots[i] == SIM_SLOT_INDICATION_SENT) {
+      client->io.on_indication_sent(client->io.ctx, &client->transactions[i]);
+      client->slots[i] = SIM_SLOT_FREE;
     }
   }
+
+  return stun_agent_deadline(client->agent);
 }
 
 void sim_client_receive(sim_client_t *client,

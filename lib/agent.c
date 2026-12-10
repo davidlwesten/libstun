@@ -152,22 +152,20 @@ static stun_result_t send_message(stun_agent_t *agent,
   return STUN_RESULT_OK;
 }
 
-STUN_NODISCARD stun_result_t
-stun_agent_request(stun_agent_t *agent,
-                   stun_transaction_t *transaction,
-                   stun_method_type_t method,
-                   size_t count,
-                   stun_attribute_t const attributes[]) {
+stun_result_t stun_agent_request(stun_agent_t *agent,
+                                 stun_transaction_t *transaction,
+                                 stun_method_type_t method,
+                                 size_t count,
+                                 stun_attribute_t const attributes[]) {
   return send_message(agent, transaction, method, STUN_CLASS_REQUEST, count,
                       attributes);
 }
 
-STUN_NODISCARD stun_result_t
-stun_agent_indication(stun_agent_t *agent,
-                      stun_transaction_t *transaction,
-                      stun_method_type_t method,
-                      size_t count,
-                      stun_attribute_t const attributes[]) {
+stun_result_t stun_agent_indication(stun_agent_t *agent,
+                                    stun_transaction_t *transaction,
+                                    stun_method_type_t method,
+                                    size_t count,
+                                    stun_attribute_t const attributes[]) {
   return send_message(agent, transaction, method, STUN_CLASS_INDICATION, count,
                       attributes);
 }
@@ -189,7 +187,7 @@ static stun_event_t fail(stun_agent_t *agent,
   };
 }
 
-stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
+stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
   assert(agent);
 
   stun_transaction_t *const first = agent->transactions;
@@ -200,7 +198,10 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
     case STUN_RETRANSMIT_DUE: {
       stun_header_t header;
       if (!stun_message_read_header(first->message.data, &header)) {
-        return fail(agent, first, STUN_FAILURE_TIMEOUT);
+        return (stun_optional_event_t){
+            .has_value = true,
+            .value = fail(agent, first, STUN_FAILURE_TIMEOUT),
+        };
       }
 
       unlink_transaction(agent, first);
@@ -215,28 +216,33 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
         link_transaction(agent, first);
       }
 
-      return send;
+      return (stun_optional_event_t){.has_value = true, .value = send};
     }
     case STUN_RETRANSMIT_GAVE_UP:
-      return fail(agent, first, STUN_FAILURE_TIMEOUT);
+      return (stun_optional_event_t){
+          .has_value = true,
+          .value = fail(agent, first, STUN_FAILURE_TIMEOUT),
+      };
     }
   }
 
-  stun_optional_time_ms_t deadline = {.has_value = false};
-  if (first) {
-    deadline = (stun_optional_time_ms_t){
-        .has_value = true,
-        .value = first->retransmit.next,
-    };
-  }
-
-  return (stun_event_t){.type = STUN_EVENT_TIMEOUT,
-                        .timeout = {.deadline = deadline}};
+  return (stun_optional_event_t){};
 }
 
-STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
-                                                        size_t size,
-                                                        uint8_t const data[]) {
+stun_optional_time_ms_t stun_agent_deadline(stun_agent_t const *agent) {
+  assert(agent);
+
+  stun_transaction_t const *const first = agent->transactions;
+  if (!first) {
+    return (stun_optional_time_ms_t){};
+  }
+
+  return (stun_optional_time_ms_t){.has_value = true,
+                                   .value = first->retransmit.next};
+}
+
+stun_optional_event_t
+stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
   assert(agent);
   assert(data);
 

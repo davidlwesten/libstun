@@ -171,8 +171,7 @@ static void run_client(sim_t *sim) {
   sim->deadline = sim_client_run(&sim->client, sim->now);
   if (sim->deadline.has_value) {
     TEST_ASSERT_GREATER_THAN_UINT64_MESSAGE(
-        sim->now, sim->deadline.value,
-        "a poll's TIMEOUT deadline isn't after now");
+        sim->now, sim->deadline.value, "the agent's deadline isn't after now");
   }
 }
 

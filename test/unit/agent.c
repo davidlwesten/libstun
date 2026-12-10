@@ -83,9 +83,15 @@ typedef struct transaction_id {
   uint8_t bytes[12];
 } transaction_id_t;
 
+static stun_event_t poll_event(stun_time_ms_t now) {
+  auto const opt = stun_agent_poll(agent, now);
+  TEST_ASSERT_TRUE(opt.has_value);
+  return opt.value;
+}
+
 // a Binding request, returning its transaction ID
 static transaction_id_t expect_send(stun_time_ms_t now) {
-  auto const event = stun_agent_poll(agent, now);
+  auto const event = poll_event(now);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   auto const message = event.send.transaction->message;
   TEST_ASSERT_EQUAL_size_t(28, message.size);
@@ -130,17 +136,19 @@ static void respond(transaction_id_t id) {
   receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
 }
 
-static void expect_timeout(stun_time_ms_t now, stun_time_ms_t deadline) {
+static void expect_waiting(stun_time_ms_t now, stun_time_ms_t deadline) {
   auto const event = stun_agent_poll(agent, now);
-  TEST_ASSERT_EQUAL(STUN_EVENT_TIMEOUT, event.type);
-  TEST_ASSERT_TRUE(event.timeout.deadline.has_value);
-  TEST_ASSERT_EQUAL_UINT64(deadline, event.timeout.deadline.value);
+  TEST_ASSERT_FALSE(event.has_value);
+  auto const d = stun_agent_deadline(agent);
+  TEST_ASSERT_TRUE(d.has_value);
+  TEST_ASSERT_EQUAL_UINT64(deadline, d.value);
 }
 
 static void expect_idle(stun_time_ms_t now) {
   auto const event = stun_agent_poll(agent, now);
-  TEST_ASSERT_EQUAL(STUN_EVENT_TIMEOUT, event.type);
-  TEST_ASSERT_FALSE(event.timeout.deadline.has_value);
+  TEST_ASSERT_FALSE(event.has_value);
+  auto const d = stun_agent_deadline(agent);
+  TEST_ASSERT_FALSE(d.has_value);
 }
 
 // the next attribute of a type, skipping the others
@@ -175,7 +183,7 @@ static void expect_bound(stun_transaction_t *expected_transaction) {
 
 static void expect_timeout_failure(stun_time_ms_t now,
                                    stun_transaction_t *expected_transaction) {
-  auto const event = stun_agent_poll(agent, now);
+  auto const event = poll_event(now);
   TEST_ASSERT_EQUAL(STUN_EVENT_FAILURE, event.type);
   TEST_ASSERT_EQUAL_PTR(expected_transaction, event.failure.transaction);
   TEST_ASSERT_EQUAL(STUN_FAILURE_TIMEOUT, event.failure.reason);
@@ -209,11 +217,20 @@ static void test_agent_nothing_requested() {
   stun_agent_end(agent);
 }
 
+static void test_deadline_is_zero_right_after_request() {
+  begin();
+  request();
+  auto const d = stun_agent_deadline(agent);
+  TEST_ASSERT_TRUE(d.has_value);
+  TEST_ASSERT_EQUAL_UINT64(0, d.value);
+  stun_agent_end(agent);
+}
+
 static void test_agent_binding() {
   begin();
   stun_transaction_t *const t = request();
   auto const id = expect_send(1000);
-  expect_timeout(1000, 1500);
+  expect_waiting(1000, 1500);
   respond(id);
 
   expect_bound(t);
@@ -229,12 +246,12 @@ static void test_agent_retransmits_until_it_gives_up() {
   stun_time_ms_t const sends[] = {0, 500, 1500, 3500, 7500, 15500, 31500};
   auto const id = expect_send(sends[0]);
   for (size_t i = 1; i < 7; ++i) {
-    expect_timeout(sends[i] - 1, sends[i]);
+    expect_waiting(sends[i] - 1, sends[i]);
     auto const again = expect_send(sends[i]);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(id.bytes, again.bytes, sizeof(id.bytes));
   }
 
-  expect_timeout(39499, 39500);
+  expect_waiting(39499, 39500);
   expect_timeout_failure(39500, t);
   expect_idle(39500);
   stun_agent_end(agent);
@@ -245,7 +262,7 @@ static void test_agent_answer_to_a_retransmission() {
   stun_transaction_t *const t = request();
   auto const id = expect_send(0);
 
-  auto const retransmit = stun_agent_poll(agent, 500);
+  auto const retransmit = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, retransmit.type);
   TEST_ASSERT_EQUAL_PTR(t, retransmit.send.transaction);
 
@@ -265,11 +282,11 @@ static void test_agent_requests_in_flight_together() {
   stun_transaction_t *const second = request();
   TEST_ASSERT_NOT_EQUAL(first, second);
 
-  auto const first_event = stun_agent_poll(agent, 0);
+  auto const first_event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first_event.type);
   TEST_ASSERT_EQUAL_PTR(first, first_event.send.transaction);
 
-  auto const second_event = stun_agent_poll(agent, 0);
+  auto const second_event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second_event.type);
   TEST_ASSERT_EQUAL_PTR(second, second_event.send.transaction);
 
@@ -280,11 +297,11 @@ static void test_agent_requests_in_flight_together() {
   memcpy(second_id.bytes, second_event.send.transaction->message.data + 8,
          sizeof(second_id.bytes));
   TEST_ASSERT_FALSE(memcmp(first_id.bytes, second_id.bytes, 12) == 0);
-  expect_timeout(0, 500);
+  expect_waiting(0, 500);
 
   respond(second_id);
   expect_bound(second);
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
 
   respond(first_id);
   expect_bound(first);
@@ -296,24 +313,24 @@ static void test_deadline_follows_the_earliest_transaction() {
   begin();
   auto const a = request();
   expect_send(0);
-  expect_timeout(0, 500);
+  expect_waiting(0, 500);
 
   auto const b = request();
 
-  auto const sent_b = stun_agent_poll(agent, 400);
+  auto const sent_b = poll_event(400);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b.type);
   TEST_ASSERT_EQUAL_PTR(b, sent_b.send.transaction);
-  expect_timeout(400, 500);
+  expect_waiting(400, 500);
 
-  auto const sent_a = stun_agent_poll(agent, 500);
+  auto const sent_a = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_a.type);
   TEST_ASSERT_EQUAL_PTR(a, sent_a.send.transaction);
-  expect_timeout(500, 900);
+  expect_waiting(500, 900);
 
-  auto const sent_b_again = stun_agent_poll(agent, 900);
+  auto const sent_b_again = poll_event(900);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b_again.type);
   TEST_ASSERT_EQUAL_PTR(b, sent_b_again.send.transaction);
-  expect_timeout(900, 1500);
+  expect_waiting(900, 1500);
   stun_agent_end(agent);
 }
 
@@ -321,17 +338,17 @@ static void test_deadline_moves_when_the_earliest_is_answered() {
   begin();
   auto const a = request();
   auto const id_a = expect_send(0);
-  expect_timeout(0, 500);
+  expect_waiting(0, 500);
 
   auto const b = request();
 
-  auto const sent_b = stun_agent_poll(agent, 400);
+  auto const sent_b = poll_event(400);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b.type);
   TEST_ASSERT_EQUAL_PTR(b, sent_b.send.transaction);
 
   respond(id_a);
   expect_bound(a);
-  expect_timeout(450, 900);
+  expect_waiting(450, 900);
   stun_agent_end(agent);
 }
 
@@ -342,11 +359,11 @@ static void test_new_message_goes_out_before_an_older_retransmission() {
 
   auto const b = request();
 
-  auto const first = stun_agent_poll(agent, 500);
+  auto const first = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
   TEST_ASSERT_EQUAL_PTR(b, first.send.transaction);
 
-  auto const second = stun_agent_poll(agent, 500);
+  auto const second = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second.type);
   TEST_ASSERT_EQUAL_PTR(a, second.send.transaction);
   stun_agent_end(agent);
@@ -356,16 +373,16 @@ static void test_deadline_moves_when_the_earliest_is_cancelled() {
   begin();
   auto const a = request();
   expect_send(0);
-  expect_timeout(0, 500);
+  expect_waiting(0, 500);
 
   auto const b = request();
 
-  auto const sent_b = stun_agent_poll(agent, 400);
+  auto const sent_b = poll_event(400);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b.type);
   TEST_ASSERT_EQUAL_PTR(b, sent_b.send.transaction);
 
   stun_agent_cancel(agent, a);
-  expect_timeout(450, 900);
+  expect_waiting(450, 900);
   stun_agent_end(agent);
 }
 
@@ -377,7 +394,7 @@ static void test_agent_ignores_unknown_transactions() {
   respond(id);
   TEST_ASSERT_FALSE(last_received.has_value);
 
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
   stun_agent_end(agent);
 }
 
@@ -524,16 +541,16 @@ static void test_agent_ignores_other_messages() {
   uint8_t const binding_request[] = {0x00, 0x01};
   receive(binding_request, id, sizeof(xor_mapped_address), xor_mapped_address);
   TEST_ASSERT_FALSE(last_received.has_value);
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
   uint8_t const other_success[] = {0x01, 0x02};
   receive(other_success, id, sizeof(xor_mapped_address), xor_mapped_address);
   TEST_ASSERT_FALSE(last_received.has_value);
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
   uint8_t const other_error[] = {0x01, 0x12};
   uint8_t const error_code[] = {ERROR_CODE_400};
   receive(other_error, id, sizeof(error_code), error_code);
   TEST_ASSERT_FALSE(last_received.has_value);
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
   stun_agent_end(agent);
 }
 
@@ -545,7 +562,7 @@ static void test_agent_ignores_garbage() {
   auto const event = stun_agent_receive(agent, sizeof(data), data);
   TEST_ASSERT_FALSE(event.has_value);
 
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
   stun_agent_end(agent);
 }
 
@@ -609,7 +626,7 @@ static void test_agent_sends_attributes() {
       stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
-  auto const event = stun_agent_poll(agent, 0);
+  auto const event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   auto const message = event.send.transaction->message;
   TEST_ASSERT_EQUAL_PTR(t->message.data, message.data);
@@ -629,7 +646,7 @@ static void test_agent_sends_attributes() {
   // and it works as a request all the same
   transaction_id_t id;
   memcpy(id.bytes, message.data + 8, sizeof(id.bytes));
-  expect_timeout(499, 500);
+  expect_waiting(499, 500);
   respond(id);
   expect_bound(t);
   stun_agent_end(agent);
@@ -644,10 +661,10 @@ static void test_agent_retransmits_attributes_unchanged() {
       stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
-  auto const first = stun_agent_poll(agent, 0);
+  auto const first = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
-  expect_timeout(499, 500);
-  auto const again = stun_agent_poll(agent, 500);
+  expect_waiting(499, 500);
+  auto const again = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
 
   // built once into the caller's buffer, so the same bytes from the same
@@ -736,7 +753,7 @@ static void test_agent_rejects_requests_that_dont_fit() {
                         nullptr);
   auto const r3 = stun_agent_request(agent, t3, STUN_METHOD_BINDING, 1, &abc);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r3);
-  auto const event = stun_agent_poll(agent, 0);
+  auto const event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(software_request,
                                 event.send.transaction->message.data,
@@ -748,13 +765,13 @@ static void test_transaction_buffer_stays_valid() {
   begin();
   stun_transaction_t *const t = request();
 
-  auto const first_send = stun_agent_poll(agent, 0);
+  auto const first_send = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first_send.type);
   TEST_ASSERT_EQUAL_PTR(t, first_send.send.transaction);
   uint8_t saved[sizeof(buffers[0])];
   memcpy(saved, t->message.data, t->message.size);
 
-  auto const retransmit = stun_agent_poll(agent, 500);
+  auto const retransmit = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, retransmit.type);
   TEST_ASSERT_EQUAL_PTR(t, retransmit.send.transaction);
   TEST_ASSERT_EQUAL_PTR(t->message.data,
@@ -890,7 +907,7 @@ static void test_agent_indications_answer_nothing() {
   receive(binding_indication, id, sizeof(xor_mapped_address),
           xor_mapped_address);
   expect_indication(STUN_METHOD_BINDING);
-  expect_timeout(10, 500);
+  expect_waiting(10, 500);
 
   respond(id);
   expect_bound(t);
@@ -913,7 +930,7 @@ static void test_agent_indication_not_matched_by_response() {
   TEST_ASSERT_FALSE(last_received.has_value);
 
   // the poll returns the indication's SEND, not a RESPONSE
-  auto const event = stun_agent_poll(agent, 0);
+  auto const event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   TEST_ASSERT_EQUAL_PTR(ind, event.send.transaction);
 
@@ -938,7 +955,7 @@ static void test_agent_sends_indication() {
       stun_agent_indication(agent, t, STUN_METHOD_BINDING, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
-  auto const event = stun_agent_poll(agent, 0);
+  auto const event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   TEST_ASSERT_EQUAL_PTR(t, event.send.transaction);
   auto const message = event.send.transaction->message;
@@ -990,36 +1007,36 @@ static void test_agent_sends_requests_and_indications_in_order() {
   auto const r2 = request();
 
   // the sends come out in call order
-  auto const first = stun_agent_poll(agent, 0);
+  auto const first = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
   TEST_ASSERT_EQUAL_PTR(r1, first.send.transaction);
-  auto const second = stun_agent_poll(agent, 0);
+  auto const second = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second.type);
   TEST_ASSERT_EQUAL_PTR(ind, second.send.transaction);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_indication,
                                 second.send.transaction->message.data,
                                 sizeof(expected_indication));
-  auto const third = stun_agent_poll(agent, 0);
+  auto const third = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, third.type);
   TEST_ASSERT_EQUAL_PTR(r2, third.send.transaction);
 
   // the requests still retransmit, the indication never again
-  expect_timeout(499, 500);
+  expect_waiting(499, 500);
 
   // both requests are due at t=500; poll returns one per call
-  auto const r1_again = stun_agent_poll(agent, 500);
+  auto const r1_again = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r1_again.type);
   TEST_ASSERT_EQUAL_PTR(r1, r1_again.send.transaction);
-  auto const r2_again = stun_agent_poll(agent, 500);
+  auto const r2_again = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r2_again.type);
   TEST_ASSERT_EQUAL_PTR(r2, r2_again.send.transaction);
 
   // both next due at t=1500 (500 + 500*2)
-  expect_timeout(1499, 1500);
-  auto const r1_once_more = stun_agent_poll(agent, 1500);
+  expect_waiting(1499, 1500);
+  auto const r1_once_more = poll_event(1500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r1_once_more.type);
   TEST_ASSERT_EQUAL_PTR(r1, r1_once_more.send.transaction);
-  auto const r2_once_more = stun_agent_poll(agent, 1500);
+  auto const r2_once_more = poll_event(1500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, r2_once_more.type);
   TEST_ASSERT_EQUAL_PTR(r2, r2_once_more.send.transaction);
   stun_agent_end(agent);
@@ -1032,7 +1049,7 @@ static void test_agent_indication_transaction_reusable() {
       stun_agent_indication(agent, t, STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
 
-  auto const send = stun_agent_poll(agent, 0);
+  auto const send = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
   TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
 
@@ -1041,7 +1058,7 @@ static void test_agent_indication_transaction_reusable() {
 
   auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
-  auto const again = stun_agent_poll(agent, 10);
+  auto const again = poll_event(10);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
   TEST_ASSERT_EQUAL_PTR(t, again.send.transaction);
   stun_agent_end(agent);
@@ -1141,7 +1158,7 @@ static void test_transaction_changed_length_field_still_sends_correct_size() {
   t->message.data[3] = 0x10; // length = 16, but we only send message.size bytes
 
   // the retransmission still sends exactly message.size bytes from the buffer
-  auto const event = stun_agent_poll(agent, 500);
+  auto const event = poll_event(500);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   TEST_ASSERT_EQUAL_PTR(t, event.send.transaction);
   auto const message = event.send.transaction->message;
@@ -1149,7 +1166,7 @@ static void test_transaction_changed_length_field_still_sends_correct_size() {
   TEST_ASSERT_EQUAL_size_t(28, message.size);
 
   // the agent goes back to waiting for the next retransmission
-  expect_timeout(500, 1500);
+  expect_waiting(500, 1500);
   stun_agent_end(agent);
 }
 
@@ -1175,7 +1192,7 @@ static void test_transaction_rebind_after_completion() {
   int const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_EQUAL_INT(0, r2);
 
-  auto const send_event = stun_agent_poll(agent, 10);
+  auto const send_event = poll_event(10);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send_event.type);
   TEST_ASSERT_EQUAL_PTR(t, send_event.send.transaction);
   auto const message = send_event.send.transaction->message;
@@ -1375,7 +1392,7 @@ static void test_receive_between_polls_that_return_sends() {
   auto const t1 = request();
   auto const t2 = request();
 
-  auto const event1 = stun_agent_poll(agent, 0);
+  auto const event1 = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event1.type);
   TEST_ASSERT_EQUAL_PTR(t1, event1.send.transaction);
 
@@ -1388,7 +1405,7 @@ static void test_receive_between_polls_that_return_sends() {
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, recv_event.type);
   TEST_ASSERT_EQUAL_PTR(t1, recv_event.response.transaction);
 
-  auto const event2 = stun_agent_poll(agent, 0);
+  auto const event2 = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event2.type);
   TEST_ASSERT_EQUAL_PTR(t2, event2.send.transaction);
 
@@ -1408,8 +1425,8 @@ static void test_response_attributes_valid_after_poll() {
   auto const event = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
 
-  auto const poll_event = stun_agent_poll(agent, 10);
-  TEST_ASSERT_EQUAL(STUN_EVENT_TIMEOUT, poll_event.type);
+  auto const polled = stun_agent_poll(agent, 10);
+  TEST_ASSERT_FALSE(polled.has_value);
 
   auto const address = expect_attribute(&event.response.message,
                                         STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
@@ -1424,6 +1441,7 @@ static void test_response_attributes_valid_after_poll() {
 
 void agent_tests() {
   RUN_TEST(test_agent_nothing_requested);
+  RUN_TEST(test_deadline_is_zero_right_after_request);
   RUN_TEST(test_agent_binding);
   RUN_TEST(test_agent_retransmits_until_it_gives_up);
   RUN_TEST(test_agent_answer_to_a_retransmission);
