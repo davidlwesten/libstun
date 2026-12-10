@@ -20,6 +20,8 @@
 // Without -4 or -6 the address family follows the first server's first
 // resolved address, and the second server has to have that family too.
 
+#include "server.h"
+
 #include <byo/stun/stun.h>
 
 #include <arpa/inet.h>
@@ -71,41 +73,6 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
     filled += (size_t)result;
   }
   return true;
-}
-
-// host, host:port, [host] or [host]:port, port 3478 unless given
-typedef struct server {
-  char host[256];
-  char port[32];
-} server_t;
-
-static void parse_server(char const *argument, server_t *server) {
-  snprintf(server->port, sizeof(server->port), "3478");
-
-  char const *host_start = argument;
-  char const *host_end = argument + strlen(argument);
-  if (argument[0] == '[') {
-    char const *bracket = strchr(argument, ']');
-    if (!bracket) {
-      fprintf(stderr, "%s: unterminated '['\n", argument);
-      exit(EXIT_FAILURE);
-    }
-    host_start++;
-    host_end = bracket;
-    if (bracket[1] == ':') {
-      snprintf(server->port, sizeof(server->port), "%s", bracket + 2);
-    }
-  } else {
-    char const *colon = strchr(argument, ':');
-    // more than one colon: a bare IPv6 address
-    if (colon && strchr(colon + 1, ':') == nullptr) {
-      host_end = colon;
-      snprintf(server->port, sizeof(server->port), "%s", colon + 1);
-    }
-  }
-
-  snprintf(server->host, sizeof(server->host), "%.*s",
-           (int)(host_end - host_start), host_start);
 }
 
 // one server's address to send to, copied out of getaddrinfo's list

@@ -1,8 +1,6 @@
 // Asks a STUN server for the address it sees us at:
-//
-//   stunc stun.example.org
-//   stunc 192.0.2.1 3478
-//   stunc 2001:db8::1
+
+#include "server.h"
 
 #include <byo/stun/stun.h>
 
@@ -57,15 +55,15 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 }
 
 // a UDP socket that only talks to the server
-static int connect_to_server(char const *server, char const *port) {
+static int connect_to_server(server_t const *server) {
   struct addrinfo const hints = {
       .ai_socktype = SOCK_DGRAM,
       .ai_flags = AI_NUMERICSERV,
   };
   struct addrinfo *addresses = nullptr;
-  int const error = getaddrinfo(server, port, &hints, &addresses);
+  int const error = getaddrinfo(server->host, server->port, &hints, &addresses);
   if (error != 0) {
-    fprintf(stderr, "%s: %s\n", server, gai_strerror(error));
+    fprintf(stderr, "%s: %s\n", server->host, gai_strerror(error));
     exit(EXIT_FAILURE);
   }
 
@@ -154,15 +152,25 @@ static int print_response(stun_message_t const *message) {
   return EXIT_FAILURE;
 }
 
+// Asks a STUN server for the address it sees us at:
+//
+//   stunc stun.example.org
+//   stunc 192.0.2.1:3478
+//   stunc '[2001:db8::1]:3478'
+
 int main(int argc, char *argv[]) {
-  if (argc != 2 && argc != 3) {
-    fprintf(stderr, "usage: %s <server> [port]\n", argv[0]);
-    fprintf(stderr, "e.g.   %s stun.example.org\n", argv[0]);
-    fprintf(stderr, "       %s 192.0.2.1 3478\n", argv[0]);
+  if (argc != 2) {
+    fprintf(stderr, "usage: %s <server>\n", argv[0]);
+    fprintf(stderr,
+            "       server is host[:port] or [host][:port], port 3478 by "
+            "default\n");
     return EXIT_FAILURE;
   }
 
-  int const fd = connect_to_server(argv[1], argc == 3 ? argv[2] : "3478");
+  server_t server;
+  parse_server(argv[1], &server);
+
+  int const fd = connect_to_server(&server);
 
   stun_agent_t *const agent =
       stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
