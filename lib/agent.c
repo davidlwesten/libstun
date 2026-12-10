@@ -15,7 +15,7 @@ struct stun_agent {
   stun_config_t config;
   /// The received message's attributes, until the next receive
   stun_attribute_iterator_t attributes;
-  /// Singly linked list of in-flight transactions, in request order
+  /// Singly linked list of in-flight transactions, earliest due first
   stun_transaction_t *transactions;
 };
 
@@ -85,7 +85,19 @@ static void unlink_transaction(stun_agent_t *agent,
   }
 }
 
-// Links at the end of the list, so sends come out in call order
+// Links before the first transaction due later, so those due at the same time
+// keep the order they were queued in
+static void link_transaction(stun_agent_t *agent,
+                             stun_transaction_t *transaction) {
+  stun_transaction_t **link = &agent->transactions;
+  while (*link && (*link)->retransmit.next <= transaction->retransmit.next) {
+    link = &(*link)->next;
+  }
+
+  transaction->next = *link;
+  *link = transaction;
+}
+
 static stun_result_t send_message(stun_agent_t *agent,
                                   stun_transaction_t *transaction,
                                   stun_method_type_t method,
@@ -97,12 +109,10 @@ static stun_result_t send_message(stun_agent_t *agent,
   assert(transaction->message.data);
   assert(count == 0 || attributes);
 
-  stun_transaction_t *tail = nullptr;
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
     if (t == transaction) {
       return STUN_RESULT_INVALID;
     }
-    tail = t;
   }
 
   if (transaction->message.size < STUN_HEADER_SIZE) {
@@ -136,13 +146,8 @@ static stun_result_t send_message(stun_agent_t *agent,
   }
 
   transaction->message.size = builder.size;
-  transaction->next = nullptr;
   transaction->retransmit = (stun_retransmit_t){};
-  if (tail) {
-    tail->next = transaction;
-  } else {
-    agent->transactions = transaction;
-  }
+  link_transaction(agent, transaction);
 
   return STUN_RESULT_OK;
 }
@@ -187,42 +192,42 @@ static stun_event_t fail(stun_agent_t *agent,
 stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
   assert(agent);
 
-  stun_optional_time_ms_t deadline = {.has_value = false};
-  for (stun_transaction_t *transaction = agent->transactions; transaction;
-       transaction = transaction->next) {
-    switch (stun_retransmit_poll(&transaction->retransmit, now)) {
+  stun_transaction_t *const first = agent->transactions;
+  if (first) {
+    switch (stun_retransmit_poll(&first->retransmit, now)) {
     case STUN_RETRANSMIT_WAIT:
-      if (!deadline.has_value ||
-          transaction->retransmit.next < deadline.value) {
-        deadline = (stun_optional_time_ms_t){
-            .has_value = true,
-            .value = transaction->retransmit.next,
-        };
-      }
       break;
     case STUN_RETRANSMIT_DUE: {
       stun_header_t header;
-      if (!stun_message_read_header(transaction->message.data, &header)) {
-        return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
+      if (!stun_message_read_header(first->message.data, &header)) {
+        return fail(agent, first, STUN_FAILURE_TIMEOUT);
       }
 
-      if (header.message_class == STUN_CLASS_INDICATION) {
-        auto const send = (stun_event_t){
-            .type = STUN_EVENT_SEND,
-            .send = {.transaction = transaction},
-        };
-        unlink_transaction(agent, transaction);
-        return send;
-      }
-      stun_retransmit_advance(&transaction->retransmit, now);
-      return (stun_event_t){
+      unlink_transaction(agent, first);
+      auto const send = (stun_event_t){
           .type = STUN_EVENT_SEND,
-          .send = {.transaction = transaction},
+          .send = {.transaction = first},
       };
+
+      // an indication is sent once, a request again later
+      if (header.message_class != STUN_CLASS_INDICATION) {
+        stun_retransmit_advance(&first->retransmit, now);
+        link_transaction(agent, first);
+      }
+
+      return send;
     }
     case STUN_RETRANSMIT_GAVE_UP:
-      return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
+      return fail(agent, first, STUN_FAILURE_TIMEOUT);
     }
+  }
+
+  stun_optional_time_ms_t deadline = {.has_value = false};
+  if (first) {
+    deadline = (stun_optional_time_ms_t){
+        .has_value = true,
+        .value = first->retransmit.next,
+    };
   }
 
   return (stun_event_t){.type = STUN_EVENT_TIMEOUT,

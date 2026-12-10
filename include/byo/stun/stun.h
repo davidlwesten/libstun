@@ -346,8 +346,9 @@ stun_agent_request(stun_agent_t *agent,
  * @brief Send an indication with its attributes
  *
  * An indication is sent once and never retransmitted: a later poll emits
- * STUN_EVENT_SEND for it once, in call order with the other sends, naming
- * `transaction`. Nothing else ever comes of it, no RESPONSE or FAILURE,
+ * STUN_EVENT_SEND for it once, naming `transaction`. Messages that haven't
+ * been sent yet come out in call order, ahead of any retransmission that's
+ * due. Nothing else ever comes of an indication, no RESPONSE or FAILURE,
  * unless its buffer is changed in flight, see stun_transaction_t.
  *
  * A send call builds into `message` as it stands, so the caller re-initializes

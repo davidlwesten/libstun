@@ -292,6 +292,83 @@ static void test_agent_requests_in_flight_together() {
   stun_agent_end(agent);
 }
 
+static void test_deadline_follows_the_earliest_transaction() {
+  begin();
+  auto const a = request();
+  expect_send(0);
+  expect_timeout(0, 500);
+
+  auto const b = request();
+
+  auto const sent_b = stun_agent_poll(agent, 400);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b.type);
+  TEST_ASSERT_EQUAL_PTR(b, sent_b.send.transaction);
+  expect_timeout(400, 500);
+
+  auto const sent_a = stun_agent_poll(agent, 500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_a.type);
+  TEST_ASSERT_EQUAL_PTR(a, sent_a.send.transaction);
+  expect_timeout(500, 900);
+
+  auto const sent_b_again = stun_agent_poll(agent, 900);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b_again.type);
+  TEST_ASSERT_EQUAL_PTR(b, sent_b_again.send.transaction);
+  expect_timeout(900, 1500);
+  stun_agent_end(agent);
+}
+
+static void test_deadline_moves_when_the_earliest_is_answered() {
+  begin();
+  auto const a = request();
+  auto const id_a = expect_send(0);
+  expect_timeout(0, 500);
+
+  auto const b = request();
+
+  auto const sent_b = stun_agent_poll(agent, 400);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b.type);
+  TEST_ASSERT_EQUAL_PTR(b, sent_b.send.transaction);
+
+  respond(id_a);
+  expect_bound(a);
+  expect_timeout(450, 900);
+  stun_agent_end(agent);
+}
+
+static void test_new_message_goes_out_before_an_older_retransmission() {
+  begin();
+  auto const a = request();
+  expect_send(0);
+
+  auto const b = request();
+
+  auto const first = stun_agent_poll(agent, 500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
+  TEST_ASSERT_EQUAL_PTR(b, first.send.transaction);
+
+  auto const second = stun_agent_poll(agent, 500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second.type);
+  TEST_ASSERT_EQUAL_PTR(a, second.send.transaction);
+  stun_agent_end(agent);
+}
+
+static void test_deadline_moves_when_the_earliest_is_cancelled() {
+  begin();
+  auto const a = request();
+  expect_send(0);
+  expect_timeout(0, 500);
+
+  auto const b = request();
+
+  auto const sent_b = stun_agent_poll(agent, 400);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, sent_b.type);
+  TEST_ASSERT_EQUAL_PTR(b, sent_b.send.transaction);
+
+  stun_agent_cancel(agent, a);
+  expect_timeout(450, 900);
+  stun_agent_end(agent);
+}
+
 static void test_agent_ignores_unknown_transactions() {
   begin();
   request();
@@ -1351,6 +1428,10 @@ void agent_tests() {
   RUN_TEST(test_agent_retransmits_until_it_gives_up);
   RUN_TEST(test_agent_answer_to_a_retransmission);
   RUN_TEST(test_agent_requests_in_flight_together);
+  RUN_TEST(test_deadline_follows_the_earliest_transaction);
+  RUN_TEST(test_deadline_moves_when_the_earliest_is_answered);
+  RUN_TEST(test_deadline_moves_when_the_earliest_is_cancelled);
+  RUN_TEST(test_new_message_goes_out_before_an_older_retransmission);
   RUN_TEST(test_agent_ignores_unknown_transactions);
   RUN_TEST(test_agent_first_address_counts);
   RUN_TEST(test_agent_skips_optional_attributes);
