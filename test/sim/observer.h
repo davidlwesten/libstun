@@ -41,8 +41,6 @@ void sim_observer_on_event(sim_observer_t *observer, stun_event_t const *event);
 
 void sim_observer_on_send(sim_observer_t *observer,
                           stun_transaction_t *transaction,
-                          size_t size,
-                          uint8_t const data[size],
                           stun_view_t buffer);
 
 /** Compares the slot's current contents with the first SEND's bytes. */

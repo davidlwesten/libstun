@@ -60,17 +60,15 @@ static void count_event(sim_t *sim) {
   ++sim->events_this_run;
 }
 
-static void on_client_send(void *ctx,
-                           stun_transaction_t *transaction,
-                           size_t size,
-                           uint8_t const data[size],
-                           stun_view_t buffer) {
+static void
+on_client_send(void *ctx, stun_transaction_t *transaction, stun_view_t buffer) {
   sim_t *sim = ctx;
   count_event(sim);
-  trace(sim, "client sent %zu bytes", size);
-  sim_observer_on_send(&sim->observer, transaction, size, data, buffer);
-  if (!sim_network_send(&sim->network, sim->now, SIM_ENDPOINT_SERVER, size,
-                        data)) {
+  auto const message = transaction->message;
+  trace(sim, "client sent %zu bytes", message.size);
+  sim_observer_on_send(&sim->observer, transaction, buffer);
+  if (!sim_network_send(&sim->network, sim->now, SIM_ENDPOINT_SERVER,
+                        message.size, message.data)) {
     trace(sim, "network lost the client's datagram");
   }
 }

@@ -211,7 +211,7 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
  * @brief Free the agent
  *
  * Leaves the transactions and buffers lent to it untouched, after which the
- * caller may reuse them.
+ * caller may re-initialize and reuse them.
  */
 void stun_agent_end(stun_agent_t *agent);
 
@@ -233,20 +233,22 @@ typedef struct stun_retransmit {
  * @brief A transaction lent by the caller to track a request or indication
  *
  * The caller allocates this and lends it to stun_agent_request or
- * stun_agent_indication. For a request, the agent borrows it until the
- * request's last event (RESPONSE or FAILURE) is polled, or until it's
- * cancelled. For an indication, it's borrowed until the poll after the one
- * that returned its SEND. An in-flight transaction must stay where it is,
- * neither moved nor copied, since the agent links to it by address.
+ * stun_agent_indication. The agent borrows the transaction until the request's
+ * last event (RESPONSE or FAILURE) or its cancellation, or until the poll after
+ * its SEND for an indication. After that, message and its bytes stay as the
+ * agent left them until the caller re-initializes or reuses the transaction,
+ * so an asynchronous sender can keep reading them until then. An in-flight
+ * transaction must stay where it is, neither moved nor copied, since the agent
+ * links to it by address.
  *
  * Every field except ctx belongs to the agent; the caller must not change
  * them while the transaction is in flight. Lending a transaction to a second
  * agent while it's in flight is undefined.
  *
- * Changing the buffer while the transaction is in flight is misuse whose
- * outcome is unspecified, except that the agent never reads or sends outside
- * the bound buffer. In practice the agent ends such a transaction with
- * STUN_EVENT_FAILURE (STUN_FAILURE_TIMEOUT), even an indication.
+ * Changing the buffer's bytes in flight breaks the contract and gives an
+ * unspecified outcome, but nothing outside `message` is ever read or sent.
+ * In practice an unreadable header ends it with STUN_FAILURE_TIMEOUT. Changing
+ * the `message` member itself in flight is undefined.
  */
 typedef struct stun_transaction {
   /// The caller's own context. The agent never reads or writes this; the
@@ -255,14 +257,16 @@ typedef struct stun_transaction {
   /// Links transactions in flight, used by the agent
   struct stun_transaction *next;
   stun_retransmit_t retransmit;
-  /// The buffer bound to this transaction, with its full capacity
-  stun_view_t buffer;
+  /// The space to build into after stun_transaction_init and the built message
+  /// after a successful send call. The caller may read it (and sends from it);
+  /// only init and the agent write it.
+  stun_view_t message;
 } stun_transaction_t;
 
 /**
  * @brief Initialize a transaction for use
  *
- * Binds `buffer` and sets `ctx`, zeroing the rest. Call before a
+ * Sets `message` to `buffer` and sets `ctx`, zeroing the rest. Call before a
  * transaction's first use; may be called again to rebind, but only while the
  * transaction isn't in flight.
  *
@@ -287,21 +291,21 @@ void stun_transaction_init(stun_transaction_t *transaction,
  * they're given and borrowed for the call only. No attribute value may point
  * into the transaction's buffer, since building copies the values into it.
  *
- * The message is built into the transaction's buffer once, and STUN_EVENT_SEND
- * points into it for the first send and every retransmission. The transaction
- * and its buffer are borrowed until the request's last event (RESPONSE or
- * FAILURE) is polled, or until the transaction is cancelled, after which the
- * caller may reuse them. The agent doesn't write to the buffer after this
- * returns, so the bytes a SEND points to stay valid until the caller reuses
- * the buffer, and may be sent asynchronously or batched. The request's last
- * event, or its cancellation, means the agent is done with the buffer; sends
- * of the caller's own that are still reading it are the caller's to wait for.
+ * A send call builds into `message` as it stands, so the caller re-initializes
+ * before reusing a transaction; without that, a larger message gets
+ * STUN_RESULT_NO_SPACE. The message is built into `transaction->message` once,
+ * and on success only `message.size` (the built length), the link and the
+ * retransmit state are set. STUN_EVENT_SEND carries only the transaction;
+ * send `transaction->message` for the first send and every retransmission.
+ * The agent borrows the transaction until the request's last event or its
+ * cancellation. After that, message and its bytes stay as the agent left them
+ * until the caller re-initializes or reuses the transaction, so an asynchronous
+ * sender can keep reading them until then.
  *
  * Binding one buffer to two transactions that are in flight at the same time
  * is undefined.
  *
- * On an error, nothing is linked and `transaction`'s buffer contents are
- * unspecified.
+ * On any error the view is unchanged (its bytes unspecified).
  *
  * The application should poll the agent afterwards, see stun_agent_poll.
  *
@@ -315,8 +319,9 @@ void stun_transaction_init(stun_transaction_t *transaction,
  * @returns STUN_RESULT_OK on success, otherwise:
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
  *            agent, or an attribute type it can't build
- *          - STUN_RESULT_NO_SPACE: the message doesn't fit in the transaction's
- *            buffer
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in
+ *            `transaction->message` (the whole buffer only right after
+ *            stun_transaction_init)
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
 STUN_NODISCARD stun_result_t
@@ -334,20 +339,22 @@ stun_agent_request(stun_agent_t *agent,
  * `transaction`. Nothing else ever comes of it, no RESPONSE or FAILURE,
  * unless its buffer is changed in flight, see stun_transaction_t.
  *
- * The message is built into the transaction's buffer once, as for
- * stun_agent_request. No attribute value may point into the transaction's
- * buffer, since building copies the values into it. The agent doesn't write to
- * the buffer after this returns, so the SEND's bytes stay valid until the
- * caller reuses the buffer. The transaction and its buffer are borrowed until
- * the poll after the one that returned its SEND, after which the caller may
- * reuse them. Cancelling the transaction before the poll that returns its SEND
- * means nothing is sent.
+ * A send call builds into `message` as it stands, so the caller re-initializes
+ * before reusing a transaction; without that, a larger message gets
+ * STUN_RESULT_NO_SPACE. The message is built into `transaction->message` once,
+ * as for stun_agent_request. No attribute value may point into the
+ * transaction's buffer, since building copies the values into it.
+ *
+ * The agent borrows the transaction until the poll after its SEND. After that,
+ * message and its bytes stay as the agent left them until the caller
+ * re-initializes or reuses the transaction, so an asynchronous sender can keep
+ * reading them until then. Cancelling the transaction before the poll that
+ * returns its SEND means nothing is sent.
  *
  * Binding one buffer to two transactions that are in flight at the same time
  * is undefined.
  *
- * On an error, nothing is linked and `transaction`'s buffer contents are
- * unspecified.
+ * On any error the view is unchanged (its bytes unspecified).
  *
  * The application should poll the agent afterwards, see stun_agent_poll.
  *
@@ -363,8 +370,9 @@ stun_agent_request(stun_agent_t *agent,
  * stun_agent_request:
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
  *            agent, or an attribute type it can't build
- *          - STUN_RESULT_NO_SPACE: the message doesn't fit in the transaction's
- *            buffer
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in
+ *            `transaction->message` (the whole buffer only right after
+ *            stun_transaction_init)
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
 STUN_NODISCARD stun_result_t
@@ -379,7 +387,7 @@ stun_agent_indication(stun_agent_t *agent,
  *
  * Unlinks the transaction from the agent's list. After this call, the
  * transaction gets no more events (no RESPONSE, FAILURE, or retransmissions),
- * and both the transaction and its buffer may be reused.
+ * and both the transaction and its buffer may be re-initialized and reused.
  * Does nothing if the transaction isn't in flight.
  *
  * @param[in]     agent       The agent managing the transaction
@@ -421,14 +429,10 @@ typedef struct stun_event {
   } type;
   union {
     struct {
-      /// The message to send: `size` bytes at `data`, which stay valid for as
-      /// long as the caller keeps the transaction's buffer. Retransmissions
-      /// send the same bytes from the same place. For a request, if sending
-      /// fails it's fine to just drop it, the retransmission is already
-      /// scheduled. A failed indication send is lost.
+      /// Send `transaction->message`. For a request, if sending fails it's fine
+      /// to just drop it, the retransmission is already scheduled. A failed
+      /// indication send is lost.
       stun_transaction_t *transaction;
-      size_t size;
-      uint8_t const *data;
     } send;
     struct {
       stun_transaction_t *transaction;
@@ -458,8 +462,9 @@ typedef struct stun_event {
  * until `timeout.deadline` or the next datagram.
  *
  * Every call invalidates the attributes of its `response.message` or
- * `indication.message`. An event's `send.data` stays valid until that request's
- * last event, see stun_agent_request.
+ * `indication.message`. A SEND's `transaction->message` stays as the agent left
+ * it until the caller re-initializes or reuses the transaction, see
+ * stun_transaction_t.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time

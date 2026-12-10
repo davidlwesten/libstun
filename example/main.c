@@ -197,12 +197,14 @@ int main(int argc, char *argv[]) {
   for (bool running = true; running;) {
     auto const event = stun_agent_poll(agent, now());
     switch (event.type) {
-    case STUN_EVENT_SEND:
-      if (send(fd, event.send.data, event.send.size, 0) == -1) {
+    case STUN_EVENT_SEND: {
+      auto const message = event.send.transaction->message;
+      if (send(fd, message.data, message.size, 0) == -1) {
         // the retransmission is already scheduled
         perror("send");
       }
       break;
+    }
     case STUN_EVENT_RESPONSE:
       status = print_response(&event.response.message);
       running = false;

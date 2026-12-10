@@ -48,8 +48,8 @@ stun_agent_t *agent =
 
 peer_t peer = {/* resolve the server's address into it */};
 
-// initialize the transaction once, binding it to a buffer and a caller
-// context; reuse it for every request without re-initializing
+// initialize the transaction, binding it to a buffer and a caller context.
+// Re-initialize before each reuse to get the whole buffer back.
 stun_transaction_t transaction;
 uint8_t buffer[256];
 stun_transaction_init(&transaction,
@@ -85,7 +85,8 @@ while (running) {
     switch (event.type) {
     case STUN_EVENT_SEND: {
       auto *p = (peer_t *)event.send.transaction->ctx;
-      sendto(socket, event.send.data, event.send.size, 0,
+      auto const message = event.send.transaction->message;
+      sendto(socket, message.data, message.size, 0,
              (struct sockaddr const *)&p->address, p->length);
       break;
     }

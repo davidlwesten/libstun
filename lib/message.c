@@ -72,7 +72,6 @@ bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
   *out = (stun_header_t){
       .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
       .method = method,
-      .length = wire.length,
   };
   memcpy(out->transaction_id.bytes, wire.transaction_id,
          sizeof(out->transaction_id.bytes));

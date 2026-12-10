@@ -18,7 +18,5 @@ typedef struct stun_transaction_id {
 typedef struct stun_header {
   stun_class_t message_class;
   stun_method_type_t method;
-  /// The length of the attributes following the header, from the wire
-  uint16_t length;
   stun_transaction_id_t transaction_id;
 } stun_header_t;

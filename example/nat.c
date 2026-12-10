@@ -294,7 +294,8 @@ static int classify(int fd,
       switch (event.type) {
       case STUN_EVENT_SEND: {
         probe_t *const probe = (probe_t *)event.send.transaction->ctx;
-        sendto(fd, event.send.data, event.send.size, 0,
+        auto const message = event.send.transaction->message;
+        sendto(fd, message.data, message.size, 0,
                (struct sockaddr const *)&probe->peer, probe->peer_length);
         break;
       }

@@ -8,8 +8,6 @@ static constexpr size_t SIM_BUFFER_SIZE = 548;
 typedef struct sim_io {
   void (*on_send)(void *ctx,
                   stun_transaction_t *transaction,
-                  size_t size,
-                  uint8_t const data[size],
                   stun_view_t buffer);
   void (*on_event)(void *ctx, stun_event_t const *event);
   void (*on_request)(void *ctx, stun_transaction_t *transaction);

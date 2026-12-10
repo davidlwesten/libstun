@@ -36,8 +36,6 @@ void sim_observer_on_request(sim_observer_t *observer,
 
 void sim_observer_on_send(sim_observer_t *observer,
                           stun_transaction_t *transaction,
-                          size_t size,
-                          uint8_t const data[size],
                           stun_view_t buffer) {
   auto const request = find_request(observer, transaction);
   TEST_ASSERT_FALSE_MESSAGE(request->has_outcome,
@@ -45,22 +43,27 @@ void sim_observer_on_send(sim_observer_t *observer,
   TEST_ASSERT_EQUAL_PTR_MESSAGE(request->expected_ctx, transaction->ctx,
                                 "the agent changed the transaction's ctx");
 
+  auto const message = transaction->message;
   if (buffer.data) {
-    auto const ptr = (uint8_t const *)data;
-    TEST_ASSERT_TRUE_MESSAGE(
-        ptr >= buffer.data && ptr + size <= buffer.data + buffer.size,
-        "SEND data does not point into the transaction's buffer");
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        buffer.data, message.data,
+        "SEND message does not start at the slot's buffer");
+    TEST_ASSERT_LESS_OR_EQUAL_size_t_MESSAGE(
+        buffer.size, message.size,
+        "SEND message does not fit in the slot's buffer");
   }
 
   if (request->send_count == 0) {
     TEST_ASSERT_LESS_OR_EQUAL_size_t_MESSAGE(
-        SIM_SEND_COPY_SIZE, size, "first SEND too large for observer copy");
-    request->first_send_size = size;
-    memcpy(request->first_send_bytes, data, size);
+        SIM_SEND_COPY_SIZE, message.size,
+        "first SEND too large for observer copy");
+    request->first_send_size = message.size;
+    memcpy(request->first_send_bytes, message.data, message.size);
   } else {
-    TEST_ASSERT_EQUAL_size_t_MESSAGE(request->first_send_size, size,
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(request->first_send_size, message.size,
                                      "retransmission has different length");
-    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(request->first_send_bytes, data, size,
+    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(request->first_send_bytes,
+                                          message.data, message.size,
                                           "retransmission has different bytes");
   }
 

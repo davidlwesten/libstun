@@ -27,7 +27,7 @@ void stun_transaction_init(stun_transaction_t *transaction,
   assert(transaction);
   *transaction = (stun_transaction_t){
       .ctx = ctx,
-      .buffer = buffer,
+      .message = buffer,
   };
 }
 
@@ -59,12 +59,8 @@ void stun_agent_end(stun_agent_t *agent) {
 static stun_transaction_t *find_transaction(stun_agent_t *agent,
                                             stun_transaction_id_t const *id) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
-    if (t->buffer.size < STUN_HEADER_SIZE) {
-      continue;
-    }
-
     stun_header_t header;
-    if (!stun_message_read_header(t->buffer.data, &header)) {
+    if (!stun_message_read_header(t->message.data, &header)) {
       continue;
     }
 
@@ -100,7 +96,7 @@ static stun_result_t send_message(stun_agent_t *agent,
                                   stun_attribute_t const attributes[]) {
   assert(agent);
   assert(transaction);
-  assert(transaction->buffer.data);
+  assert(transaction->message.data);
   assert(count == 0 || attributes);
 
   stun_transaction_t *tail = nullptr;
@@ -111,7 +107,7 @@ static stun_result_t send_message(stun_agent_t *agent,
     tail = t;
   }
 
-  if (transaction->buffer.size < STUN_HEADER_SIZE) {
+  if (transaction->message.size < STUN_HEADER_SIZE) {
     return STUN_RESULT_NO_SPACE;
   }
 
@@ -122,8 +118,8 @@ static stun_result_t send_message(stun_agent_t *agent,
   }
 
   auto builder =
-      stun_message_builder_begin((view_t){.size = transaction->buffer.size,
-                                          .data = transaction->buffer.data},
+      stun_message_builder_begin((view_t){.size = transaction->message.size,
+                                          .data = transaction->message.data},
                                  message_class, method, &id);
 
   for (size_t i = 0; i < count; ++i) {
@@ -141,6 +137,7 @@ static stun_result_t send_message(stun_agent_t *agent,
     return STUN_RESULT_NO_SPACE;
   }
 
+  transaction->message.size = builder.size;
   transaction->next = nullptr;
   transaction->retransmit = (stun_retransmit_t){};
   if (tail) {
@@ -267,25 +264,14 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       break;
     case STUN_RETRANSMIT_DUE: {
       stun_header_t header;
-      if (transaction->buffer.size < STUN_HEADER_SIZE ||
-          !stun_message_read_header(transaction->buffer.data, &header)) {
-        return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
-      }
-
-      size_t const message_size = STUN_HEADER_SIZE + header.length;
-      if (message_size > transaction->buffer.size) {
+      if (!stun_message_read_header(transaction->message.data, &header)) {
         return fail(agent, transaction, STUN_FAILURE_TIMEOUT);
       }
 
       if (header.message_class == STUN_CLASS_INDICATION) {
         auto const send = (stun_event_t){
             .type = STUN_EVENT_SEND,
-            .send =
-                {
-                    .transaction = transaction,
-                    .size = message_size,
-                    .data = transaction->buffer.data,
-                },
+            .send = {.transaction = transaction},
         };
         unlink_transaction(agent, transaction);
         return send;
@@ -293,12 +279,7 @@ stun_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
       stun_retransmit_advance(&transaction->retransmit, now);
       return (stun_event_t){
           .type = STUN_EVENT_SEND,
-          .send =
-              {
-                  .transaction = transaction,
-                  .size = message_size,
-                  .data = transaction->buffer.data,
-              },
+          .send = {.transaction = transaction},
       };
     }
     case STUN_RETRANSMIT_GAVE_UP:
