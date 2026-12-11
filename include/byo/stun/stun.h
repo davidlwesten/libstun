@@ -103,7 +103,11 @@ typedef struct stun_optional_attribute {
 } stun_optional_attribute_t;
 
 /**
- * @brief A message's attributes, see stun_attribute_next
+ * @brief A received message's attributes, see stun_attribute_next
+ *
+ * In the order they came in. The agent checked them, e.g. that a Binding
+ * success response carries an XOR-MAPPED-ADDRESS and an error response an
+ * ERROR-CODE. See stun_agent_receive for how long they can be read.
  */
 typedef struct stun_attribute_iterator stun_attribute_iterator_t;
 
@@ -143,17 +147,13 @@ enum {
 };
 
 /**
- * @brief A valid message, pointing into the datagram it came in
+ * @brief What a message is, without its attributes
  *
- * The agent checked all of it, e.g. that a Binding success response carries
- * an XOR-MAPPED-ADDRESS and an error response an ERROR-CODE.
+ * Points to nothing, so it can be kept as long as it's needed.
  */
 typedef struct stun_message {
   stun_class_t message_class;
   stun_method_type_t method;
-  /// In the order they came in, see stun_attribute_next. Every copy of the
-  /// message shares it, so they're read once.
-  stun_attribute_iterator_t *attributes;
 } stun_message_t;
 
 typedef struct stun_allocator {
@@ -455,6 +455,7 @@ typedef struct stun_event {
       stun_transaction_t *transaction;
       /// A success or error response, see its `message_class`
       stun_message_t message;
+      stun_attribute_iterator_t *attributes;
     } response;
     struct {
       stun_transaction_t *transaction;
@@ -462,9 +463,11 @@ typedef struct stun_event {
     } failure;
     struct {
       stun_message_t message;
+      stun_attribute_iterator_t *attributes;
     } indication;
     struct {
       stun_message_t message;
+      stun_attribute_iterator_t *attributes;
     } request;
   };
 } stun_event_t;
@@ -505,10 +508,9 @@ STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
  * it.
  *
  * May be called any number of times before polling, and at any time. The
- * returned event is valid until the next stun_agent_receive or
- * stun_agent_end on that agent, since the agent holds the iterator over its
- * attributes. Polling doesn't invalidate it. The event's message attributes
- * point into `data`, so keep that as long as you read them.
+ * event's attributes can be read until the next stun_agent_receive or
+ * stun_agent_end on that agent, and only while `data` is kept, since they
+ * point into it. Polling doesn't affect them.
  *
  * Receive everything there is before polling, so that a response already there
  * isn't failed for its deadline.

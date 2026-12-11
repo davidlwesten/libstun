@@ -256,7 +256,6 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
   stun_message_t const message = {
       .message_class = header->message_class,
       .method = header->method,
-      .attributes = &agent->attributes,
   };
 
   // nothing answers indications, and the agent can't answer requests yet,
@@ -269,11 +268,15 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
 
     return (stun_optional_event_t){
         .has_value = true,
-        .value = header->message_class == STUN_CLASS_REQUEST
-                     ? (stun_event_t){.type = STUN_EVENT_REQUEST,
-                                      .request = {.message = message}}
-                     : (stun_event_t){.type = STUN_EVENT_INDICATION,
-                                      .indication = {.message = message}}};
+        .value =
+            header->message_class == STUN_CLASS_REQUEST
+                ? (stun_event_t){.type = STUN_EVENT_REQUEST,
+                                 .request = {.message = message,
+                                             .attributes = &agent->attributes}}
+                : (stun_event_t){
+                      .type = STUN_EVENT_INDICATION,
+                      .indication = {.message = message,
+                                     .attributes = &agent->attributes}}};
   }
 
   // a late answer to a retransmission finds its transaction done or gone
@@ -295,7 +298,9 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
       .value =
           (stun_event_t){
               .type = STUN_EVENT_RESPONSE,
-              .response = {.transaction = transaction, .message = message},
+              .response = {.transaction = transaction,
+                           .message = message,
+                           .attributes = &agent->attributes},
           },
   };
 }

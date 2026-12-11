@@ -91,8 +91,9 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
   bool found_address = false;
   stun_socket_address_t mapped_address = {};
   uint16_t error_code = 0;
-  for (auto next = stun_attribute_next(message->attributes); next.has_value;
-       next = stun_attribute_next(message->attributes)) {
+  auto const attrs = event->response.attributes;
+  for (auto next = stun_attribute_next(attrs); next.has_value;
+       next = stun_attribute_next(attrs)) {
     if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       found_address = true;
       mapped_address = next.value.xor_mapped_address;

@@ -89,9 +89,9 @@ void handle_event(stun_event_t const *event) {
   }
   case STUN_EVENT_RESPONSE: {
     // a success or error response to event->response.transaction
-    auto const message = &event->response.message;
-    for (auto next = stun_attribute_next(message->attributes); next.has_value;
-         next = stun_attribute_next(message->attributes)) {
+    auto const attrs = event->response.attributes;
+    for (auto next = stun_attribute_next(attrs); next.has_value;
+         next = stun_attribute_next(attrs)) {
       if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
         // the server sees us at next.value.xor_mapped_address
       }

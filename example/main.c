@@ -98,10 +98,11 @@ static void print_address(stun_socket_address_t const *address) {
 
 // the agent checked that a success carries an address and an error response
 // its code
-static int print_response(stun_message_t const *message) {
+static int print_response(stun_message_t const *message,
+                          stun_attribute_iterator_t *attributes) {
   auto const success = message->message_class == STUN_CLASS_SUCCESS;
-  for (auto next = stun_attribute_next(message->attributes); next.has_value;
-       next = stun_attribute_next(message->attributes)) {
+  for (auto next = stun_attribute_next(attributes); next.has_value;
+       next = stun_attribute_next(attributes)) {
     if (success && next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       print_address(&next.value.xor_mapped_address);
       return EXIT_SUCCESS;
@@ -135,7 +136,8 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_RESPONSE:
-    app->exit_status = print_response(&event->response.message);
+    app->exit_status =
+        print_response(&event->response.message, event->response.attributes);
     app->running = false;
     break;
   case STUN_EVENT_FAILURE:

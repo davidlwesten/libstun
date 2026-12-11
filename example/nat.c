@@ -137,11 +137,12 @@ typedef struct probe {
 } probe_t;
 
 // what the server thinks our address is, and its error code if it has one
-static void record_response(stun_message_t const *message, probe_t *probe) {
+static void record_response(stun_attribute_iterator_t *attributes,
+                            probe_t *probe) {
   probe->running = false;
 
-  for (auto next = stun_attribute_next(message->attributes); next.has_value;
-       next = stun_attribute_next(message->attributes)) {
+  for (auto next = stun_attribute_next(attributes); next.has_value;
+       next = stun_attribute_next(attributes)) {
     if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       probe->mapped = next.value.xor_mapped_address;
       probe->answered = true;
@@ -163,7 +164,7 @@ static void handle_event(stun_event_t const *event, int fd) {
   }
   case STUN_EVENT_RESPONSE: {
     probe_t *const probe = (probe_t *)event->response.transaction->ctx;
-    record_response(&event->response.message, probe);
+    record_response(event->response.attributes, probe);
     break;
   }
   case STUN_EVENT_FAILURE: {

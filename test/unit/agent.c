@@ -153,10 +153,10 @@ static void expect_idle(stun_time_ms_t now) {
 }
 
 // the next attribute of a type, skipping the others
-static stun_attribute_t expect_attribute(stun_message_t const *message,
+static stun_attribute_t expect_attribute(stun_attribute_iterator_t *attributes,
                                          stun_attribute_type_t type) {
-  for (auto next = stun_attribute_next(message->attributes); next.has_value;
-       next = stun_attribute_next(message->attributes)) {
+  for (auto next = stun_attribute_next(attributes); next.has_value;
+       next = stun_attribute_next(attributes)) {
     if (next.value.type == type) {
       return next.value;
     }
@@ -174,7 +174,7 @@ static void expect_bound(stun_transaction_t *expected_transaction) {
   TEST_ASSERT_EQUAL_PTR(expected_transaction, event.response.transaction);
   TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, event.response.message.message_class);
 
-  auto const address = expect_attribute(&event.response.message,
+  auto const address = expect_attribute(event.response.attributes,
                                         STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
                            .xor_mapped_address;
   uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
@@ -208,7 +208,7 @@ static void expect_error_response(stun_transaction_t *expected_transaction,
 
   TEST_ASSERT_EQUAL_UINT16(
       error_code,
-      expect_attribute(&event.response.message, STUN_ATTRIBUTE_ERROR_CODE)
+      expect_attribute(event.response.attributes, STUN_ATTRIBUTE_ERROR_CODE)
           .error_code);
 }
 
@@ -819,7 +819,7 @@ static void test_transaction_reused_without_reinit_fits_same_size() {
   TEST_ASSERT_EQUAL_size_t(28, t->message.size);
 
   // iterate the old response's attributes while the new request is in flight
-  auto it = event.response.message.attributes;
+  auto it = event.response.attributes;
   auto const next = stun_attribute_next(it);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, next.value.type);
@@ -880,11 +880,11 @@ static void test_agent_receives_request() {
   TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, event.request.message.message_class);
   TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, event.request.message.method);
 
-  auto const next = stun_attribute_next(event.request.message.attributes);
+  auto const attrs = event.request.attributes;
+  auto const next = stun_attribute_next(attrs);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
-  TEST_ASSERT_FALSE(
-      stun_attribute_next(event.request.message.attributes).has_value);
+  TEST_ASSERT_FALSE(stun_attribute_next(attrs).has_value);
 
   expect_idle(0);
   stun_agent_end(agent);
@@ -919,11 +919,12 @@ static void test_agent_indication() {
   begin();
   uint8_t const software[] = {0x80, 0x22, 0, 3, 'a', 'b', 'c', 0};
   receive(binding_indication, (transaction_id_t){}, sizeof(software), software);
-  auto const message = expect_indication(STUN_METHOD_BINDING);
-  auto const next = stun_attribute_next(message.attributes);
+  expect_indication(STUN_METHOD_BINDING);
+  auto const attrs = last_received.value.indication.attributes;
+  auto const next = stun_attribute_next(attrs);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
-  TEST_ASSERT_FALSE(stun_attribute_next(message.attributes).has_value);
+  TEST_ASSERT_FALSE(stun_attribute_next(attrs).has_value);
   expect_idle(0);
 
   // an indication with an unknown method is dropped
@@ -1407,7 +1408,7 @@ static void test_receive_two_responses_without_polling() {
   auto const event1 = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event1.type);
   TEST_ASSERT_EQUAL_PTR(t1, event1.response.transaction);
-  auto const addr1 = expect_attribute(&event1.response.message,
+  auto const addr1 = expect_attribute(event1.response.attributes,
                                       STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
                          .xor_mapped_address;
 
@@ -1417,7 +1418,7 @@ static void test_receive_two_responses_without_polling() {
   auto const event2 = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event2.type);
   TEST_ASSERT_EQUAL_PTR(t2, event2.response.transaction);
-  auto const addr2 = expect_attribute(&event2.response.message,
+  auto const addr2 = expect_attribute(event2.response.attributes,
                                       STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
                          .xor_mapped_address;
 
@@ -1472,7 +1473,7 @@ static void test_response_attributes_valid_after_poll() {
   auto const polled = stun_agent_poll(agent, 10);
   TEST_ASSERT_FALSE(polled.has_value);
 
-  auto const address = expect_attribute(&event.response.message,
+  auto const address = expect_attribute(event.response.attributes,
                                         STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
                            .xor_mapped_address;
   uint8_t const expected_ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
