@@ -3,6 +3,7 @@
 #include "attribute.h"
 #include "runner.h"
 #include "samples.h"
+#include "stun_wire_gen.h"
 
 #include <string.h>
 
@@ -15,9 +16,9 @@ static stun_attribute_reader_t reader(stun_class_t message_class,
                                       stun_method_type_t method,
                                       size_t size,
                                       uint8_t const data[]) {
-  TEST_ASSERT_LESS_OR_EQUAL(sizeof(message) - STUN_HEADER_SIZE, size);
-  memset(message, 0, STUN_HEADER_SIZE);
-  memcpy(message + STUN_HEADER_SIZE, data, size);
+  TEST_ASSERT_LESS_OR_EQUAL(sizeof(message) - STUN_WIRE_HEADER_MIN_SIZE, size);
+  memset(message, 0, STUN_WIRE_HEADER_MIN_SIZE);
+  memcpy(message + STUN_WIRE_HEADER_MIN_SIZE, data, size);
 
   stun_message_t const header = {
       .message_class = message_class,
@@ -25,8 +26,8 @@ static stun_attribute_reader_t reader(stun_class_t message_class,
       .transaction_id = {{TRANSACTION_ID}},
   };
   return stun_attribute_reader_init(
-      &header,
-      (const_view_t){.size = STUN_HEADER_SIZE + size, .data = message});
+      &header, (const_view_t){.size = STUN_WIRE_HEADER_MIN_SIZE + size,
+                              .data = message});
 }
 
 // the next attribute, which has to be there
@@ -242,7 +243,7 @@ static void test_attribute_software() {
   auto const attribute = parse_one(STUN_ATTRIBUTE_SOFTWARE, sizeof(data), data);
 
   // in the message the reader reads, after the attribute's type and length
-  TEST_ASSERT_EQUAL_PTR(message + STUN_HEADER_SIZE + 4,
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
                         attribute.software.data);
   TEST_ASSERT_EQUAL_size_t(3, attribute.software.size);
 

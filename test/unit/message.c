@@ -141,7 +141,7 @@ static void test_message_build_write_rejects_unsupported_types() {
                     stun_message_builder_write(&builder, &out_of_range));
 
   // the builder is unchanged
-  TEST_ASSERT_EQUAL_size_t(STUN_HEADER_SIZE, builder.size);
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
 }
 
 static void test_message_build_write_rejects_what_doesnt_fit() {
@@ -175,7 +175,7 @@ static void test_message_build_rejects_a_message_that_doesnt_fit() {
       (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
       STUN_METHOD_BINDING, &transaction_id);
   TEST_ASSERT_FALSE(stun_message_builder_end(&builder));
-  TEST_ASSERT_EQUAL_size_t(STUN_HEADER_SIZE, builder.size);
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
 }
 
 static void test_message_build_caps_a_large_buffer() {

@@ -89,11 +89,11 @@ stun_attribute_reader_t stun_attribute_reader_init(stun_message_t const *header,
                                                    const_view_t message) {
   assert(header);
   assert(message.data);
-  assert(message.size >= STUN_HEADER_SIZE);
+  assert(message.size >= STUN_WIRE_HEADER_MIN_SIZE);
   return (stun_attribute_reader_t){
       .header = *header,
       .message = message,
-      .offset = STUN_HEADER_SIZE,
+      .offset = STUN_WIRE_HEADER_MIN_SIZE,
   };
 }
 

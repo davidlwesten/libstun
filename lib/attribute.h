@@ -2,7 +2,6 @@
 
 #include <stdint.h>
 
-#include "header.h"
 #include "view.h"
 #include <byo/stun/stun.h>
 

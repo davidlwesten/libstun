@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #include "attribute.h"
-#include "header.h"
+#include "stun_wire_gen.h"
 #include "view.h"
 #include <byo/stun/stun.h>
 
@@ -56,8 +56,9 @@ stun_message_parse(const_view_t datagram,
  * Decodes through the generated decoder: class, method and transaction ID.
  * Returns false if the bytes are not a valid STUN message.
  */
-bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
-                              stun_message_t *out);
+bool stun_message_read_header(
+    uint8_t const data[static STUN_WIRE_HEADER_MIN_SIZE],
+    stun_message_t *out);
 
 /**
  * @brief A message being written into a buffer that was handed over
@@ -72,9 +73,9 @@ typedef struct stun_message_builder {
 /**
  * @brief Start writing a message, which leaves its buffer holding the header
  *
- * @param[in] buffer         At least STUN_HEADER_SIZE (20) bytes. More than
- *                           the header's 16-bit length field can describe is
- *                           only used up to that limit
+ * @param[in] buffer         At least STUN_WIRE_HEADER_MIN_SIZE (20) bytes. More
+ * than the header's 16-bit length field can describe is only used up to that
+ * limit
  * @param[in] message_class  The message's class
  * @param[in] method         A method libstun knows
  * @param[in] transaction_id The message's transaction ID

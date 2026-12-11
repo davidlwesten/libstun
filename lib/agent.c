@@ -1,6 +1,5 @@
 #include <byo/stun/stun.h>
 
-#include "header.h"
 #include "message.h"
 #include "retransmit.h"
 
@@ -114,7 +113,7 @@ static stun_result_t send_message(stun_agent_t *agent,
     }
   }
 
-  if (transaction->message.size < STUN_HEADER_SIZE) {
+  if (transaction->message.size < STUN_WIRE_HEADER_MIN_SIZE) {
     return STUN_RESULT_NO_SPACE;
   }
 

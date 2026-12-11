@@ -53,10 +53,12 @@ static bool method_from_wire(uint16_t wire, stun_method_type_t *out) {
   return false;
 }
 
-bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
-                              stun_message_t *out) {
+bool stun_message_read_header(
+    uint8_t const data[static STUN_WIRE_HEADER_MIN_SIZE],
+    stun_message_t *out) {
   struct stun_wire_header wire;
-  if (stun_wire_header_decode(&wire, data, STUN_HEADER_SIZE) != STUN_WIRE_OK) {
+  if (stun_wire_header_decode(&wire, data, STUN_WIRE_HEADER_MIN_SIZE) !=
+      STUN_WIRE_OK) {
     return false;
   }
 
@@ -142,7 +144,7 @@ stun_message_builder_begin(view_t buffer,
                            stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id) {
   assert(buffer.data);
-  assert(buffer.size >= STUN_HEADER_SIZE);
+  assert(buffer.size >= STUN_WIRE_HEADER_MIN_SIZE);
   assert(transaction_id);
 
   // the header's length field is 16 bits, so no more of the buffer can be used
@@ -249,7 +251,7 @@ bool stun_message_builder_end(stun_message_builder_t *builder) {
   // will be sent, so it's set before the CRC is computed
   auto const length =
       (uint16_t)(size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE -
-                 STUN_HEADER_SIZE);
+                 STUN_WIRE_HEADER_MIN_SIZE);
   buffer.data[2] = (uint8_t)(length >> 8);
   buffer.data[3] = (uint8_t)length;
 
