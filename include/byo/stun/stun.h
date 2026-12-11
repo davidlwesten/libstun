@@ -204,7 +204,8 @@ typedef struct stun_agent stun_agent_t;
  * @brief Create a STUN agent
  *
  * So far the agent only takes the client's role: it sends requests, handles
- * their responses and passes on the indications it receives.
+ * their responses, and passes on the indications and requests it receives,
+ * though it can't answer requests.
  *
  * `config.rng` is required. If `config.allocator` is left zeroed, malloc and
  * free are used.
@@ -438,6 +439,9 @@ typedef struct stun_event {
     STUN_EVENT_FAILURE,
     /// A peer sent `indication.message`, which answers nothing
     STUN_EVENT_INDICATION,
+    /// A peer sent `request.message`, which nothing can answer yet. Every
+    /// copy of a retransmitted request gives its own event.
+    STUN_EVENT_REQUEST,
   } type;
   union {
     struct {
@@ -458,6 +462,9 @@ typedef struct stun_event {
     struct {
       stun_message_t message;
     } indication;
+    struct {
+      stun_message_t message;
+    } request;
   };
 } stun_event_t;
 
@@ -489,9 +496,10 @@ STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
 /**
  * @brief Hand a received datagram to the agent and get back its event
  *
- * Returns STUN_EVENT_RESPONSE, STUN_EVENT_INDICATION, or STUN_EVENT_FAILURE
- * for a response that can't be used. Empty if the datagram is ignored (not
- * STUN, not answering a request in flight, etc.). Responses are matched by
+ * Returns STUN_EVENT_REQUEST for a valid request, STUN_EVENT_RESPONSE,
+ * STUN_EVENT_INDICATION, or STUN_EVENT_FAILURE for a response that can't be
+ * used. Empty if the datagram is ignored (not STUN, an invalid indication or
+ * request, not answering a request in flight, etc.). Responses are matched by
  * transaction ID whatever their source; the first answer to a request decides
  * it.
  *

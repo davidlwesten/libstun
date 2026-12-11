@@ -7,6 +7,7 @@
 
 #include "message.h"
 #include "runner.h"
+#include "samples.h"
 
 static stun_agent_t *agent;
 
@@ -486,11 +487,6 @@ static void test_agent_first_answer_decides() {
 
 static uint8_t const binding_error[] = {0x01, 0x11};
 
-// 400 Bad Request, padded
-#define ERROR_CODE_400                                                         \
-  0x00, 0x09, 0, 15, 0, 0, 4, 0, 'B', 'a', 'd', ' ', 'R', 'e', 'q', 'u', 'e',  \
-      's', 't', 0
-
 static void test_agent_error_response() {
   begin();
   stun_transaction_t *const t = request();
@@ -538,10 +534,6 @@ static void test_agent_ignores_other_messages() {
   auto const id = expect_send(0);
 
   // other classes and methods with the same transaction ID
-  uint8_t const binding_request[] = {0x00, 0x01};
-  receive(binding_request, id, sizeof(xor_mapped_address), xor_mapped_address);
-  TEST_ASSERT_FALSE(last_received.has_value);
-  expect_waiting(10, 500);
   uint8_t const other_success[] = {0x01, 0x02};
   receive(other_success, id, sizeof(xor_mapped_address), xor_mapped_address);
   TEST_ASSERT_FALSE(last_received.has_value);
@@ -551,6 +543,26 @@ static void test_agent_ignores_other_messages() {
   receive(other_error, id, sizeof(error_code), error_code);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_waiting(10, 500);
+  stun_agent_end(agent);
+}
+
+// a Binding request with the transaction ID of one of ours in flight
+static uint8_t const binding_request[] = {0x00, 0x01};
+
+static void test_request_with_own_transaction_id_keeps_our_request() {
+  begin();
+  stun_transaction_t *const t = request();
+  auto const id = expect_send(0);
+
+  receive(binding_request, id, sizeof(xor_mapped_address), xor_mapped_address);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, event.type);
+  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, event.request.message.message_class);
+
+  expect_waiting(10, 500);
+  respond(id);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -854,6 +866,40 @@ static void test_transaction_cancelled_after_completion() {
   // cancelling a transaction that already completed does nothing
   stun_agent_cancel(agent, t);
   expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_agent_receives_request() {
+  begin();
+  // a Binding request carrying SOFTWARE "abc", transaction ID all zeros
+  uint8_t const software[] = {SOFTWARE};
+  receive(binding_request, (transaction_id_t){}, sizeof(software), software);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, event.type);
+  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, event.request.message.message_class);
+  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, event.request.message.method);
+
+  auto const next = stun_attribute_next(event.request.message.attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
+  TEST_ASSERT_FALSE(
+      stun_attribute_next(event.request.message.attributes).has_value);
+
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_agent_ignores_invalid_requests() {
+  begin();
+  request();
+  auto const id = expect_send(0);
+
+  // an attribute we'd have to understand
+  uint8_t const unknown[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
+  receive(binding_request, id, sizeof(unknown), unknown);
+  TEST_ASSERT_FALSE(last_received.has_value);
+  expect_waiting(10, 500);
   stun_agent_end(agent);
 }
 
@@ -1458,6 +1504,7 @@ void agent_tests() {
   RUN_TEST(test_agent_error_response);
   RUN_TEST(test_agent_fails_on_unusable_error_responses);
   RUN_TEST(test_agent_ignores_other_messages);
+  RUN_TEST(test_request_with_own_transaction_id_keeps_our_request);
   RUN_TEST(test_agent_ignores_garbage);
   RUN_TEST(test_request_rejects_in_flight_transaction);
   RUN_TEST(test_agent_sends_attributes);
@@ -1473,6 +1520,8 @@ void agent_tests() {
   RUN_TEST(test_transaction_cancelled_after_completion);
   RUN_TEST(test_agent_indication);
   RUN_TEST(test_agent_ignores_invalid_indications);
+  RUN_TEST(test_agent_receives_request);
+  RUN_TEST(test_agent_ignores_invalid_requests);
   RUN_TEST(test_agent_indications_answer_nothing);
   RUN_TEST(test_agent_indication_not_matched_by_response);
   RUN_TEST(test_agent_sends_indication);

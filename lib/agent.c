@@ -259,26 +259,21 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
       .attributes = &agent->attributes,
   };
 
-  // nothing answers indications, so an invalid one is just dropped
-  if (header->message_class == STUN_CLASS_INDICATION) {
+  // nothing answers indications, and the agent can't answer requests yet,
+  // so an invalid one is just dropped
+  if (header->message_class == STUN_CLASS_INDICATION ||
+      header->message_class == STUN_CLASS_REQUEST) {
     if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
       return (stun_optional_event_t){};
     }
 
     return (stun_optional_event_t){
         .has_value = true,
-        .value =
-            (stun_event_t){
-                .type = STUN_EVENT_INDICATION,
-                .indication = {.message = message},
-            },
-    };
-  }
-
-  // only responses answer our requests
-  if (header->message_class != STUN_CLASS_SUCCESS &&
-      header->message_class != STUN_CLASS_ERROR) {
-    return (stun_optional_event_t){};
+        .value = header->message_class == STUN_CLASS_REQUEST
+                     ? (stun_event_t){.type = STUN_EVENT_REQUEST,
+                                      .request = {.message = message}}
+                     : (stun_event_t){.type = STUN_EVENT_INDICATION,
+                                      .indication = {.message = message}}};
   }
 
   // a late answer to a retransmission finds its transaction done or gone

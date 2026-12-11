@@ -140,6 +140,7 @@ static void handle_event(sim_client_t *client, stun_event_t const *event) {
     break;
   }
   case STUN_EVENT_INDICATION:
+  case STUN_EVENT_REQUEST:
     client->io.on_event(client->io.ctx, event);
     break;
   }

@@ -153,6 +153,9 @@ void sim_observer_on_event(sim_observer_t *observer,
   }
   case STUN_EVENT_INDICATION:
     break;
+  case STUN_EVENT_REQUEST:
+    TEST_FAIL_MESSAGE("the simulated server never sends a request");
+    break;
   default:
     TEST_FAIL_MESSAGE("the client's loop handles SEND itself");
     break;

@@ -113,6 +113,9 @@ static void on_client_event(void *ctx, stun_event_t const *event) {
   case STUN_EVENT_INDICATION:
     trace(sim, "application got an indication");
     break;
+  case STUN_EVENT_REQUEST:
+    trace(sim, "application got a request");
+    break;
   default:
     break;
   }
