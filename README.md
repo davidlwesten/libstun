@@ -31,61 +31,43 @@ waiting for anything.
 
 ## Usage
 
-The application makes requests, then waits, receives datagrams and polls.
-Both receiving a datagram and polling give events; handle them through one
-function:
+The application lends the agent a transaction for each message it sends,
+then waits, receives datagrams and polls. Both receiving and polling give
+events; handle them through one function:
 
 ```c
-// where a transaction goes: the application's own peer struct
-typedef struct peer {
-  struct sockaddr_storage address;
-  socklen_t length;
-} peer_t;
-
 // fill_random writes cryptographically secure random bytes, e.g. with
 // getrandom or arc4random_buf
 stun_agent_t *agent =
     stun_agent_begin((stun_config_t){.rng = {.fill = fill_random}});
 
-peer_t peer = {/* resolve the server's address into it */};
+// the server; the transaction's ctx points here, see below
+typedef struct peer {
+  struct sockaddr_storage address;
+  socklen_t length;
+} peer_t;
+peer_t server = {/* resolve the server's address into it */};
 
-// initialize the transaction, binding it to a buffer and a caller context.
-// Re-initialize before each reuse to get the whole buffer back.
 stun_transaction_t transaction;
 uint8_t buffer[256];
 stun_transaction_init(&transaction,
                       (stun_view_t){.size = sizeof(buffer), .data = buffer},
-                      &peer);
+                      &server);
 
 // with the attributes to send, in order; none here
 stun_result_t const result = stun_agent_request(
     agent, &transaction, STUN_METHOD_BINDING, 0, nullptr);
 if (result != STUN_RESULT_OK) {
-  // handle result: STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE, STUN_RESULT_CALLBACK
-}
-
-// or send an indication, which gets no answer and is never retransmitted:
-// its transaction and buffer are the application's again once its SEND has
-// been sent
-stun_transaction_t indication_transaction;
-uint8_t indication_buffer[256];
-stun_transaction_init(&indication_transaction,
-                      (stun_view_t){.size = sizeof(indication_buffer),
-                                    .data = indication_buffer},
-                      &peer);
-stun_result_t const indication_result = stun_agent_indication(
-    agent, &indication_transaction, STUN_METHOD_BINDING, 0, nullptr);
-if (indication_result != STUN_RESULT_OK) {
-  // handle result
+  // STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE or STUN_RESULT_CALLBACK
 }
 
 void handle_event(stun_event_t const *event) {
   switch (event->type) {
   case STUN_EVENT_SEND: {
-    auto *p = (peer_t *)event->send.transaction->ctx;
-    auto const message = event->send.transaction->message;
-    sendto(socket, message.data, message.size, 0,
-           (struct sockaddr const *)&p->address, p->length);
+    stun_transaction_t const *t = event->send.transaction;
+    peer_t const *to = t->ctx;
+    sendto(socket, t->message.data, t->message.size, 0,
+           (struct sockaddr const *)&to->address, to->length);
     break;
   }
   case STUN_EVENT_RESPONSE: {
@@ -101,9 +83,6 @@ void handle_event(stun_event_t const *event) {
   }
   case STUN_EVENT_FAILURE:
     // event->failure.transaction timed out or got an unusable answer
-    break;
-  case STUN_EVENT_INDICATION:
-    // the server sent event->indication.message
     break;
   default:
     break;
@@ -133,16 +112,17 @@ while (running) {
 stun_agent_end(agent);
 ```
 
-Requests go out right away, and each is retransmitted as RFC 8489 has it
-until it's answered or fails 39.5 s after it was first sent.
-
-`example/` has a complete client using a UDP socket and `poll`.
+A request's first SEND comes from the next poll, without waiting for other
+requests. It's retransmitted as RFC 8489 has it until it's answered, or
+fails 39.5 s after it was first sent. `stun_agent_indication` sends an
+indication the same way, which gets one SEND and nothing else.
 
 ### Answering requests
 
 The agent passes on the requests it receives, and the application answers
-them. An answer comes out as a SEND like any other message, so its
-transaction's `ctx` says where it goes:
+them. A server receives with `recvfrom`, which tells it where each request
+came from, and the answer comes out of the next poll as a SEND like any
+other message:
 
 ```c
 case STUN_EVENT_REQUEST: {
@@ -158,30 +138,85 @@ case STUN_EVENT_REQUEST: {
   stun_result_t const answered = stun_agent_success_response(
       agent, &answer, &event->request.message, 1, &mapped);
   if (answered != STUN_RESULT_OK) {
-    // handle answered
+    // STUN_RESULT_INVALID or STUN_RESULT_NO_SPACE
   }
   break;
 }
 ```
 
-An answer's transaction, buffer and peer are in use until its SEND has
-been sent. The loop above can receive several requests before it polls,
-so there each answer needs its own. A server that polls after every
-datagram can reuse the same ones, as `example/server.c` does.
+A server that polls after every datagram, as `example/server.c` does, can
+use one transaction, buffer and peer for every answer. A loop like the one
+above, which receives everything waiting before it polls, needs them for
+each request it receives in between.
 
 To answer later, keep the client's address and a copy of
-`event->request.message`.
+`event->request.message`. The request's attributes can only be read until
+the next receive.
+
+### Transactions
+
+Every message goes out through a `stun_transaction_t` and a buffer the
+application owns. The send call builds the message into the buffer, and
+every SEND of it, retransmissions included, sends those bytes. The agent
+keeps the transaction until a request's RESPONSE or FAILURE, until an
+indication's or answer's SEND, or until it's canceled. After that the
+application initializes it again for its next message. `stun.h` has the
+details.
+
+The agent knows no addresses: a SEND names only the transaction, and the
+application decides where it goes. Pointing `ctx` at the destination, as
+above, is one way. Others are:
+
+- a socket connected to the only peer, which needs no lookup at all
+- the transaction embedded in the application's own struct, found from the
+  transaction's address with `offsetof`
+- a table keyed by the transaction's address
+
+The agent never reads `ctx`, so it can hold anything, or nothing.
+
+## Examples
+
+`example/` has three programs that use the library over a UDP socket. The
+client takes the server's address or hostname, with an optional port:
+
+```sh
+./build/example/stun-client stun.example.org
+./build/example/stun-client 192.0.2.1:3478
+```
+
+The second classifies the NAT in front of us. With one server it reports
+the mapped address, with two it asks both over the same socket and compares
+what they saw, the way RFC 3489 does. `-4` and `-6` pick the address family,
+without either it follows the servers:
+
+```sh
+./build/example/stun-nat stun.example.org
+./build/example/stun-nat -4 stun1.example.org stun2.example.org
+./build/example/stun-nat -6 '[2001:db8::1]:13478'
+```
+
+The third is a server that answers every Binding request with the address it
+came from, on port 3478 by default:
+
+```sh
+./build/example/stun-server
+./build/example/stun-server 34780
+```
 
 ## Building
 
 libstun needs a C23 compiler and CMake 3.23 or newer to build, or CMake 3.28
-with the tests. Applications only need C11 to include `byo/stun/stun.h`. CI builds with GCC 14 and Clang 20.
+with the tests. Applications only need C11 to include `byo/stun/stun.h`. CI
+builds with GCC 14 and Clang 20.
 
 ```sh
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build
 ```
+
+The examples are built too unless libstun is part of another project, or
+with `-DSTUN_BUILD_EXAMPLE=OFF`.
 
 The tests download [Unity] and run with AddressSanitizer and
 UndefinedBehaviorSanitizer. Without network access,
@@ -199,33 +234,6 @@ cmake --build build
 ```
 
 [pktc]: https://github.com/davidlwesten/pktc
-
-The example client takes the server's address or hostname, with an optional
-port:
-
-```sh
-./build/example/stun-client stun.example.org
-./build/example/stun-client 192.0.2.1:3478
-```
-
-The second example classifies the NAT in front of us. With one server it
-reports the mapped address, with two it asks both over the same socket and
-compares what they saw, the way RFC 3489 does. `-4` and `-6` pick the address
-family, without either it follows the servers:
-
-```sh
-./build/example/stun-nat stun.example.org
-./build/example/stun-nat -4 stun1.example.org stun2.example.org
-./build/example/stun-nat -6 '[2001:db8::1]:13478'
-```
-
-The third example is a server that answers every Binding request with the
-address it came from, on port 3478 by default:
-
-```sh
-./build/example/stun-server
-./build/example/stun-server 34780
-```
 
 ## License
 
