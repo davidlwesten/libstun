@@ -68,7 +68,7 @@ typedef struct stun_socket_address {
  * @brief The types of attribute we know
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
- * type.
+ * type. So far the agent can send SOFTWARE and XOR-MAPPED-ADDRESS.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
@@ -225,8 +225,7 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
 /**
  * @brief Free the agent
  *
- * Leaves the transactions and buffers lent to it untouched, after which the
- * caller may re-initialize and reuse them once its own sends of them are done,
+ * Takes the transactions lent to it out of flight and leaves them untouched,
  * see stun_transaction_t.
  */
 void stun_agent_end(stun_agent_t *agent);
@@ -235,8 +234,8 @@ void stun_agent_end(stun_agent_t *agent);
  * @brief When to send a request again
  *
  * Starts zeroed, with the first transmission due right away. After that the
- * client waits 500 ms, doubling every time, and gives up 8 s after the
- * seventh, 39.5 s after the first.
+ * agent waits 500 ms, doubling every time, and gives up 8 s after the seventh,
+ * 39.5 s after the first.
  */
 typedef struct stun_retransmit {
   /// Transmissions so far
@@ -246,97 +245,85 @@ typedef struct stun_retransmit {
 } stun_retransmit_t;
 
 /**
- * @brief A transaction lent by the caller to track a message being sent
+ * @brief A message the caller sends through the agent, with the agent's state
+ *        for it
  *
- * The caller allocates this and lends it to stun_agent_request,
- * stun_agent_indication or an answer call. The agent borrows it until the
- * request's last event (RESPONSE or FAILURE), until the SEND of an indication
- * or an answer, or until it's canceled. After that, message and its bytes stay
- * as the agent left them until the caller re-initializes or reuses the
- * transaction, so another thread can keep reading them until then. The caller
- * reuses a transaction only once its own sends of it are done, since a
- * RESPONSE can come while a retransmission is still waiting to be sent. An
- * in-flight transaction must stay where it is, neither moved nor copied, since
- * the agent links to it by address.
+ * The caller owns the transaction and the buffer bound to it, and lends both
+ * to a send call: stun_agent_request, stun_agent_indication,
+ * stun_agent_success_response or stun_agent_error_response. The call builds
+ * the message into the buffer, and the transaction is then in flight until
  *
- * Every field except ctx belongs to the agent; the caller must not change
- * them while the transaction is in flight. Lending a transaction to a second
- * agent while it's in flight is undefined.
+ * - a request's RESPONSE or FAILURE
+ * - an indication's or answer's one SEND
+ * - stun_agent_cancel or stun_agent_end
  *
- * Changing the buffer's bytes in flight breaks the contract and gives an
- * unspecified outcome, but nothing outside `message` is ever read or sent.
- * In practice an unreadable header ends it with STUN_FAILURE_TIMEOUT. Changing
- * the `message` member itself in flight is undefined.
+ * While it's in flight, the transaction must stay where it is, since the agent
+ * links to it by address, and only `ctx` may be changed. Changing the buffer's
+ * bytes gives an unspecified outcome, though nothing outside `message` is ever
+ * read or sent; changing any other member is undefined, and so is lending the
+ * transaction to a second agent. One buffer can't be bound to two transactions
+ * in flight at the same time.
+ *
+ * Once out of flight, `message` and its bytes stay as the agent left them, so
+ * a send still in progress (e.g. on another thread) can finish. The caller
+ * calls stun_transaction_init again before the next send call, but only once
+ * its own sends of the message are done: a request's RESPONSE can come while
+ * one of its retransmissions is still being sent.
+ *
+ * A send call that fails leaves the transaction as it was, but the buffer's
+ * bytes unspecified.
  */
 typedef struct stun_transaction {
-  /// The caller's own context. The agent never reads or writes this; the
-  /// caller may change it at any time.
+  /// The caller's own. The agent never reads or writes it, and the caller may
+  /// change it at any time.
   void *ctx;
-  /// Links transactions in flight, used by the agent
+  /// Links the transactions in flight, used by the agent
   struct stun_transaction *next;
   stun_retransmit_t retransmit;
-  /// The space to build into after stun_transaction_init and the built message
-  /// after a successful send call. The caller may read it (and sends from it);
-  /// only init and the agent write it.
+  /// The buffer after stun_transaction_init, the built message after a
+  /// successful send call. The caller may read it; only stun_transaction_init
+  /// and the agent write it.
   stun_view_t message;
 } stun_transaction_t;
 
 /**
- * @brief Initialize a transaction for use
+ * @brief Prepare a transaction for a send call
  *
- * Sets `message` to `buffer` and sets `ctx`, zeroing the rest. Call before a
- * transaction's first use; may be called again to rebind, but only while the
- * transaction isn't in flight.
- *
- * No attribute value passed to a send call may point into this buffer, since
- * building copies the values into it. Binding one buffer to two transactions
- * that are in flight at the same time is undefined.
+ * Sets `message` to `buffer` and stores `ctx`, zeroing the rest. Call it
+ * before every send call, never while the transaction is in flight, see
+ * stun_transaction_t.
  *
  * @param[out] transaction The transaction to initialize
- * @param[in]  buffer      The buffer to bind to this transaction
- * @param[in]  ctx         The caller's context, stored for the caller's use
+ * @param[in]  buffer      The space to build the message into
+ * @param[in]  ctx         Stored in `ctx` for the caller
  */
 void stun_transaction_init(stun_transaction_t *transaction,
                            stun_view_t buffer,
                            void *ctx);
 
 /**
- * @brief Send a request with its attributes
+ * @brief Send a request
  *
- * Answered by STUN_EVENT_RESPONSE or STUN_EVENT_FAILURE. Requests go out right
- * away, without waiting for each other. The attributes are sent in the order
- * they're given and borrowed for the call only. No attribute value may point
- * into the transaction's buffer, since building copies the values into it.
+ * Builds the request with a new random transaction ID. The next poll gives its
+ * first SEND, and it's retransmitted until a RESPONSE or FAILURE ends it, see
+ * stun_retransmit_t. Requests don't wait for each other.
  *
- * A send call builds into `message` as it stands, so the caller re-initializes
- * before reusing a transaction; without that, a larger message gets
- * STUN_RESULT_NO_SPACE. The message is built into `transaction->message` once,
- * and on success only `message.size` (the built length), the link and the
- * retransmit state are set. STUN_EVENT_SEND carries only the transaction;
- * send `transaction->message` for the first send and every retransmission.
- * The agent borrows the transaction until the request's last event or its
- * cancellation. After that, message and its bytes stay as the agent left them
- * until the caller re-initializes or reuses the transaction, so an asynchronous
- * sender can keep reading them until then.
+ * The attributes are sent in the order given and only read during the call,
+ * and none may point into the transaction's buffer, since building copies them
+ * into it. See stun_transaction_t for how the transaction and its buffer are
+ * lent.
  *
- * Binding one buffer to two transactions that are in flight at the same time
- * is undefined.
+ * @param[in]     agent       The agent to send through
+ * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in]     method      The request's method
+ * @param[in]     count       How many attributes, 0 with `attributes` null
+ * @param[in]     attributes  The attributes to send
  *
- * On any error the view is unchanged (its bytes unspecified).
- *
- * The application should poll the agent afterwards, see stun_agent_poll.
- *
- * @param[in]     agent         The agent to ask
- * @param[in,out] transaction   An initialized transaction to track this request
- * @param[in]     method        A method, e.g. STUN_METHOD_BINDING
- * @param[in]     count         How many of `attributes` to send, which may be 0
- *                              with `attributes` null
- * @param[in]     attributes    The attributes, in the order they're sent
- *
- * @returns STUN_RESULT_OK on success, otherwise:
+ * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, or contains an attribute type it can't build
- *          - STUN_RESULT_NO_SPACE: the message doesn't fit in provided buffer
+ *            agent, or an attribute is one the agent can't build
+ *          - STUN_RESULT_NO_SPACE: the request doesn't fit in the transaction's
+ *            buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
 STUN_NODISCARD stun_result_t
@@ -347,48 +334,19 @@ stun_agent_request(stun_agent_t *agent,
                    stun_attribute_t const attributes[]);
 
 /**
- * @brief Send an indication with its attributes
+ * @brief Send an indication
  *
- * An indication is sent once and never retransmitted: a later poll emits
- * STUN_EVENT_SEND for it once, naming `transaction`. Messages that haven't
- * been sent yet come out in call order, ahead of any retransmission that's
- * due. Nothing else ever comes of an indication, no RESPONSE or FAILURE,
- * unless its buffer is changed in flight, see stun_transaction_t.
+ * As stun_agent_request, but the indication gets one SEND and nothing else:
+ * no retransmission, RESPONSE or FAILURE. Canceling it before that SEND means
+ * it isn't sent.
  *
- * A send call builds into `message` as it stands, so the caller re-initializes
- * before reusing a transaction; without that, a larger message gets
- * STUN_RESULT_NO_SPACE. The message is built into `transaction->message` once,
- * as for stun_agent_request. No attribute value may point into the
- * transaction's buffer, since building copies the values into it.
+ * @param[in]     agent       The agent to send through
+ * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in]     method      The indication's method
+ * @param[in]     count       How many attributes, 0 with `attributes` null
+ * @param[in]     attributes  The attributes to send
  *
- * The agent borrows the transaction only until its SEND: once the application
- * has sent the message, the transaction and buffer are the application's
- * again. After that, message and its bytes stay as the agent left them until
- * the caller re-initializes or reuses the transaction, so an asynchronous
- * sender can keep reading them until then. Cancelling the transaction before
- * the poll that returns its SEND means nothing is sent.
- *
- * Binding one buffer to two transactions that are in flight at the same time
- * is undefined.
- *
- * On any error the view is unchanged (its bytes unspecified).
- *
- * The application should poll the agent afterwards, see stun_agent_poll.
- *
- * @param[in]     agent         The agent to ask
- * @param[in,out] transaction   An initialized transaction to carry this
- *                              indication
- * @param[in]     method        A method, e.g. STUN_METHOD_BINDING
- * @param[in]     count         How many of `attributes` to send, which may be 0
- *                              with `attributes` null
- * @param[in]     attributes    The attributes, in the order they're sent
- *
- * @returns STUN_RESULT_OK on success, otherwise the same categories as
- * stun_agent_request:
- *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, or an attribute type it can't build
- *          - STUN_RESULT_NO_SPACE: the message doesn't fit in provided buffer
- *          - STUN_RESULT_CALLBACK: the RNG failed
+ * @returns As stun_agent_request
  */
 STUN_NODISCARD stun_result_t
 stun_agent_indication(stun_agent_t *agent,
@@ -400,45 +358,26 @@ stun_agent_indication(stun_agent_t *agent,
 /**
  * @brief Answer a received request with a success response
  *
- * Builds the answer over `request`'s transaction ID and method, so a request
- * can be answered later from a copy of its message. The attributes are sent
- * in the order they're given and borrowed for the call only; the agent
- * doesn't check that they make a valid answer (e.g. that a Binding success
- * has an XOR-MAPPED-ADDRESS). No attribute value may point into the
- * transaction's buffer, since building copies the values into it.
+ * Builds the answer with `request`'s method and transaction ID, so a kept copy
+ * of the request's message answers it as well as the event's own. The agent
+ * doesn't check that the attributes make a valid answer, e.g. that a Binding
+ * success response has an XOR-MAPPED-ADDRESS.
  *
- * Like an indication, the answer is sent once and never retransmitted: a
- * later poll emits STUN_EVENT_SEND for it once, naming `transaction`. The
- * agent borrows the transaction only until its SEND: once the application has
- * sent the message, the transaction and buffer are the application's again.
- * Cancelling the transaction before the poll that returns its SEND means
- * nothing is sent; a lost answer is asked for again by the client's
- * retransmission.
+ * Like an indication, the answer gets one SEND and is never retransmitted: if
+ * it's lost, the client retransmits its request. The attributes are passed as
+ * for stun_agent_request.
  *
- * A send call builds into `message` as it stands, so the caller re-initializes
- * before reusing a transaction; without that, a larger message gets
- * STUN_RESULT_NO_SPACE. The message is built into `transaction->message`
- * once, as for stun_agent_request.
+ * @param[in]     agent       The agent to send through
+ * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in]     request     The received request to answer
+ * @param[in]     count       How many attributes, 0 with `attributes` null
+ * @param[in]     attributes  The attributes to send
  *
- * Binding one buffer to two transactions that are in flight at the same time
- * is undefined.
- *
- * On any error the view is unchanged (its bytes unspecified).
- *
- * The application should poll the agent afterwards, see stun_agent_poll.
- *
- * @param[in]     agent         The agent to ask
- * @param[in,out] transaction   An initialized transaction to carry this answer
- * @param[in]     request       The received request to answer
- * @param[in]     count         How many of `attributes` to send, which may be 0
- *                              with `attributes` null
- * @param[in]     attributes    The attributes, in the order they're sent
- *
- * @returns STUN_RESULT_OK on success, otherwise:
+ * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, `request` isn't a request, or contains an attribute type it
- *            can't build
- *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the provided
+ *            agent, `request` isn't a request, or an attribute is one the
+ *            agent can't build
+ *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the transaction's
  *            buffer
  */
 STUN_NODISCARD stun_result_t
@@ -451,17 +390,15 @@ stun_agent_success_response(stun_agent_t *agent,
 /**
  * @brief Answer a received request with an error response
  *
- * As stun_agent_success_response, with STUN_CLASS_ERROR instead.
+ * As stun_agent_success_response, with an error response instead.
  *
- * @param[in]     agent         The agent to ask
- * @param[in,out] transaction   An initialized transaction to carry this answer
- * @param[in]     request       The received request to answer
- * @param[in]     count         How many of `attributes` to send, which may be 0
- *                              with `attributes` null
- * @param[in]     attributes    The attributes, in the order they're sent
+ * @param[in]     agent       The agent to send through
+ * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in]     request     The received request to answer
+ * @param[in]     count       How many attributes, 0 with `attributes` null
+ * @param[in]     attributes  The attributes to send
  *
- * @returns STUN_RESULT_OK on success, otherwise the same categories as
- * stun_agent_success_response
+ * @returns As stun_agent_success_response
  */
 STUN_NODISCARD stun_result_t
 stun_agent_error_response(stun_agent_t *agent,
@@ -471,15 +408,12 @@ stun_agent_error_response(stun_agent_t *agent,
                           stun_attribute_t const attributes[]);
 
 /**
- * @brief Cancel a transaction, stopping it from getting any more events
+ * @brief Take a transaction out of flight
  *
- * Unlinks the transaction from the agent's list. After this call, the
- * transaction gets no more events (no RESPONSE, FAILURE, or retransmissions),
- * and both the transaction and its buffer may be re-initialized and reused
- * once the caller's own sends of them are done, see stun_transaction_t.
- * Does nothing if the transaction isn't in flight.
+ * Nothing more of it is sent and it gets no more events. Does nothing if it
+ * isn't in flight. See stun_transaction_t for when it can be reused.
  *
- * @param[in]     agent       The agent managing the transaction
+ * @param[in]     agent       The agent the transaction was lent to
  * @param[in,out] transaction The transaction to cancel
  */
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
@@ -503,16 +437,16 @@ typedef enum stun_failure {
  */
 typedef struct stun_event {
   enum {
-    /// Send the message described by `send`, a request, an indication or an
-    /// answer, where the transaction goes (e.g. as its ctx records)
+    /// Send `send.transaction->message`, a request's first transmission or a
+    /// retransmission, an indication or an answer, to wherever the
+    /// application sends that transaction
     STUN_EVENT_SEND = 0,
-    /// The server answered request `response.transaction` with
-    /// `response.message`
+    /// Request `response.transaction` got `response.message`
     STUN_EVENT_RESPONSE,
     /// Request `failure.transaction` ended without a response for
     /// `failure.reason`
     STUN_EVENT_FAILURE,
-    /// A peer sent `indication.message`, which answers nothing
+    /// A peer sent `indication.message`
     STUN_EVENT_INDICATION,
     /// A peer sent `request.message`; answer it with
     /// stun_agent_success_response or stun_agent_error_response. Every copy
@@ -521,9 +455,8 @@ typedef struct stun_event {
   } type;
   union {
     struct {
-      /// Send `transaction->message`. For a request, if sending fails it's fine
-      /// to just drop it, the retransmission is already scheduled. A failed
-      /// indication or answer send is lost.
+      /// If sending fails, a request's retransmission is already scheduled; an
+      /// indication or answer is lost
       stun_transaction_t *transaction;
     } send;
     struct {
@@ -555,46 +488,43 @@ typedef struct stun_optional_event {
 /**
  * @brief Advance the agent and get the next event
  *
- * Returns STUN_EVENT_SEND, STUN_EVENT_FAILURE for a request nobody answered,
- * or nothing when there's nothing to do. Call this until it returns nothing
- * whenever something happens: a datagram arrived, the deadline passed or a
- * message was queued. Then wait until stun_agent_deadline or the next
- * datagram.
- *
- * A SEND's `transaction->message` stays as the agent left it until the caller
- * re-initializes or reuses the transaction, see stun_transaction_t.
+ * Returns STUN_EVENT_SEND, or STUN_EVENT_FAILURE for a request nobody answered.
+ * Messages not sent yet come first, in the order of their send calls, then
+ * whatever is due. Call this until it returns nothing whenever something
+ * happens: a send call, a datagram or the deadline passing. Then wait until
+ * stun_agent_deadline or the next datagram.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time
  *
- * @returns The next event to handle, or nothing if there's nothing to do
+ * @returns The next event, or nothing if there's nothing to do
  */
 STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
                                                      stun_time_ms_t now);
 
 /**
- * @brief Hand a received datagram to the agent and get back its event
+ * @brief Hand a received datagram to the agent and get its event
  *
- * Returns STUN_EVENT_REQUEST for a valid request, STUN_EVENT_RESPONSE,
- * STUN_EVENT_INDICATION, or STUN_EVENT_FAILURE for a response that can't be
- * used. Empty if the datagram is ignored (not STUN, an invalid indication or
- * request, not answering a request in flight, etc.). Responses are matched by
- * transaction ID whatever their source; the first answer to a request decides
- * it.
+ * Gives STUN_EVENT_REQUEST or STUN_EVENT_INDICATION for a valid request or
+ * indication, STUN_EVENT_RESPONSE for an answer to a request in flight, or
+ * STUN_EVENT_FAILURE if that answer can't be used. Anything else is ignored:
+ * not STUN, an invalid request or indication, or an answer to no request in
+ * flight. Answers are matched by transaction ID alone, whatever their source,
+ * and the first one ends the request.
  *
- * May be called any number of times before polling, and at any time. The
- * event's attributes can be read until the next stun_agent_receive or
- * stun_agent_end on that agent, and only while `data` is kept, since they
- * point into it. Polling doesn't affect them.
- *
- * Receive everything there is before polling, so that a response already there
+ * May be called at any time, any number of times between polls. Receive every
+ * datagram that's waiting before polling, so that an answer already there
  * isn't failed for its deadline.
  *
- * @param[in] agent The agent to update
+ * The event's attributes point into `data`: they can be read while `data` is
+ * kept and until the next stun_agent_receive or stun_agent_end on this agent.
+ * Polling doesn't affect them.
+ *
+ * @param[in] agent The agent to hand it to
  * @param[in] size  The size of `data`
  * @param[in] data  The datagram's payload
  *
- * @returns The event the datagram gives, or empty if it's ignored
+ * @returns The datagram's event, or nothing if it's ignored
  */
 STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
                                                         size_t size,
