@@ -8,10 +8,11 @@ C23.
 STUN lets a host behind a NAT ask a server on the other side which address
 and port its packets come from. Any STUN agent can be the client in one
 exchange and the server in the next, and this library is meant to be either.
-So far it takes the client's role: it builds requests, retransmits them and
-tells the application how the server answered.
+The agent builds requests, retransmits them and tells the application how
+they were answered, and passes on the requests it receives for the
+application to answer.
 
-It sends Binding requests over UDP and reports the mapped address.
+So far it knows Binding, over UDP.
 
 [RFC 8489]: https://www.rfc-editor.org/rfc/rfc8489
 
@@ -137,6 +138,40 @@ until it's answered or fails 39.5 s after it was first sent.
 
 `example/` has a complete client using a UDP socket and `poll`.
 
+### Answering requests
+
+The agent passes on the requests it receives, and the application answers
+them. An answer comes out as a SEND like any other message, so its
+transaction's `ctx` says where it goes:
+
+```c
+case STUN_EVENT_REQUEST: {
+  // client is the peer_t that recvfrom filled in
+  stun_attribute_t const mapped = {
+      .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+      .xor_mapped_address = {/* the client's address and port */},
+  };
+  stun_transaction_init(&answer,
+                        (stun_view_t){.size = sizeof(answer_buffer),
+                                      .data = answer_buffer},
+                        &client);
+  stun_result_t const answered = stun_agent_success_response(
+      agent, &answer, &event->request.message, 1, &mapped);
+  if (answered != STUN_RESULT_OK) {
+    // handle answered
+  }
+  break;
+}
+```
+
+An answer's transaction, buffer and peer are in use until its SEND has
+been sent. The loop above can receive several requests before it polls,
+so there each answer needs its own. A server that polls after every
+datagram can reuse the same ones, as `example/server.c` does.
+
+To answer later, keep the client's address and a copy of
+`event->request.message`.
+
 ## Building
 
 libstun needs a C23 compiler and CMake 3.23 or newer to build, or CMake 3.28
@@ -182,6 +217,14 @@ family, without either it follows the servers:
 ./build/example/stun-nat stun.example.org
 ./build/example/stun-nat -4 stun1.example.org stun2.example.org
 ./build/example/stun-nat -6 '[2001:db8::1]:13478'
+```
+
+The third example is a server that answers every Binding request with the
+address it came from, on port 3478 by default:
+
+```sh
+./build/example/stun-server
+./build/example/stun-server 34780
 ```
 
 ## License
