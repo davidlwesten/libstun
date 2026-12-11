@@ -23,9 +23,10 @@ stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
   };
 }
 
-stun_attribute_write_result_t stun_attribute_build_software(stun_const_view_t value,
-                                                            size_t cap,
-                                                            uint8_t buf[cap]) {
+stun_attribute_write_result_t
+stun_attribute_build_software(stun_const_view_t value,
+                              size_t cap,
+                              uint8_t buf[]) {
   size_t written = 0;
   struct stun_wire_software const software = {
       .description = {.ptr = value.data, .len = value.size},

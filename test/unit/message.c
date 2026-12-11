@@ -113,6 +113,78 @@ static void test_message_build_software() {
   TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
 }
 
+static stun_attribute_t xor_mapped(stun_ip_address_t const *addr,
+                                   stun_port_t port) {
+  return (stun_attribute_t){
+      .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+      .xor_mapped_address = {.ip = *addr, .port = port},
+  };
+}
+
+static void test_message_build_xor_mapped_address_ipv4() {
+  uint8_t buffer[64];
+  stun_ip_address_t const ip = {
+      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 192, 0, 2, 1}};
+  auto const attribute = xor_mapped(&ip, 32853);
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &attribute));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  TEST_ASSERT_EQUAL_size_t(40, builder.size);
+
+  // a header, the RFC's IPv4 sample address and port, and a FINGERPRINT
+  uint8_t const expected[] = {
+      SUCCESS(20), 0x00, 0x20, 0x00, 0x08, 0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12,
+      0xA6,        0x43, 0x80, 0x28, 0x00, 0x04, 0x7D, 0x28, 0x1F, 0x59,
+  };
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
+}
+
+static void test_message_build_xor_mapped_address_ipv6() {
+  uint8_t buffer[64];
+  stun_ip_address_t const ip = {{0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78,
+                                 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                 0x77}};
+  auto const attribute = xor_mapped(&ip, 32853);
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &attribute));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  TEST_ASSERT_EQUAL_size_t(52, builder.size);
+
+  // a header, the RFC's IPv6 sample address and port, and a FINGERPRINT
+  uint8_t const expected[] = {
+      SUCCESS(32), 0x00, 0x20, 0x00, 0x14, 0x00, 0x02, 0xA1, 0x47, 0x01, 0x13,
+      0xA9,        0xFA, 0xA5, 0xD3, 0xF1, 0x79, 0xBC, 0x25, 0xF4, 0xB5, 0xBE,
+      0xD2,        0xB9, 0xD9, 0x80, 0x28, 0x00, 0x04, 0x68, 0xD5, 0xC9, 0x50,
+  };
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
+}
+
+static void test_message_build_xor_mapped_address_that_doesnt_fit() {
+  // one byte too small for the attribute's header and its IPv6 value
+  uint8_t buffer[43];
+  stun_ip_address_t const ip = {{0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78,
+                                 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                 0x77}};
+  auto const attribute = xor_mapped(&ip, 32853);
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_NO_SPACE,
+                    stun_message_builder_write(&builder, &attribute));
+
+  // the builder is unchanged
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
+}
+
 static void test_message_build_write_rejects_unsupported_types() {
   uint8_t buffer[28];
   auto builder = stun_message_builder_begin(
@@ -166,6 +238,23 @@ static void test_message_build_write_rejects_what_doesnt_fit() {
       STUN_METHOD_BINDING, &transaction_id);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_NO_SPACE,
                     stun_message_builder_write(&builder, &software));
+
+  // room for the attribute's header and nothing else
+  uint8_t header_only[24];
+  builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(header_only), .data = header_only},
+      STUN_CLASS_REQUEST, STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_NO_SPACE,
+                    stun_message_builder_write(&builder, &software));
+
+  stun_ip_address_t const ip = {
+      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 192, 0, 2, 1}};
+  auto const xor = xor_mapped(&ip, 32853);
+  builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(header_only), .data = header_only},
+      STUN_CLASS_REQUEST, STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_NO_SPACE,
+                    stun_message_builder_write(&builder, &xor));
 }
 
 static void test_message_build_rejects_a_message_that_doesnt_fit() {
@@ -329,6 +418,9 @@ void message_tests() {
   RUN_TEST(test_message_build);
   RUN_TEST(test_message_build_interleaves_class_and_method);
   RUN_TEST(test_message_build_software);
+  RUN_TEST(test_message_build_xor_mapped_address_ipv4);
+  RUN_TEST(test_message_build_xor_mapped_address_ipv6);
+  RUN_TEST(test_message_build_xor_mapped_address_that_doesnt_fit);
   RUN_TEST(test_message_build_write_rejects_unsupported_types);
   RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);
   RUN_TEST(test_message_build_rejects_a_message_that_doesnt_fit);

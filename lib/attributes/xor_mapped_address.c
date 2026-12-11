@@ -82,3 +82,32 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
           },
   };
 }
+
+stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
+    stun_socket_address_t const *address,
+    stun_transaction_id_t const *transaction_id,
+    size_t cap,
+    uint8_t buf[]) {
+  uint8_t key[XOR_KEY_SIZE];
+  fill_xor_key(transaction_id, key);
+
+  // the port is XORed with the cookie's first half
+  struct stun_wire_xor_mapped_address wire = {
+      .port = address->port ^ (uint16_t)(STUN_WIRE_MAGIC_COOKIE >> 16),
+  };
+
+  if (memcmp(address->ip.addr, IPV4_MAPPED_PREFIX,
+             sizeof(IPV4_MAPPED_PREFIX)) == 0) {
+    wire.family = STUN_WIRE_FAMILY_IPV4;
+    xor_bytes(IPV4_SIZE, wire.address.ipv4.addr,
+              address->ip.addr + sizeof(IPV4_MAPPED_PREFIX), key);
+  } else {
+    wire.family = STUN_WIRE_FAMILY_IPV6;
+    xor_bytes(IPV6_SIZE, wire.address.ipv6.addr, address->ip.addr, key);
+  }
+
+  size_t written = 0;
+  auto const status =
+      stun_wire_xor_mapped_address_encode(&wire, buf, cap, &written);
+  return (stun_attribute_write_result_t){.status = status, .written = written};
+}

@@ -58,7 +58,28 @@ typedef struct stun_attribute_write_result {
  *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
  */
 stun_attribute_write_result_t
-stun_attribute_build_software(stun_const_view_t value, size_t cap, uint8_t buf[cap]);
+stun_attribute_build_software(stun_const_view_t value,
+                              size_t cap,
+                              uint8_t buf[]);
+
+/**
+ * @brief Build an XOR-MAPPED-ADDRESS's value, which the message's transaction
+ *        ID partly hides
+ *
+ * An IPv4-mapped address goes out as IPv4, any other as IPv6.
+ *
+ * @param[in]  address        The mapped address and port
+ * @param[in]  transaction_id The transaction ID of the message it goes into
+ * @param[in]  cap            The size of `buf`
+ * @param[out] buf            Where the value goes
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ */
+stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
+    stun_socket_address_t const *address,
+    stun_transaction_id_t const *transaction_id,
+    size_t cap,
+    uint8_t buf[]);
 
 /**
  * @brief Parse a FINGERPRINT, which has to match the message up to it

@@ -209,9 +209,23 @@ stun_message_builder_write(stun_message_builder_t *builder,
     status = built.status;
     written = built.written;
     break;
+  case STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS: {
+    type = STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS;
+    // the address is XORed with a key that includes the transaction ID of the
+    // message being built, which is already in the buffer's header
+    stun_message_t message;
+    if (!stun_message_read_header(buffer.data, &message)) {
+      return STUN_MESSAGE_BUILDER_UNSUPPORTED;
+    }
+
+    auto const xor_built = stun_attribute_build_xor_mapped_address(
+        &attribute->xor_mapped_address, &message.transaction_id, room, value);
+    status = xor_built.status;
+    written = xor_built.written;
+    break;
+  }
   case STUN_ATTRIBUTE_UNKNOWN:
   case STUN_ATTRIBUTE_ERROR_CODE:
-  case STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS:
   case STUN_ATTRIBUTE_FINGERPRINT:
     return STUN_MESSAGE_BUILDER_UNSUPPORTED;
   }
