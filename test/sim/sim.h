@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 
+#include "agent_server.h"
 #include "client.h"
 #include "network.h"
 #include "observer.h"
@@ -28,6 +29,7 @@ typedef struct sim {
   sim_client_t client;
   sim_observer_t observer;
   sim_server_t server;
+  sim_agent_server_t agent_server;
   sim_network_t network;
 
   uint8_t received_bytes[SIM_MAX_DATAGRAM_SIZE];
@@ -45,7 +47,13 @@ void sim_run_scenario(sim_scenario_t scenario, uint64_t seeds);
 
 void sim_start(sim_t *sim);
 
+void sim_start_with_agent_server(sim_t *sim);
+
 void sim_run_for(sim_t *sim, sim_duration_ms_t duration);
+
+void sim_hold(sim_t *sim);
+
+void sim_answer(sim_t *sim);
 
 void sim_set_faults(sim_t *sim, sim_random_faults_config_t config);
 

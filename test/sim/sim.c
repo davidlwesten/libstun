@@ -56,7 +56,7 @@ static void print_trace(sim_t const *sim) {
 static void count_event(sim_t *sim) {
   TEST_ASSERT_LESS_THAN_size_t_MESSAGE(
       MAX_EVENTS_PER_RUN, sim->events_this_run,
-      "the client keeps producing events without time passing");
+      "events keep coming without time passing");
   ++sim->events_this_run;
 }
 
@@ -153,8 +153,28 @@ static void on_client_cancelled(void *ctx, stun_transaction_t *transaction) {
   sim_observer_on_cancel(&sim->observer, transaction);
 }
 
+static void on_agent_server_send(void *ctx, stun_transaction_t *transaction) {
+  sim_t *sim = ctx;
+  count_event(sim);
+  auto const message = transaction->message;
+  trace(sim, "agent server sent %zu bytes", message.size);
+  if (!sim_network_send(&sim->network, sim->now, SIM_ENDPOINT_CLIENT,
+                        message.size, message.data)) {
+    trace(sim, "network lost the agent server's datagram");
+  }
+}
+
 static void
 deliver_to_server(sim_t *sim, size_t size, uint8_t const data[size]) {
+  if (sim->agent_server.agent) {
+    trace(sim, "agent server got %zu bytes", size);
+    memcpy(sim->received_bytes, data, size);
+    sim_agent_server_receive(&sim->agent_server, size, sim->received_bytes,
+                             sim->now);
+    memset(sim->received_bytes, 0xFF, sizeof(sim->received_bytes));
+    return;
+  }
+
   size_t reply_size = 0;
   uint8_t reply[SIM_RESPONSE_MAX_SIZE];
   sim_server_on_datagram(&sim->server, size, data, &reply_size, reply);
@@ -221,6 +241,10 @@ void sim_run_scenario(sim_scenario_t scenario, uint64_t seeds) {
     auto const passed = run_protected(&sim, scenario);
     if (!passed || seed == 1) {
       print_trace(&sim);
+    }
+
+    if (sim.agent_server.agent) {
+      sim_agent_server_end(&sim.agent_server);
     }
 
     if (sim.client.agent) {
@@ -303,11 +327,32 @@ sim_network_stats_t sim_network_stats(sim_t const *sim) {
   return sim->network.stats;
 }
 
+void sim_start_with_agent_server(sim_t *sim) {
+  sim_start(sim);
+  TEST_ASSERT_TRUE(sim_agent_server_start(
+      &sim->agent_server, SERVER_SOURCE,
+      (stun_rng_t){.fill = rng_fill, .ctx = sim}, on_agent_server_send, sim));
+}
+
+void sim_hold(sim_t *sim) { sim_agent_server_hold(&sim->agent_server); }
+
+void sim_answer(sim_t *sim) {
+  sim_agent_server_answer(&sim->agent_server, sim->now);
+}
+
 void sim_assert_idle(sim_t const *sim) {
   TEST_ASSERT_EQUAL_size_t_MESSAGE(0, sim_network_in_flight(&sim->network),
                                    "datagrams in flight");
   TEST_ASSERT_FALSE_MESSAGE(sim->deadline.has_value,
                             "the client still has something scheduled");
+
+  if (sim->agent_server.agent) {
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(0, sim->agent_server.kept_count,
+                                     "the agent server still holds requests");
+    TEST_ASSERT_FALSE_MESSAGE(
+        stun_agent_deadline(sim->agent_server.agent).has_value,
+        "the agent server has something scheduled");
+  }
 }
 
 stun_transaction_t *sim_binding(sim_t *sim) {

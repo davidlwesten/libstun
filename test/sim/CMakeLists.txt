@@ -1,10 +1,12 @@
 stun_add_test_executable(sim_tests
+  agent_server.c
   client.c
   client_scenarios.c
   main.c
   network.c
   observer.c
   server.c
+  server_scenarios.c
   sim.c
 )
 
