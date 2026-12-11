@@ -31,7 +31,7 @@ typedef struct stun_optional_time_ms {
 } stun_optional_time_ms_t;
 
 /**
- * @brief A buffer the caller lends to the library, which reads from it
+ * @brief Read-only bytes in a buffer the caller owns
  *
  * Whatever hands them out says which buffer they point into, and how long
  * they're valid.

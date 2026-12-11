@@ -73,9 +73,9 @@ typedef struct stun_message_builder {
 /**
  * @brief Start writing a message, which leaves its buffer holding the header
  *
- * @param[in] buffer         At least STUN_WIRE_HEADER_MIN_SIZE (20) bytes. More
- * than the header's 16-bit length field can describe is only used up to that
- * limit
+ * @param[in] buffer         At least STUN_WIRE_HEADER_MIN_SIZE (20) bytes.
+ *                           More than the header's 16-bit length field can
+ *                           describe is only used up to that limit
  * @param[in] message_class  The message's class
  * @param[in] method         A method libstun knows
  * @param[in] transaction_id The message's transaction ID
