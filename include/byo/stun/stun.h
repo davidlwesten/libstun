@@ -31,12 +31,12 @@ typedef struct stun_optional_time_ms {
 } stun_optional_time_ms_t;
 
 /**
- * @brief Bytes in a buffer the library doesn't own
+ * @brief A buffer the caller lends to the library, which reads from it
  *
- * Whatever hands them out says which buffer they point into, and so how long
+ * Whatever hands them out says which buffer they point into, and how long
  * they're valid.
  */
-typedef struct stun_bytes {
+typedef struct stun_const_view {
   size_t size;
   uint8_t const *data;
 } stun_const_view_t;
@@ -47,7 +47,7 @@ typedef struct stun_bytes {
  * The function that takes it says how long the library keeps referring to it,
  * and the caller must keep it alive until then.
  */
-typedef struct stun_buffer {
+typedef struct stun_view {
   size_t size;
   uint8_t *data;
 } stun_view_t;
@@ -121,21 +121,6 @@ typedef struct stun_attribute_iterator stun_attribute_iterator_t;
 stun_optional_attribute_t
 stun_attribute_next(stun_attribute_iterator_t *iterator);
 
-typedef struct stun_transaction_id {
-  uint8_t bytes[12];
-} stun_transaction_id_t;
-
-typedef enum stun_method_type {
-  STUN_METHOD_BINDING,
-} stun_method_type_t;
-
-typedef enum stun_class {
-  STUN_CLASS_REQUEST = 0,
-  STUN_CLASS_INDICATION = 1,
-  STUN_CLASS_SUCCESS = 2,
-  STUN_CLASS_ERROR = 3,
-} stun_class_t;
-
 /**
  * @brief The error codes RFC 8489 defines
  *
@@ -149,6 +134,21 @@ enum {
   STUN_ERROR_CODE_STALE_NONCE = 438,
   STUN_ERROR_CODE_SERVER_ERROR = 500,
 };
+
+typedef enum stun_method_type {
+  STUN_METHOD_BINDING,
+} stun_method_type_t;
+
+typedef enum stun_class {
+  STUN_CLASS_REQUEST = 0,
+  STUN_CLASS_INDICATION = 1,
+  STUN_CLASS_SUCCESS = 2,
+  STUN_CLASS_ERROR = 3,
+} stun_class_t;
+
+typedef struct stun_transaction_id {
+  uint8_t bytes[12];
+} stun_transaction_id_t;
 
 /**
  * @brief What a message is, without its attributes
@@ -335,10 +335,8 @@ void stun_transaction_init(stun_transaction_t *transaction,
  *
  * @returns STUN_RESULT_OK on success, otherwise:
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, or an attribute type it can't build
- *          - STUN_RESULT_NO_SPACE: the message doesn't fit in
- *            `transaction->message` (the whole buffer only right after
- *            stun_transaction_init)
+ *            agent, or contains an attribute type it can't build
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in provided buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
 STUN_NODISCARD stun_result_t
@@ -389,9 +387,7 @@ stun_agent_request(stun_agent_t *agent,
  * stun_agent_request:
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
  *            agent, or an attribute type it can't build
- *          - STUN_RESULT_NO_SPACE: the message doesn't fit in
- *            `transaction->message` (the whole buffer only right after
- *            stun_transaction_init)
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in provided buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
 STUN_NODISCARD stun_result_t
@@ -440,11 +436,10 @@ stun_agent_indication(stun_agent_t *agent,
  *
  * @returns STUN_RESULT_OK on success, otherwise:
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, `request` isn't a request, or an attribute type it can't
- *            build
- *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in
- *            `transaction->message` (the whole buffer only right after
- *            stun_transaction_init)
+ *            agent, `request` isn't a request, or contains an attribute type it
+ *            can't build
+ *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the provided
+ *            buffer
  */
 STUN_NODISCARD stun_result_t
 stun_agent_success_response(stun_agent_t *agent,
