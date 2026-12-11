@@ -244,8 +244,8 @@ typedef struct stun_retransmit {
  *
  * The caller allocates this and lends it to stun_agent_request or
  * stun_agent_indication. The agent borrows the transaction until the request's
- * last event (RESPONSE or FAILURE) or its cancellation, or until the poll after
- * its SEND for an indication. After that, message and its bytes stay as the
+ * last event (RESPONSE or FAILURE) or its cancellation, or once an indication's
+ * SEND has been sent. After that, message and its bytes stay as the
  * agent left them until the caller re-initializes or reuses the transaction,
  * so another thread can keep reading them until then. The caller reuses a
  * transaction only once its own sends of it are done, since a RESPONSE can come
@@ -358,11 +358,12 @@ stun_agent_request(stun_agent_t *agent,
  * as for stun_agent_request. No attribute value may point into the
  * transaction's buffer, since building copies the values into it.
  *
- * The agent borrows the transaction until the poll after its SEND. After that,
- * message and its bytes stay as the agent left them until the caller
- * re-initializes or reuses the transaction, so an asynchronous sender can keep
- * reading them until then. Cancelling the transaction before the poll that
- * returns its SEND means nothing is sent.
+ * The agent borrows the transaction only until its SEND: once the application
+ * has sent the message, the transaction and buffer are the application's
+ * again. After that, message and its bytes stay as the agent left them until
+ * the caller re-initializes or reuses the transaction, so an asynchronous
+ * sender can keep reading them until then. Cancelling the transaction before
+ * the poll that returns its SEND means nothing is sent.
  *
  * Binding one buffer to two transactions that are in flight at the same time
  * is undefined.

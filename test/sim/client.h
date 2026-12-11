@@ -22,7 +22,6 @@ typedef enum sim_slot_state {
   SIM_SLOT_ACQUIRED,
   SIM_SLOT_REQUESTED,
   SIM_SLOT_INDICATION,
-  SIM_SLOT_INDICATION_SENT,
 } sim_slot_state_t;
 
 struct sim_client {

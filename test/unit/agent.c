@@ -1099,9 +1099,7 @@ static void test_agent_indication_transaction_reusable() {
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
   TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
 
-  // borrowed until the poll after the one that returned the SEND
-  expect_idle(10);
-
+  // the application's again as soon as it has sent the message
   auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
   auto const again = poll_event(10);

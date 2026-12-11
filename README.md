@@ -64,8 +64,8 @@ if (result != STUN_RESULT_OK) {
 }
 
 // or send an indication, which gets no answer and is never retransmitted:
-// its transaction and buffer are borrowed until the poll after the one that
-// returned its SEND
+// its transaction and buffer are the application's again once its SEND has
+// been sent
 stun_transaction_t indication_transaction;
 uint8_t indication_buffer[256];
 stun_transaction_init(&indication_transaction,
