@@ -309,3 +309,27 @@ void sim_assert_idle(sim_t const *sim) {
   TEST_ASSERT_FALSE_MESSAGE(sim->deadline.has_value,
                             "the client still has something scheduled");
 }
+
+stun_transaction_t *sim_binding(sim_t *sim) {
+  stun_transaction_t *transaction = nullptr;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    sim_client_request(&sim->client, transaction));
+
+  // poll after the call so the deadline is current
+  sim_run_for(sim, 0);
+
+  return transaction;
+}
+
+stun_transaction_t *sim_indication(sim_t *sim) {
+  stun_transaction_t *transaction = nullptr;
+  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    sim_client_indication(&sim->client, transaction));
+
+  // poll after the call so the SEND comes out
+  sim_run_for(sim, 0);
+
+  return transaction;
+}

@@ -3,46 +3,13 @@
 #include <unity.h>
 
 #include "runner.h"
-#include "sim.h"
+#include "scenario.h"
 
-static constexpr uint64_t SEEDS = 16;
-
-static constexpr sim_duration_ms_t ROUND_TRIP = 100;
-
-#define SCENARIO(name)                                                         \
-  static void name##_scenario(sim_t *sim);                                     \
-  static void name() { sim_run_scenario(name##_scenario, SEEDS); }             \
-  static void name##_scenario(sim_t *sim)
-
-static stun_transaction_t *binding(sim_t *sim) {
-  stun_transaction_t *transaction = nullptr;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    sim_client_request(&sim->client, transaction));
-
-  // poll after the call so the deadline is current
-  sim_run_for(sim, 0);
-
-  return transaction;
-}
-
-static stun_transaction_t *indication(sim_t *sim) {
-  stun_transaction_t *transaction = nullptr;
-  TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &transaction));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    sim_client_indication(&sim->client, transaction));
-
-  // poll after the call so the SEND comes out
-  sim_run_for(sim, 0);
-
-  return transaction;
-}
-
-SCENARIO(test_sim_binding) {
+SIM_SCENARIO(test_sim_binding) {
   sim_start(sim);
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
 
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
   auto const observed = sim_observer_find(&sim->observer, transaction);
   TEST_ASSERT_TRUE(observed->has_outcome);
   TEST_ASSERT_EQUAL_size_t(1, observed->send_count);
@@ -53,7 +20,7 @@ SCENARIO(test_sim_binding) {
   TEST_ASSERT_EQUAL_size_t(1, sim_server_stats(sim).answers);
 }
 
-SCENARIO(test_sim_ebusy) {
+SIM_SCENARIO(test_sim_ebusy) {
   sim_start(sim);
 
   stun_transaction_t *t = nullptr;
@@ -71,7 +38,7 @@ SCENARIO(test_sim_ebusy) {
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     sim_client_cancel(&sim->client, &stranger));
 
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
   auto const observed = sim_observer_find(&sim->observer, t);
   TEST_ASSERT_TRUE(observed->has_outcome);
   TEST_ASSERT_EQUAL(SIM_OUTCOME_SUCCESS, observed->outcome);
@@ -79,18 +46,18 @@ SCENARIO(test_sim_ebusy) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_second_request_during_retransmit) {
+SIM_SCENARIO(test_sim_second_request_during_retransmit) {
   sim_start(sim);
 
   sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
-  auto const t1 = binding(sim);
+  auto const t1 = sim_binding(sim);
 
   // advance past the first retransmission deadline
   sim_run_for(sim, 600);
 
   // make a second request while the first is waiting
   sim_set_network_behavior(sim, SIM_NETWORK_UP);
-  auto const t2 = binding(sim);
+  auto const t2 = sim_binding(sim);
 
   // t2 succeeds within one round trip; t1 needs its next retransmission
   sim_run_for(sim, 2 * SIM_SECOND);
@@ -106,14 +73,14 @@ SCENARIO(test_sim_second_request_during_retransmit) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_cancel_only_inflight) {
+SIM_SCENARIO(test_sim_cancel_only_inflight) {
   sim_start(sim);
 
-  auto const t = binding(sim);
+  auto const t = sim_binding(sim);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_cancel(&sim->client, t));
 
   // let the in-flight datagram arrive and be ignored
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed = sim_observer_find(&sim->observer, t);
   TEST_ASSERT_TRUE(observed->has_outcome);
@@ -122,11 +89,11 @@ SCENARIO(test_sim_cancel_only_inflight) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_loss) {
+SIM_SCENARIO(test_sim_loss) {
   sim_start(sim);
 
   sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
   sim_run_for(sim, 100);
 
   auto const lost_after_down = sim_network_stats(sim).lost;
@@ -151,7 +118,7 @@ SCENARIO(test_sim_loss) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_duplicates) {
+SIM_SCENARIO(test_sim_duplicates) {
   sim_start(sim);
 
   sim_set_faults(sim, (sim_random_faults_config_t){
@@ -160,7 +127,7 @@ SCENARIO(test_sim_duplicates) {
                           .rng = sim->seed ^ 0xD3D14CA7e5,
                       });
 
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
   sim_run_for(sim, SIM_SECOND);
 
   auto const observed = sim_observer_find(&sim->observer, transaction);
@@ -170,11 +137,11 @@ SCENARIO(test_sim_duplicates) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_outage_long) {
+SIM_SCENARIO(test_sim_outage_long) {
   sim_start(sim);
 
   sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
 
   sim_run_for(sim, 60 * SIM_SECOND);
 
@@ -185,8 +152,8 @@ SCENARIO(test_sim_outage_long) {
 
   // bring the network back and make a new request that succeeds
   sim_set_network_behavior(sim, SIM_NETWORK_UP);
-  auto const t2 = binding(sim);
-  sim_run_for(sim, ROUND_TRIP);
+  auto const t2 = sim_binding(sim);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed2 = sim_observer_find(&sim->observer, t2);
   TEST_ASSERT_TRUE(observed2->has_outcome);
@@ -195,11 +162,11 @@ SCENARIO(test_sim_outage_long) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_outage_short) {
+SIM_SCENARIO(test_sim_outage_short) {
   sim_start(sim);
 
   sim_set_network_behavior(sim, SIM_NETWORK_DOWN);
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
   sim_run_for(sim, 100);
 
   sim_set_network_behavior(sim, SIM_NETWORK_UP);
@@ -212,16 +179,16 @@ SCENARIO(test_sim_outage_short) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_garbage) {
+SIM_SCENARIO(test_sim_garbage) {
   sim_start(sim);
 
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
 
   static const uint8_t garbage[] = {0xDE, 0xAD, 0xBE, 0xEF,
                                     0xCA, 0xFE, 0xBA, 0xBE};
   sim_give_client_datagram(sim, sizeof(garbage), garbage);
 
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed = sim_observer_find(&sim->observer, transaction);
   TEST_ASSERT_TRUE(observed->has_outcome);
@@ -230,15 +197,15 @@ SCENARIO(test_sim_garbage) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_error_response) {
+SIM_SCENARIO(test_sim_error_response) {
   sim_start(sim);
   sim_set_server_behavior(sim, (sim_server_config_t){
                                    .behavior = SIM_SERVER_ERROR,
                                    .error_code = STUN_ERROR_CODE_BAD_REQUEST,
                                });
 
-  auto const transaction = binding(sim);
-  sim_run_for(sim, ROUND_TRIP);
+  auto const transaction = sim_binding(sim);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed = sim_observer_find(&sim->observer, transaction);
   TEST_ASSERT_TRUE(observed->has_outcome);
@@ -248,13 +215,13 @@ SCENARIO(test_sim_error_response) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_no_address) {
+SIM_SCENARIO(test_sim_no_address) {
   sim_start(sim);
   sim_set_server_behavior(
       sim, (sim_server_config_t){.behavior = SIM_SERVER_NO_ADDRESS});
 
-  auto const transaction = binding(sim);
-  sim_run_for(sim, ROUND_TRIP);
+  auto const transaction = sim_binding(sim);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed = sim_observer_find(&sim->observer, transaction);
   TEST_ASSERT_TRUE(observed->has_outcome);
@@ -263,12 +230,12 @@ SCENARIO(test_sim_no_address) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_silent_server) {
+SIM_SCENARIO(test_sim_silent_server) {
   sim_start(sim);
   sim_set_server_behavior(sim,
                           (sim_server_config_t){.behavior = SIM_SERVER_SILENT});
 
-  auto const transaction = binding(sim);
+  auto const transaction = sim_binding(sim);
   sim_run_for(sim, 60 * SIM_SECOND);
 
   auto const observed = sim_observer_find(&sim->observer, transaction);
@@ -279,15 +246,15 @@ SCENARIO(test_sim_silent_server) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_cancel) {
+SIM_SCENARIO(test_sim_cancel) {
   sim_start(sim);
 
-  auto const t1 = binding(sim);
-  auto const t2 = binding(sim);
+  auto const t1 = sim_binding(sim);
+  auto const t2 = sim_binding(sim);
 
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_cancel(&sim->client, t1));
 
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed2 = sim_observer_find(&sim->observer, t2);
   TEST_ASSERT_TRUE(observed2->has_outcome);
@@ -300,11 +267,11 @@ SCENARIO(test_sim_cancel) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_cancel_after_end) {
+SIM_SCENARIO(test_sim_cancel_after_end) {
   sim_start(sim);
 
-  auto const transaction = binding(sim);
-  sim_run_for(sim, ROUND_TRIP);
+  auto const transaction = sim_binding(sim);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     sim_client_cancel(&sim->client, transaction));
@@ -317,7 +284,7 @@ SCENARIO(test_sim_cancel_after_end) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_many_requests) {
+SIM_SCENARIO(test_sim_many_requests) {
   sim_start(sim);
   sim_set_faults(sim, (sim_random_faults_config_t){
                           .loss_percent = 30,
@@ -328,7 +295,7 @@ SCENARIO(test_sim_many_requests) {
 
   stun_transaction_t *transactions[8];
   for (int i = 0; i < 8; ++i) {
-    transactions[i] = binding(sim);
+    transactions[i] = sim_binding(sim);
   }
 
   sim_run_for(sim, 60 * SIM_SECOND);
@@ -341,11 +308,11 @@ SCENARIO(test_sim_many_requests) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_transaction_reuse) {
+SIM_SCENARIO(test_sim_transaction_reuse) {
   sim_start(sim);
 
-  auto const t1 = binding(sim);
-  sim_run_for(sim, ROUND_TRIP);
+  auto const t1 = sim_binding(sim);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed1 = sim_observer_find(&sim->observer, t1);
   TEST_ASSERT_TRUE(observed1->has_outcome);
@@ -355,7 +322,7 @@ SCENARIO(test_sim_transaction_reuse) {
   TEST_ASSERT_TRUE(sim_client_acquire(&sim->client, &reused));
   TEST_ASSERT_EQUAL_PTR(t1, reused);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_request(&sim->client, reused));
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed2 = sim_observer_find(&sim->observer, t1);
   TEST_ASSERT_TRUE(observed2->has_outcome);
@@ -364,10 +331,10 @@ SCENARIO(test_sim_transaction_reuse) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_indication) {
+SIM_SCENARIO(test_sim_indication) {
   sim_start(sim);
 
-  auto const t = indication(sim);
+  auto const t = sim_indication(sim);
 
   // the indication was sent exactly once, with no retransmission
   auto const observed = sim_observer_find(&sim->observer, t);
@@ -376,7 +343,7 @@ SCENARIO(test_sim_indication) {
   TEST_ASSERT_EQUAL_size_t(1, observed->send_count);
 
   // let the datagram reach the server so it's no longer in flight
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   // the server stayed silent (indications get no answer)
   TEST_ASSERT_EQUAL_size_t(0, sim_server_stats(sim).requests);
@@ -386,12 +353,12 @@ SCENARIO(test_sim_indication) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_indication_and_request) {
+SIM_SCENARIO(test_sim_indication_and_request) {
   sim_start(sim);
 
   // send a request and an indication together
-  auto const t1 = binding(sim);
-  auto const t2 = indication(sim);
+  auto const t1 = sim_binding(sim);
+  auto const t2 = sim_indication(sim);
 
   // the indication is done immediately; the request still needs its response
   auto const o2 = sim_observer_find(&sim->observer, t2);
@@ -399,7 +366,7 @@ SCENARIO(test_sim_indication_and_request) {
   TEST_ASSERT_EQUAL(SIM_OUTCOME_INDICATION_SENT, o2->outcome);
   TEST_ASSERT_EQUAL_size_t(1, o2->send_count);
 
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const o1 = sim_observer_find(&sim->observer, t1);
   TEST_ASSERT_TRUE(o1->has_outcome);
@@ -412,7 +379,7 @@ SCENARIO(test_sim_indication_and_request) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_indication_cancelled_before_send) {
+SIM_SCENARIO(test_sim_indication_cancelled_before_send) {
   sim_start(sim);
 
   stun_transaction_t *t = nullptr;
@@ -422,7 +389,7 @@ SCENARIO(test_sim_indication_cancelled_before_send) {
   // cancel before polling: nothing is sent
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_cancel(&sim->client, t));
 
-  sim_run_for(sim, ROUND_TRIP);
+  sim_run_for(sim, SIM_ROUND_TRIP);
 
   auto const observed = sim_observer_find(&sim->observer, t);
   TEST_ASSERT_TRUE(observed->has_outcome);
@@ -432,7 +399,7 @@ SCENARIO(test_sim_indication_cancelled_before_send) {
   sim_assert_idle(sim);
 }
 
-SCENARIO(test_sim_indications_under_faults) {
+SIM_SCENARIO(test_sim_indications_under_faults) {
   sim_start(sim);
   sim_set_faults(sim, (sim_random_faults_config_t){
                           .loss_percent = 30,
@@ -477,7 +444,7 @@ SCENARIO(test_sim_indications_under_faults) {
   sim_assert_idle(sim);
 }
 
-void scenario_tests() {
+void client_scenario_tests() {
   RUN_TEST(test_sim_binding);
   RUN_TEST(test_sim_ebusy);
   RUN_TEST(test_sim_second_request_during_retransmit);

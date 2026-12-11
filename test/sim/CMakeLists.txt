@@ -1,9 +1,9 @@
 stun_add_test_executable(sim_tests
   client.c
+  client_scenarios.c
   main.c
   network.c
   observer.c
-  scenarios.c
   server.c
   sim.c
 )

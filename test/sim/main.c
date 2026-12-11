@@ -1,6 +1,6 @@
 #include "runner.h"
 
-void scenario_tests();
+void client_scenario_tests();
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -11,7 +11,7 @@ int main(int argc, char *argv[]) {
   }
 
   UNITY_BEGIN();
-  scenario_tests();
+  client_scenario_tests();
   int const result = UNITY_END();
   return test_runner_selected_test_found() ? result : 2;
 }
