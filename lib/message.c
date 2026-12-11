@@ -54,7 +54,7 @@ static bool method_from_wire(uint16_t wire, stun_method_type_t *out) {
 }
 
 bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
-                              stun_header_t *out) {
+                              stun_message_t *out) {
   struct stun_wire_header wire;
   if (stun_wire_header_decode(&wire, data, STUN_HEADER_SIZE) != STUN_WIRE_OK) {
     return false;
@@ -69,7 +69,7 @@ bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
     return false;
   }
 
-  *out = (stun_header_t){
+  *out = (stun_message_t){
       .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
       .method = method,
   };
@@ -100,7 +100,7 @@ stun_message_parse(const_view_t datagram,
     return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
   }
 
-  stun_header_t header = {
+  stun_message_t header = {
       .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
       .method = method,
   };

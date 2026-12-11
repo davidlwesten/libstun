@@ -35,7 +35,7 @@ typedef struct stun_message_parse_result {
   stun_message_parse_status_t status;
   /// Unless it's STUN_MESSAGE_PARSE_NOT_STUN, e.g. to tell which transaction
   /// it belongs to
-  stun_header_t header;
+  stun_message_t header;
 } stun_message_parse_result_t;
 
 /**
@@ -57,7 +57,7 @@ stun_message_parse(const_view_t datagram,
  * Returns false if the bytes are not a valid STUN message.
  */
 bool stun_message_read_header(uint8_t const data[static STUN_HEADER_SIZE],
-                              stun_header_t *out);
+                              stun_message_t *out);
 
 /**
  * @brief A message being written into a buffer that was handed over

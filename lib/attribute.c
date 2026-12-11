@@ -62,7 +62,7 @@ static uint32_t seen_bit(stun_attribute_type_t type) {
 
 // the types a message of its class and method has to carry, as their bits in
 // stun_attribute_reader_t::seen
-static uint32_t required_by(stun_header_t const *header) {
+static uint32_t required_by(stun_message_t const *header) {
   switch (header->message_class) {
   case STUN_CLASS_ERROR:
     return seen_bit(STUN_ATTRIBUTE_ERROR_CODE);
@@ -85,7 +85,7 @@ static bool is_comprehension_required(uint16_t wire_type) {
   return wire_type < COMPREHENSION_OPTIONAL;
 }
 
-stun_attribute_reader_t stun_attribute_reader_init(stun_header_t const *header,
+stun_attribute_reader_t stun_attribute_reader_init(stun_message_t const *header,
                                                    const_view_t message) {
   assert(header);
   assert(message.data);

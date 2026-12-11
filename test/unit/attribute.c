@@ -7,7 +7,7 @@
 #include <string.h>
 
 // what the last reader made reads: a header, left zeroed since the reader
-// takes it from stun_header_t instead, then the attributes
+// takes it from stun_message_t instead, then the attributes
 static uint8_t message[1024];
 
 // a reader for the attributes in `data`, valid until the next call
@@ -19,7 +19,7 @@ static stun_attribute_reader_t reader(stun_class_t message_class,
   memset(message, 0, STUN_HEADER_SIZE);
   memcpy(message + STUN_HEADER_SIZE, data, size);
 
-  stun_header_t const header = {
+  stun_message_t const header = {
       .message_class = message_class,
       .method = method,
       .transaction_id = {{TRANSACTION_ID}},

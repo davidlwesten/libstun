@@ -57,16 +57,14 @@ void stun_agent_end(stun_agent_t *agent) {
 static stun_transaction_t *find_transaction(stun_agent_t *agent,
                                             stun_transaction_id_t const *id) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
-    stun_header_t header;
+    stun_message_t header;
     if (!stun_message_read_header(t->message.data, &header)) {
       continue;
     }
 
     constexpr size_t size = sizeof(id->bytes);
-    if (memcmp(header.transaction_id.bytes, id->bytes, size) == 0) {
-      if (header.message_class == STUN_CLASS_INDICATION) {
-        continue;
-      }
+    if (memcmp(header.transaction_id.bytes, id->bytes, size) == 0 &&
+        header.message_class == STUN_CLASS_REQUEST) {
       return t;
     }
   }
@@ -102,6 +100,7 @@ static stun_result_t send_message(stun_agent_t *agent,
                                   stun_transaction_t *transaction,
                                   stun_method_type_t method,
                                   stun_class_t message_class,
+                                  stun_transaction_id_t const *id,
                                   size_t count,
                                   stun_attribute_t const attributes[]) {
   assert(agent);
@@ -119,16 +118,10 @@ static stun_result_t send_message(stun_agent_t *agent,
     return STUN_RESULT_NO_SPACE;
   }
 
-  stun_transaction_id_t id;
-  if (!agent->config.rng.fill(agent->config.rng.ctx, sizeof(id.bytes),
-                              id.bytes)) {
-    return STUN_RESULT_CALLBACK;
-  }
-
   auto builder =
       stun_message_builder_begin((view_t){.size = transaction->message.size,
                                           .data = transaction->message.data},
-                                 message_class, method, &id);
+                                 message_class, method, id);
 
   for (size_t i = 0; i < count; ++i) {
     switch (stun_message_builder_write(&builder, &attributes[i])) {
@@ -152,13 +145,30 @@ static stun_result_t send_message(stun_agent_t *agent,
   return STUN_RESULT_OK;
 }
 
+// requests and indications draw their transaction ID from the RNG
+static stun_result_t send_with_new_id(stun_agent_t *agent,
+                                      stun_transaction_t *transaction,
+                                      stun_method_type_t method,
+                                      stun_class_t message_class,
+                                      size_t count,
+                                      stun_attribute_t const attributes[]) {
+  stun_transaction_id_t id;
+  if (!agent->config.rng.fill(agent->config.rng.ctx, sizeof(id.bytes),
+                              id.bytes)) {
+    return STUN_RESULT_CALLBACK;
+  }
+
+  return send_message(agent, transaction, method, message_class, &id, count,
+                      attributes);
+}
+
 stun_result_t stun_agent_request(stun_agent_t *agent,
                                  stun_transaction_t *transaction,
                                  stun_method_type_t method,
                                  size_t count,
                                  stun_attribute_t const attributes[]) {
-  return send_message(agent, transaction, method, STUN_CLASS_REQUEST, count,
-                      attributes);
+  return send_with_new_id(agent, transaction, method, STUN_CLASS_REQUEST, count,
+                          attributes);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,
@@ -166,8 +176,42 @@ stun_result_t stun_agent_indication(stun_agent_t *agent,
                                     stun_method_type_t method,
                                     size_t count,
                                     stun_attribute_t const attributes[]) {
-  return send_message(agent, transaction, method, STUN_CLASS_INDICATION, count,
-                      attributes);
+  return send_with_new_id(agent, transaction, method, STUN_CLASS_INDICATION,
+                          count, attributes);
+}
+
+static stun_result_t answer_request(stun_agent_t *agent,
+                                    stun_transaction_t *transaction,
+                                    stun_class_t message_class,
+                                    stun_message_t const *request,
+                                    size_t count,
+                                    stun_attribute_t const attributes[]) {
+  assert(request);
+
+  if (request->message_class != STUN_CLASS_REQUEST) {
+    return STUN_RESULT_INVALID;
+  }
+
+  return send_message(agent, transaction, request->method, message_class,
+                      &request->transaction_id, count, attributes);
+}
+
+stun_result_t stun_agent_success_response(stun_agent_t *agent,
+                                          stun_transaction_t *transaction,
+                                          stun_message_t const *request,
+                                          size_t count,
+                                          stun_attribute_t const attributes[]) {
+  return answer_request(agent, transaction, STUN_CLASS_SUCCESS, request, count,
+                        attributes);
+}
+
+stun_result_t stun_agent_error_response(stun_agent_t *agent,
+                                        stun_transaction_t *transaction,
+                                        stun_message_t const *request,
+                                        size_t count,
+                                        stun_attribute_t const attributes[]) {
+  return answer_request(agent, transaction, STUN_CLASS_ERROR, request, count,
+                        attributes);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {
@@ -196,7 +240,7 @@ stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
     case STUN_RETRANSMIT_WAIT:
       break;
     case STUN_RETRANSMIT_DUE: {
-      stun_header_t header;
+      stun_message_t header;
       if (!stun_message_read_header(first->message.data, &header)) {
         return (stun_optional_event_t){
             .has_value = true,
@@ -210,8 +254,8 @@ stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
           .send = {.transaction = first},
       };
 
-      // an indication is sent once, a request again later
-      if (header.message_class != STUN_CLASS_INDICATION) {
+      // anything that isn't a request is sent once
+      if (header.message_class == STUN_CLASS_REQUEST) {
         stun_retransmit_advance(&first->retransmit, now);
         link_transaction(agent, first);
       }
@@ -253,13 +297,8 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
   }
 
   auto const header = &parsed.header;
-  stun_message_t const message = {
-      .message_class = header->message_class,
-      .method = header->method,
-  };
 
-  // nothing answers indications, and the agent can't answer requests yet,
-  // so an invalid one is just dropped
+  // nothing answers an invalid request yet
   if (header->message_class == STUN_CLASS_INDICATION ||
       header->message_class == STUN_CLASS_REQUEST) {
     if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
@@ -271,11 +310,11 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
         .value =
             header->message_class == STUN_CLASS_REQUEST
                 ? (stun_event_t){.type = STUN_EVENT_REQUEST,
-                                 .request = {.message = message,
+                                 .request = {.message = *header,
                                              .attributes = &agent->attributes}}
                 : (stun_event_t){
                       .type = STUN_EVENT_INDICATION,
-                      .indication = {.message = message,
+                      .indication = {.message = *header,
                                      .attributes = &agent->attributes}}};
   }
 
@@ -299,7 +338,7 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
           (stun_event_t){
               .type = STUN_EVENT_RESPONSE,
               .response = {.transaction = transaction,
-                           .message = message,
+                           .message = *header,
                            .attributes = &agent->attributes},
           },
   };

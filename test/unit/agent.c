@@ -126,7 +126,9 @@ static void receive(uint8_t const type[2],
                             0x21,    0x12,    0xA4, 0x42};
   memcpy(datagram, header, sizeof(header));
   memcpy(datagram + 8, id.bytes, sizeof(id.bytes));
-  memcpy(datagram + 20, attributes, size);
+  if (size > 0) {
+    memcpy(datagram + 20, attributes, size);
+  }
   last_received = stun_agent_receive(agent, 20 + size, datagram);
 }
 
@@ -546,7 +548,6 @@ static void test_agent_ignores_other_messages() {
   stun_agent_end(agent);
 }
 
-// a Binding request with the transaction ID of one of ours in flight
 static uint8_t const binding_request[] = {0x00, 0x01};
 
 static void test_request_with_own_transaction_id_keeps_our_request() {
@@ -869,18 +870,24 @@ static void test_transaction_cancelled_after_completion() {
   stun_agent_end(agent);
 }
 
+// the request event's message
+static stun_message_t expect_request(stun_method_type_t method) {
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, event.type);
+  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, event.request.message.message_class);
+  TEST_ASSERT_EQUAL_INT(method, event.request.message.method);
+  return event.request.message;
+}
+
 static void test_agent_receives_request() {
   begin();
   // a Binding request carrying SOFTWARE "abc", transaction ID all zeros
   uint8_t const software[] = {SOFTWARE};
   receive(binding_request, (transaction_id_t){}, sizeof(software), software);
-  TEST_ASSERT_TRUE(last_received.has_value);
-  auto const event = last_received.value;
-  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, event.type);
-  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, event.request.message.message_class);
-  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, event.request.message.method);
+  expect_request(STUN_METHOD_BINDING);
 
-  auto const attrs = event.request.attributes;
+  auto const attrs = last_received.value.request.attributes;
   auto const next = stun_attribute_next(attrs);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
@@ -942,6 +949,239 @@ static void test_agent_ignores_invalid_indications() {
   receive(binding_indication, (transaction_id_t){}, sizeof(unknown), unknown);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static stun_message_t receive_request(transaction_id_t id) {
+  receive(binding_request, id, 0, nullptr);
+  return expect_request(STUN_METHOD_BINDING);
+}
+
+static void test_agent_success_response_answers_request() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  auto const result = stun_agent_success_response(agent, t, &request, 1, &attr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
+
+  uint8_t const expected[] = {
+      0x01, 0x01, 0x00, 0x10, 0x21, 0x12, 0xA4, 0x42, 0xB7, 0xE7, 0xA7, 0x01,
+      0xBC, 0x34, 0xD6, 0x86, 0xFA, 0x87, 0xDF, 0xAE, 0x80, 0x22, 0x00, 0x03,
+      0x61, 0x62, 0x63, 0x00, 0x80, 0x28, 0x00, 0x04, 0x0A, 0xF7, 0x8B, 0x83,
+  };
+  TEST_ASSERT_EQUAL_size_t(sizeof(expected), t->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, t->message.data, sizeof(expected));
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_agent_error_response_answers_request() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  auto const result = stun_agent_error_response(agent, t, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
+
+  uint8_t const expected[] = {
+      0x01, 0x11, 0x00, 0x08, 0x21, 0x12, 0xA4, 0x42, 0xB7, 0xE7,
+      0xA7, 0x01, 0xBC, 0x34, 0xD6, 0x86, 0xFA, 0x87, 0xDF, 0xAE,
+      0x80, 0x28, 0x00, 0x04, 0x8B, 0xD3, 0xAE, 0x4E,
+  };
+  TEST_ASSERT_EQUAL_size_t(sizeof(expected), t->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, t->message.data, sizeof(expected));
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_answer_rejects_indication_and_in_flight_transaction() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t1 = init_transaction();
+  auto const r1 = stun_agent_success_response(agent, t1, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
+  auto const r2 = stun_agent_success_response(agent, t1, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
+
+  uint8_t const ind_software[] = {SOFTWARE};
+  receive(binding_indication, (transaction_id_t){}, sizeof(ind_software),
+          ind_software);
+  auto const indication = expect_indication(STUN_METHOD_BINDING);
+  stun_transaction_t *const t2 = init_transaction();
+  auto const r3 =
+      stun_agent_success_response(agent, t2, &indication, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r3);
+
+  stun_agent_cancel(agent, t1);
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_answer_transaction_reusable() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  auto const r1 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
+  auto const again = poll_event(10);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
+  TEST_ASSERT_EQUAL_PTR(t, again.send.transaction);
+  stun_agent_end(agent);
+}
+
+static void test_answer_from_copy_after_datagram_overwritten() {
+  begin();
+  transaction_id_t const id_a = {.bytes = {TRANSACTION_ID}};
+  auto const request_a = receive_request(id_a);
+
+  // hand in another request with a different ID, overwriting the datagram
+  transaction_id_t const id_b = {.bytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                           0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC}};
+  receive_request(id_b);
+
+  // answer the first request from its message (the datagram is gone)
+  stun_transaction_t *const t = init_transaction();
+  auto const result =
+      stun_agent_success_response(agent, t, &request_a, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
+
+  uint8_t const expected[] = {
+      0x01, 0x01, 0x00, 0x08, 0x21, 0x12, 0xA4, 0x42, 0xB7, 0xE7,
+      0xA7, 0x01, 0xBC, 0x34, 0xD6, 0x86, 0xFA, 0x87, 0xDF, 0xAE,
+      0x80, 0x28, 0x00, 0x04, 0x98, 0x91, 0x95, 0x44,
+  };
+  TEST_ASSERT_EQUAL_size_t(sizeof(expected), t->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, t->message.data, sizeof(expected));
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_two_answers_in_reverse_order() {
+  begin();
+  transaction_id_t const id_a = {.bytes = {TRANSACTION_ID}};
+  auto const request_a = receive_request(id_a);
+
+  transaction_id_t const id_b = {.bytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                           0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC}};
+  auto const request_b = receive_request(id_b);
+
+  stun_transaction_t *const t_b = init_transaction();
+  auto const r1 =
+      stun_agent_success_response(agent, t_b, &request_b, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
+
+  stun_transaction_t *const t_a = init_transaction();
+  auto const r2 =
+      stun_agent_success_response(agent, t_a, &request_a, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
+
+  auto const send_b = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send_b.type);
+  TEST_ASSERT_EQUAL_PTR(t_b, send_b.send.transaction);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(id_b.bytes, t_b->message.data + 8,
+                                sizeof(id_b.bytes));
+
+  auto const send_a = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send_a.type);
+  TEST_ASSERT_EQUAL_PTR(t_a, send_a.send.transaction);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(id_a.bytes, t_a->message.data + 8,
+                                sizeof(id_a.bytes));
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_answer_no_space_then_retry() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  uint8_t buf[28];
+  stun_transaction_t *const t = next_transaction();
+  stun_transaction_init(t, (stun_view_t){.size = sizeof(buf), .data = buf},
+                        nullptr);
+
+  // with SOFTWARE the answer doesn't fit in 28 bytes
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  auto const r1 = stun_agent_success_response(agent, t, &request, 1, &attr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r1);
+
+  // retried without it on the same transaction, no reinit
+  auto const r2 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_answer_unsupported_attribute_then_retry() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  stun_attribute_t const bad_attr = {.type = STUN_ATTRIBUTE_FINGERPRINT,
+                                     .fingerprint = 0};
+  auto const r1 = stun_agent_success_response(agent, t, &request, 1, &bad_attr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
+
+  auto const r2 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_response_to_queued_answer_ignored() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  auto const r1 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
+
+  receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
+  TEST_ASSERT_FALSE(last_received.has_value);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_idle(10);
   stun_agent_end(agent);
 }
 
@@ -1521,6 +1761,15 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_invalid_indications);
   RUN_TEST(test_agent_receives_request);
   RUN_TEST(test_agent_ignores_invalid_requests);
+  RUN_TEST(test_agent_success_response_answers_request);
+  RUN_TEST(test_agent_error_response_answers_request);
+  RUN_TEST(test_answer_rejects_indication_and_in_flight_transaction);
+  RUN_TEST(test_answer_transaction_reusable);
+  RUN_TEST(test_answer_from_copy_after_datagram_overwritten);
+  RUN_TEST(test_two_answers_in_reverse_order);
+  RUN_TEST(test_answer_no_space_then_retry);
+  RUN_TEST(test_answer_unsupported_attribute_then_retry);
+  RUN_TEST(test_response_to_queued_answer_ignored);
   RUN_TEST(test_agent_indications_answer_nothing);
   RUN_TEST(test_agent_indication_not_matched_by_response);
   RUN_TEST(test_agent_sends_indication);

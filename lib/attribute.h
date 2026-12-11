@@ -24,7 +24,7 @@
  */
 typedef struct stun_attribute_reader {
   /// The message's, which parsing its attributes needs
-  stun_header_t header;
+  stun_message_t header;
   /// All of it, header included
   const_view_t message;
   /// Where the next attribute starts in `message`
@@ -57,7 +57,7 @@ typedef struct stun_attribute_read_result {
  * @param[in] header  The message's header
  * @param[in] message All of it, header included
  */
-stun_attribute_reader_t stun_attribute_reader_init(stun_header_t const *header,
+stun_attribute_reader_t stun_attribute_reader_init(stun_message_t const *header,
                                                    const_view_t message);
 
 /**
