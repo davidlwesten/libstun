@@ -176,9 +176,9 @@ static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
 
 // Asks a STUN server for the address it sees us at:
 //
-//   stunc stun.example.org
-//   stunc 192.0.2.1:3478
-//   stunc '[2001:db8::1]:3478'
+//   stun-client stun.example.org
+//   stun-client 192.0.2.1:3478
+//   stun-client '[2001:db8::1]:3478'
 
 int main(int argc, char *argv[]) {
   if (argc != 2) {

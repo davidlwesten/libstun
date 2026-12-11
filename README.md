@@ -204,8 +204,8 @@ The example client takes the server's address or hostname, with an optional
 port:
 
 ```sh
-./build/example/stunc stun.example.org
-./build/example/stunc 192.0.2.1:3478
+./build/example/stun-client stun.example.org
+./build/example/stun-client 192.0.2.1:3478
 ```
 
 The second example classifies the NAT in front of us. With one server it
