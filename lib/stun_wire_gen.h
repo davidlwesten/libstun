@@ -27,6 +27,7 @@ enum stun_wire_method : uint16_t {
 /* enum AttributeType : u16 */
 enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE         = 9,
+    STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES = 10,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS = 32,
     STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE           = 32802,
     STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT        = 32808,
@@ -176,6 +177,14 @@ struct stun_wire_software {
 constexpr size_t STUN_WIRE_SOFTWARE_MIN_SIZE = 0;
 constexpr size_t STUN_WIRE_SOFTWARE_MAX_SIZE = 763;
 
+/* message UnknownAttributes { types: u16[..]; } */
+struct stun_wire_unknown_attributes {
+    struct stun_wire_bytes types;
+};
+
+/* Size limits of an encoded UnknownAttributes, in bytes. */
+constexpr size_t STUN_WIRE_UNKNOWN_ATTRIBUTES_MIN_SIZE = 0;
+
 /* Decode one Header. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */
 stun_wire_status stun_wire_header_decode(struct stun_wire_header *out,
@@ -256,6 +265,20 @@ stun_wire_status stun_wire_software_encode(const struct stun_wire_software *in,
 
 /* Exact number of bytes stun_wire_software_encode will write, if it succeeds. */
 size_t stun_wire_software_encoded_size(const struct stun_wire_software *in);
+
+/* Decode one UnknownAttributes. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_unknown_attributes_decode(
+    struct stun_wire_unknown_attributes *out, const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_unknown_attributes_encode(
+    const struct stun_wire_unknown_attributes *in, uint8_t *buf, size_t cap,
+    size_t *written);
+
+/* Exact number of bytes stun_wire_unknown_attributes_encode will write, if it succeeds. */
+size_t stun_wire_unknown_attributes_encoded_size(
+    const struct stun_wire_unknown_attributes *in);
 
 /* Iterate a decoded Attribute[..]. Decode already validated it,
  * so next() only returns false at the end. */

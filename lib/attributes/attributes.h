@@ -99,6 +99,33 @@ stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
     uint8_t buf[]);
 
 /**
+ * @brief Parse a UNKNOWN-ATTRIBUTES
+ *
+ * A longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX types;
+ * an odd length is invalid.
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_unknown_attributes(stun_wire_attribute_t const *attribute,
+                                        stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a UNKNOWN-ATTRIBUTES's value, without its attribute header or
+ *        padding
+ *
+ * @param[in]  types The types to list
+ * @param[in]  cap   The size of `buf`
+ * @param[out] buf   Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if `types` has more than
+ *          STUN_UNKNOWN_ATTRIBUTES_MAX types, or STUN_WIRE_NOSPACE if it
+ *          doesn't fit in `buf`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
+                                        size_t cap,
+                                        uint8_t buf[]);
+
+/**
  * @brief Parse a FINGERPRINT, which has to match the message up to it
  *
  * @returns STUN_ATTRIBUTE_READ_NOT_STUN if it doesn't

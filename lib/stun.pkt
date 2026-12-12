@@ -52,6 +52,7 @@ struct Attribute {
 // The attribute types we know, as Attribute's type
 enum AttributeType : u16 {
   ERROR_CODE = 0x0009,
+  UNKNOWN_ATTRIBUTES = 0x000A,
   XOR_MAPPED_ADDRESS = 0x0020,
   SOFTWARE = 0x8022,
   FINGERPRINT = 0x8028,
@@ -100,4 +101,10 @@ message ErrorCode {
 // 128 characters
 message Software max 763 {
   description: u8[..];
+}
+
+// The value of UNKNOWN-ATTRIBUTES: comprehension-required types the agent
+// answering 420 didn't understand, each listed once. Odd length is invalid.
+message UnknownAttributes {
+  types: u16[..];
 }

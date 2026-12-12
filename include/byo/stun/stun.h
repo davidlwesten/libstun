@@ -68,16 +68,28 @@ typedef struct stun_socket_address {
  * @brief The types of attribute we know
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
- * type. So far the agent can send SOFTWARE, XOR-MAPPED-ADDRESS and
- * ERROR-CODE.
+ * type. So far the agent can send SOFTWARE, XOR-MAPPED-ADDRESS, ERROR-CODE
+ * and UNKNOWN-ATTRIBUTES.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
   STUN_ATTRIBUTE_ERROR_CODE,
   STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
   STUN_ATTRIBUTE_SOFTWARE,
+  STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
   STUN_ATTRIBUTE_FINGERPRINT,
 } stun_attribute_type_t;
+
+enum {
+  /// The most types a UNKNOWN-ATTRIBUTES value lists
+  STUN_UNKNOWN_ATTRIBUTES_MAX = 8,
+};
+
+typedef struct stun_unknown_attributes {
+  size_t count;
+  /// Wire types, as in unknown.wire_type, not stun_attribute_type_t values
+  uint16_t types[STUN_UNKNOWN_ATTRIBUTES_MAX];
+} stun_unknown_attributes_t;
 
 /**
  * @brief An attribute, with its value parsed into the union
@@ -93,6 +105,9 @@ typedef struct stun_attribute {
     uint16_t error_code;
     /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
     stun_const_view_t software;
+    /// Comprehension-required types the agent answering 420 didn't
+    /// understand; a longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX
+    stun_unknown_attributes_t unknown_attributes;
     /// As on the wire: the CRC-32 of the message before it
     uint32_t fingerprint;
   };

@@ -205,6 +205,14 @@ stun_message_builder_write(stun_message_builder_t *builder,
     written = error_built.written;
     break;
   }
+  case STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES: {
+    type = STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES;
+    auto const unknown_built = stun_attribute_build_unknown_attributes(
+        &attribute->unknown_attributes, room, value);
+    status = unknown_built.status;
+    written = unknown_built.written;
+    break;
+  }
   case STUN_ATTRIBUTE_UNKNOWN:
   case STUN_ATTRIBUTE_FINGERPRINT:
     return STUN_MESSAGE_BUILDER_UNSUPPORTED;

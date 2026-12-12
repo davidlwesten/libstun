@@ -200,6 +200,65 @@ static void test_message_build_error_code_rejects_out_of_range() {
                     stun_message_builder_write(&builder, &too_high));
 }
 
+static void test_message_build_unknown_attributes() {
+  uint8_t buffer[64];
+  stun_attribute_t const error = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
+  };
+  stun_attribute_t const unknown = {
+      .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
+      .unknown_attributes = {.count = 2, .types = {0x0020, 0x8022}},
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &error));
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &unknown));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+
+  // it parses back as an error response with both attributes
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = builder.size, .data = buffer}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.header.message_class);
+
+  auto const next1 = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next1.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, next1.value.type);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
+                           next1.value.error_code);
+
+  auto const next2 = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next2.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES, next2.value.type);
+  TEST_ASSERT_EQUAL_size_t(2, next2.value.unknown_attributes.count);
+  TEST_ASSERT_EQUAL_HEX16(0x0020, next2.value.unknown_attributes.types[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x8022, next2.value.unknown_attributes.types[1]);
+
+  auto const next3 = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next3.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, next3.value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+}
+
+static void test_message_build_unknown_attributes_rejects_too_many() {
+  uint8_t buffer[64];
+  stun_attribute_t const unknown = {
+      .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
+      .unknown_attributes = {.count = 9},
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &unknown));
+}
+
 static stun_attribute_t xor_mapped(stun_ip_address_t const *addr,
                                    stun_port_t port) {
   return (stun_attribute_t){
@@ -533,6 +592,8 @@ void message_tests() {
   RUN_TEST(test_message_build_error_code);
   RUN_TEST(test_message_build_error_code_without_phrase);
   RUN_TEST(test_message_build_error_code_rejects_out_of_range);
+  RUN_TEST(test_message_build_unknown_attributes);
+  RUN_TEST(test_message_build_unknown_attributes_rejects_too_many);
   RUN_TEST(test_message_build_xor_mapped_address_ipv4);
   RUN_TEST(test_message_build_xor_mapped_address_ipv6);
   RUN_TEST(test_message_build_xor_mapped_address_that_doesnt_fit);

@@ -654,3 +654,43 @@ stun_wire_status stun_wire_software_encode(const struct stun_wire_software *in,
 size_t stun_wire_software_encoded_size(const struct stun_wire_software *in) {
     return stun_wire_software_size(in);
 }
+
+/* ---- message UnknownAttributes ------------------------------------------ */
+
+static bool stun_wire_unknown_attributes_read(
+    struct stun_wire_rd *r, struct stun_wire_unknown_attributes *out) {
+    return stun_wire_rd_rest(r, &out->types);
+}
+
+static stun_wire_status stun_wire_unknown_attributes_write(
+    struct stun_wire_wr *w, const struct stun_wire_unknown_attributes *in) {
+    return stun_wire_wr_raw(w, in->types.ptr, in->types.len);
+}
+
+static size_t stun_wire_unknown_attributes_size(
+    const struct stun_wire_unknown_attributes *in) {
+    return in->types.len;
+}
+
+stun_wire_status stun_wire_unknown_attributes_decode(
+    struct stun_wire_unknown_attributes *out, const uint8_t *buf, size_t len) {
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_unknown_attributes_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_unknown_attributes_encode(
+    const struct stun_wire_unknown_attributes *in, uint8_t *buf, size_t cap,
+    size_t *written) {
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_unknown_attributes_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_unknown_attributes_encoded_size(
+    const struct stun_wire_unknown_attributes *in) {
+    return stun_wire_unknown_attributes_size(in);
+}

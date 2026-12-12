@@ -269,6 +269,50 @@ static void test_attribute_software_length() {
 // a FINGERPRINT that matches the zeroed header alone
 #define FINGERPRINT_OF_HEADER 0x80, 0x28, 0, 4, 0x5C, 0x81, 0xCE, 0xC3
 
+// a UNKNOWN-ATTRIBUTES listing 0x0032 and 0x8000, padded to 8 bytes
+static uint8_t const unknown_attributes[] = {
+    0x00, 0x0A, 0, 4, 0x00, 0x32, 0x80, 0x00,
+};
+
+static void test_attribute_unknown_attributes() {
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES, sizeof(unknown_attributes),
+                unknown_attributes);
+  TEST_ASSERT_EQUAL_size_t(2, attribute.unknown_attributes.count);
+  TEST_ASSERT_EQUAL_HEX16(0x0032, attribute.unknown_attributes.types[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x8000, attribute.unknown_attributes.types[1]);
+
+  // an empty list
+  uint8_t const empty[] = {0x00, 0x0A, 0, 0};
+  auto const none =
+      parse_one(STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES, sizeof(empty), empty);
+  TEST_ASSERT_EQUAL_size_t(0, none.unknown_attributes.count);
+}
+
+static void test_attribute_unknown_attributes_keeps_the_first_eight() {
+  // nine types (18 bytes of value, padded to 20); only the first eight are kept
+  uint8_t const data[] = {0x00, 0x0A, 0, 18, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03,
+                          0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00,
+                          0x08, 0x00, 0x09,
+                          // padding to a multiple of 4
+                          0, 0};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES, sizeof(data), data);
+  TEST_ASSERT_EQUAL_size_t(8, attribute.unknown_attributes.count);
+  for (size_t i = 0; i < 8; ++i) {
+    TEST_ASSERT_EQUAL_HEX16((uint16_t)(i + 1),
+                            attribute.unknown_attributes.types[i]);
+  }
+}
+
+static void test_attribute_unknown_attributes_invalid() {
+  // an odd length can't be a list of 16-bit types
+  uint8_t const odd[] = {0x00, 0x0A, 0, 5, 0x00, 0x32, 0x80, 0x00,
+                         0x00, 0,    0,   0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(odd), odd));
+}
+
 static void test_attribute_fingerprint() {
   uint8_t const alone[] = {FINGERPRINT_OF_HEADER};
   auto it =
@@ -336,6 +380,9 @@ void attribute_tests() {
   RUN_TEST(test_attribute_error_code_invalid);
   RUN_TEST(test_attribute_software);
   RUN_TEST(test_attribute_software_length);
+  RUN_TEST(test_attribute_unknown_attributes);
+  RUN_TEST(test_attribute_unknown_attributes_keeps_the_first_eight);
+  RUN_TEST(test_attribute_unknown_attributes_invalid);
   RUN_TEST(test_attribute_fingerprint);
   RUN_TEST(test_attribute_fingerprint_mismatch);
   RUN_TEST(test_attribute_fingerprint_invalid);

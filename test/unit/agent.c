@@ -57,7 +57,7 @@ static stun_view_t next_buffer() {
   TEST_ASSERT_LESS_THAN_size_t(sizeof(buffers) / sizeof(buffers[0]),
                                buffer_count);
   return (stun_view_t){.size = sizeof(buffers[0]),
-                         .data = buffers[buffer_count++]};
+                       .data = buffers[buffer_count++]};
 }
 
 static stun_transaction_t *next_transaction() {
@@ -1117,6 +1117,77 @@ static void test_agent_error_response_rejects_codes_outside_range() {
   stun_agent_end(agent);
 }
 
+// a 420 response carrying ERROR-CODE and UNKNOWN-ATTRIBUTES
+static void test_agent_error_response_with_unknown_attributes() {
+  begin();
+  auto const t = request();
+  auto const id = expect_send(0);
+
+  // ERROR-CODE 420 "Unknown Attribute" + UNKNOWN-ATTRIBUTES {0x0020, 0x8022}
+  uint8_t const attrs[] = {
+      // ERROR-CODE: type=0x0009, len=21
+      0x00,
+      0x09,
+      0,
+      21,
+      0x00,
+      0x00,
+      0x04,
+      0x14,
+      'U',
+      'n',
+      'k',
+      'n',
+      'o',
+      'w',
+      'n',
+      ' ',
+      'A',
+      't',
+      't',
+      'r',
+      'i',
+      'b',
+      'u',
+      't',
+      'e',
+      // padding to 4
+      0,
+      0,
+      0,
+      // UNKNOWN-ATTRIBUTES: type=0x000A, len=4
+      0x00,
+      0x0A,
+      0,
+      4,
+      0x00,
+      0x20,
+      0x80,
+      0x22,
+  };
+  uint8_t const error_420[] = {0x01, 0x11};
+  receive(error_420, id, sizeof(attrs), attrs);
+
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
+  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, event.response.message.message_class);
+
+  auto const code =
+      expect_attribute(event.response.attributes, STUN_ATTRIBUTE_ERROR_CODE);
+  TEST_ASSERT_EQUAL_UINT16(420, code.error_code);
+
+  auto const unknown = expect_attribute(event.response.attributes,
+                                        STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES);
+  TEST_ASSERT_EQUAL_size_t(2, unknown.unknown_attributes.count);
+  TEST_ASSERT_EQUAL_HEX16(0x0020, unknown.unknown_attributes.types[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x8022, unknown.unknown_attributes.types[1]);
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
 static void test_answer_rejects_indication_and_in_flight_transaction() {
   begin();
   transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
@@ -1943,6 +2014,7 @@ void agent_tests() {
   RUN_TEST(test_agent_error_response_with_error_code);
   RUN_TEST(test_agent_error_response_with_unlisted_code);
   RUN_TEST(test_agent_error_response_rejects_codes_outside_range);
+  RUN_TEST(test_agent_error_response_with_unknown_attributes);
   RUN_TEST(test_answer_rejects_indication_and_in_flight_transaction);
   RUN_TEST(test_answer_transaction_reusable);
   RUN_TEST(test_answer_from_copy_after_datagram_overwritten);
