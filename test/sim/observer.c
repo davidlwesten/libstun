@@ -148,9 +148,6 @@ void sim_observer_on_event(sim_observer_t *observer,
     case STUN_FAILURE_TIMEOUT:
       request->outcome = SIM_OUTCOME_FAILURE_TIMEOUT;
       break;
-    case STUN_FAILURE_INVALID_RESPONSE:
-      request->outcome = SIM_OUTCOME_FAILURE_INVALID_RESPONSE;
-      break;
     }
     break;
   }

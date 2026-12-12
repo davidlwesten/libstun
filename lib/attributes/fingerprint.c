@@ -17,7 +17,7 @@ stun_attribute_parse_fingerprint(stun_wire_attribute_t const *attribute,
                                   .data = reader->message.data};
   if ((stun_crc32(preceding) ^ STUN_FINGERPRINT_XOR) != fingerprint.crc) {
     return (stun_attribute_read_result_t){
-        .status = STUN_ATTRIBUTE_READ_NOT_STUN,
+        .status = STUN_ATTRIBUTE_READ_INVALID,
     };
   }
 

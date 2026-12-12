@@ -73,22 +73,62 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       break;
     }
 
-    // answer with the address the request came from, which is in app->peer
-    stun_attribute_t attribute = {
-        .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
-        .xor_mapped_address = {.port = ntohs(app->peer.sin6_port)},
-    };
-    memcpy(attribute.xor_mapped_address.ip.addr, app->peer.sin6_addr.s6_addr,
-           sizeof(attribute.xor_mapped_address.ip.addr));
+    // collect comprehension-required unknown types, each once
+    stun_unknown_attributes_t unknown = {.count = 0};
+    for (auto next = stun_attribute_next(event->request.attributes);
+         next.has_value;
+         next = stun_attribute_next(event->request.attributes)) {
+      if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
+          next.value.unknown.required) {
+        bool found = false;
+        for (size_t i = 0; i < unknown.count; i++) {
+          if (unknown.types[i] == next.value.unknown.wire_type) {
+            found = true;
+            break;
+          }
+        }
+
+        if (!found && unknown.count < STUN_UNKNOWN_ATTRIBUTES_MAX) {
+          unknown.types[unknown.count++] = next.value.unknown.wire_type;
+        }
+      }
+    }
 
     stun_transaction_init(
         &app->transaction,
         (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
         &app->peer);
-    auto const result = stun_agent_success_response(
-        app->agent, &app->transaction, &event->request.message, 1, &attribute);
+
+    stun_result_t result;
+    if (unknown.count > 0) {
+      stun_attribute_t error = {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
+      };
+      stun_attribute_t unknown_attr = {
+          .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
+          .unknown_attributes = unknown,
+      };
+      stun_attribute_t const attrs[] = {error, unknown_attr};
+      result = stun_agent_error_response(app->agent, &app->transaction,
+                                         &event->request.message, 2, attrs);
+    } else {
+      stun_attribute_t attribute = {
+          .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+          .xor_mapped_address = {.port = ntohs(app->peer.sin6_port)},
+      };
+      memcpy(attribute.xor_mapped_address.ip.addr, app->peer.sin6_addr.s6_addr,
+             sizeof(attribute.xor_mapped_address.ip.addr));
+      result =
+          stun_agent_success_response(app->agent, &app->transaction,
+                                      &event->request.message, 1, &attribute);
+    }
+
     if (result != STUN_RESULT_OK) {
-      fprintf(stderr, "stun_agent_success_response: %s\n", result_name(result));
+      fprintf(stderr, "%s: %s\n",
+              unknown.count > 0 ? "stun_agent_error_response"
+                                : "stun_agent_success_response",
+              result_name(result));
     }
     break;
   }

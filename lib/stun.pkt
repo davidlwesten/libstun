@@ -103,8 +103,8 @@ message Software max 763 {
   description: u8[..];
 }
 
-// The value of UNKNOWN-ATTRIBUTES: comprehension-required types the agent
-// answering 420 didn't understand, each listed once. Odd length is invalid.
+// The value of UNKNOWN-ATTRIBUTES: comprehension-required types the server
+// answering 420 didn't understand. Odd length is invalid.
 message UnknownAttributes {
   types: u16[..];
 }

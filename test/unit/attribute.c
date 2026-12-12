@@ -107,18 +107,14 @@ static void test_reader_rejects_bad_framing() {
 }
 
 static void test_reader_unknown_types() {
-  // the lowest and highest comprehension-required ones reject the message
-  uint8_t const lowest[] = {0x00, 0x00, 0, 0};
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
-                    read_request(sizeof(lowest), lowest));
-  uint8_t const highest[] = {0x7F, 0xFF, 0, 0};
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
-                    read_request(sizeof(highest), highest));
-
-  // the lowest and highest optional ones come with only their wire type
-  uint8_t const optional[] = {0x80, 0x00, 0, 0, 0xFF, 0xFF, 0, 0};
-  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(optional),
-                   optional);
+  // every unknown type is yielded as `unknown` with its wire type
+  uint8_t const all[] = {0x00, 0x00, 0, 0,    // lowest comprehension-required
+                         0x7F, 0xFF, 0, 0,    // highest comprehension-required
+                         0x80, 0x00, 0, 0,    // lowest optional
+                         0xFF, 0xFF, 0, 0};   // highest optional
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(all), all);
+  expect_unknown(read_attribute(&it), 0x0000);
+  expect_unknown(read_attribute(&it), 0x7FFF);
   expect_unknown(read_attribute(&it), 0x8000);
   expect_unknown(read_attribute(&it), 0xFFFF);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
@@ -316,12 +312,12 @@ static void test_attribute_fingerprint() {
 
 static void test_attribute_fingerprint_mismatch() {
   uint8_t const flipped[] = {0x80, 0x28, 0, 4, 0x5C, 0x81, 0xCE, 0xC2};
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     read_request(sizeof(flipped), flipped));
 
   // what matches the header alone doesn't once SOFTWARE comes before it
   uint8_t const preceded[] = {SOFTWARE, FINGERPRINT_OF_HEADER};
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     read_request(sizeof(preceded), preceded));
 }
 
@@ -345,6 +341,7 @@ static void test_reader_nothing_after_fingerprint() {
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     stun_attribute_reader_next(&it).status);
 }
+
 
 void attribute_tests() {
   RUN_TEST(test_reader_reads_in_order);

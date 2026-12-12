@@ -12,11 +12,8 @@
  *        came in
  *
  * Parses each one, and checks the message against the rules for its
- * attributes as it goes: no attribute may fail to decode or parse, none of the
- * comprehension-required ones may be of a type we don't know, nothing may
- * follow a FINGERPRINT, and the message has to carry what its class and method
- * call for (e.g. an error response an ERROR-CODE, a Binding success response
- * an XOR-MAPPED-ADDRESS).
+ * attributes as it goes: no attribute may fail to decode or parse, and
+ * nothing may follow a FINGERPRINT.
  *
  * This is how stun_message_parse checks a message. To read the attributes of
  * one it parsed, use its `attributes`, which can't fail.
@@ -32,13 +29,12 @@ typedef struct stun_attribute_reader {
 } stun_attribute_reader_t;
 
 typedef enum stun_attribute_read_status {
-  /// The message breaks one of the rules
+  /// The message breaks one of the rules, e.g. a known attribute doesn't
+  /// parse or its FINGERPRINT doesn't match
   STUN_ATTRIBUTE_READ_INVALID = 0,
-  /// It isn't a STUN message after all: its FINGERPRINT doesn't match
-  STUN_ATTRIBUTE_READ_NOT_STUN,
   /// The next attribute was read
   STUN_ATTRIBUTE_READ_ATTRIBUTE,
-  /// After the last attribute, and the message follows the rules
+  /// After the last attribute
   STUN_ATTRIBUTE_READ_END,
 } stun_attribute_read_status_t;
 

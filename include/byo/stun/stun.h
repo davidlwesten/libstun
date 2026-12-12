@@ -91,6 +91,7 @@ typedef struct stun_unknown_attributes {
   uint16_t types[STUN_UNKNOWN_ATTRIBUTES_MAX];
 } stun_unknown_attributes_t;
 
+
 /**
  * @brief An attribute, with its value parsed into the union
  */
@@ -99,6 +100,8 @@ typedef struct stun_attribute {
   union {
     struct {
       uint16_t wire_type;
+      /// True if the type is comprehension-required (below 0x8000)
+      bool required;
     } unknown;
     stun_socket_address_t xor_mapped_address;
     /// 300 to 699, without the reason phrase
@@ -446,12 +449,8 @@ void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
  * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
  */
 typedef enum stun_failure {
-  /// The server didn't answer in time
+  /// No usable answer came in time
   STUN_FAILURE_TIMEOUT,
-  /// The server's answer can't be used, e.g. it has a known attribute that
-  /// doesn't parse, an unknown comprehension-required type, or an attribute
-  /// after FINGERPRINT
-  STUN_FAILURE_INVALID_RESPONSE,
 } stun_failure_t;
 
 /**
@@ -469,8 +468,7 @@ typedef struct stun_event {
     STUN_EVENT_SEND = 0,
     /// Request `response.transaction` got `response.message`
     STUN_EVENT_RESPONSE,
-    /// Request `failure.transaction` ended without a response for
-    /// `failure.reason`
+    /// Request `failure.transaction` got no usable answer in time
     STUN_EVENT_FAILURE,
     /// A peer sent `indication.message`
     STUN_EVENT_INDICATION,
@@ -532,15 +530,15 @@ STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
  * @brief Hand a received datagram to the agent and get its event
  *
  * Gives STUN_EVENT_REQUEST or STUN_EVENT_INDICATION for a valid request or
- * indication, STUN_EVENT_RESPONSE for an answer to a request in flight, or
- * STUN_EVENT_FAILURE if that answer can't be used. Anything else is ignored:
- * not STUN, an invalid request or indication, or an answer to no request in
- * flight. Answers are matched by transaction ID and method, whatever their
- * source, and the first one ends the request.
+ * indication, and STUN_EVENT_RESPONSE for an answer to a request in flight.
+ * A broken message is ignored whatever its class: one that doesn't frame, whose
+ * FINGERPRINT doesn't match, or with a known attribute that doesn't parse. So
+ * is an answer to no request in flight. Answers are matched by transaction ID
+ * and method, whatever their source, and the first one ends the request.
  *
  * May be called at any time, any number of times between polls. Receive every
  * datagram that's waiting before polling, so that an answer already there
- * isn't failed for its deadline.
+ * isn't timed out.
  *
  * The event's attributes point into `data`: they can be read while `data` is
  * kept and until the next stun_agent_receive or stun_agent_end on this agent.

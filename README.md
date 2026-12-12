@@ -82,7 +82,7 @@ void handle_event(stun_event_t const *event) {
     break;
   }
   case STUN_EVENT_FAILURE:
-    // event->failure.transaction timed out or got an unusable answer
+    // event->failure.transaction got no usable answer in time
     break;
   default:
     break;
@@ -156,6 +156,14 @@ each request it receives in between.
 To answer later, keep the client's address and a copy of
 `event->request.message`. The request's attributes can only be read until
 the next receive.
+
+A server answers a request with comprehension-required types it doesn't
+understand (`unknown.required`) with 420 and UNKNOWN-ATTRIBUTES listing
+them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.
+
+A response or indication can carry unknown comprehension-required types too;
+it's the application's to decide what to do with them. RFC 8489 has a client
+treat such a response as failed.
 
 ### Transactions
 

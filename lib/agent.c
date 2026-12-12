@@ -297,19 +297,14 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
 
   auto const parsed = stun_message_parse(
       (const_view_t){.size = size, .data = data}, &agent->attributes);
-  if (parsed.status == STUN_MESSAGE_PARSE_NOT_STUN) {
+  if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
     return (stun_optional_event_t){};
   }
 
   auto const header = &parsed.header;
 
-  // nothing answers an invalid request yet
   if (header->message_class == STUN_CLASS_INDICATION ||
       header->message_class == STUN_CLASS_REQUEST) {
-    if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
-      return (stun_optional_event_t){};
-    }
-
     return (stun_optional_event_t){
         .has_value = true,
         .value =
@@ -327,13 +322,6 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
   auto const transaction = find_transaction(agent, header);
   if (!transaction) {
     return (stun_optional_event_t){};
-  }
-
-  if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
-    return (stun_optional_event_t){
-        .has_value = true,
-        .value = fail(agent, transaction, STUN_FAILURE_INVALID_RESPONSE),
-    };
   }
 
   unlink_transaction(agent, transaction);

@@ -21,18 +21,15 @@ struct stun_attribute_iterator {
 };
 
 typedef enum stun_message_parse_status {
-  /// Not a STUN message, e.g. another protocol on the same socket, or one
-  /// whose FINGERPRINT doesn't match
-  STUN_MESSAGE_PARSE_NOT_STUN = 0,
-  /// A STUN message we can't accept: a comprehension-required attribute we
-  /// don't know, or a known one that doesn't parse
-  STUN_MESSAGE_PARSE_INVALID,
+  /// Not a usable message: doesn't frame, FINGERPRINT mismatch, or a known
+  /// attribute that doesn't parse
+  STUN_MESSAGE_PARSE_BROKEN = 0,
   STUN_MESSAGE_PARSE_VALID,
 } stun_message_parse_status_t;
 
 typedef struct stun_message_parse_result {
   stun_message_parse_status_t status;
-  /// Unless it's STUN_MESSAGE_PARSE_NOT_STUN, e.g. to tell which transaction
+  /// Unless it's STUN_MESSAGE_PARSE_BROKEN, e.g. to tell which transaction
   /// it belongs to
   stun_message_t header;
 } stun_message_parse_result_t;

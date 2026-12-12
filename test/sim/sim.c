@@ -105,9 +105,6 @@ static void on_client_event(void *ctx, stun_event_t const *event) {
     case STUN_FAILURE_TIMEOUT:
       trace(sim, "application got a timeout failure");
       break;
-    case STUN_FAILURE_INVALID_RESPONSE:
-      trace(sim, "application got an invalid response failure");
-      break;
     }
     break;
   case STUN_EVENT_INDICATION:

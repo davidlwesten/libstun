@@ -487,34 +487,34 @@ static void test_message_rejects_other_protocols() {
   uint8_t const wrong_cookie[] = {
       0x01, 0x01, 0, 12, NOT_COOKIE, TRANSACTION_ID, XOR_MAPPED_ADDRESS_V4,
   };
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(wrong_cookie), wrong_cookie).status);
 
   // the top bits set, as in RTP
   uint8_t const top_bits[] = {
       0x81, 0x01, 0, 12, COOKIE, TRANSACTION_ID, XOR_MAPPED_ADDRESS_V4,
   };
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(top_bits), top_bits).status);
 }
 
 static void test_message_rejects_bad_lengths() {
   // the length counts past the datagram
   uint8_t const long_length[] = {SUCCESS(16), XOR_MAPPED_ADDRESS_V4};
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(long_length), long_length).status);
 
   uint8_t const trailing[] = {SUCCESS(12), XOR_MAPPED_ADDRESS_V4, 0, 0, 0, 0};
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(trailing), trailing).status);
 
   uint8_t const truncated[] = {0x01, 0x01, 0, 0, COOKIE};
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(truncated), truncated).status);
 
   // an attribute running past the message
   uint8_t const attribute[] = {SUCCESS(8), 0x80, 0x22, 0, 8, 1, 2, 3, 4};
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(attribute), attribute).status);
 }
 
@@ -546,20 +546,15 @@ static void test_message_no_attributes() {
   TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
 }
 
-static void test_message_rejects_invalid_attributes() {
-  // a comprehension-required type we don't know after a valid address, which
-  // keeps the header
+static void test_message_accepts_unknown_types() {
+  // a comprehension-required type is yielded as unknown, not rejected
   uint8_t const required[] = {
       SUCCESS(20), XOR_MAPPED_ADDRESS_V4, 0x7F, 0xFF, 0, 4, 1, 2, 3, 4,
   };
   auto const parsed = parse(sizeof(required), required);
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_INVALID, parsed.status);
-  TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
-                                parsed.header.transaction_id.bytes, 12);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
-  // a success without XOR-MAPPED-ADDRESS is now valid (the application checks)
+  // a success without XOR-MAPPED-ADDRESS is valid (the application checks)
   uint8_t const success[] = {SUCCESS(8), SOFTWARE};
   auto const parsed2 = parse(sizeof(success), success);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed2.status);
@@ -581,8 +576,46 @@ static void test_message_fingerprint() {
 
   // and one that doesn't match isn't STUN
   data[sizeof(data) - 1] ^= 1;
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN,
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN,
                     parse(sizeof(data), data).status);
+}
+
+static void test_message_broken_by_attribute_after_fingerprint() {
+  // build a Binding success with XOR-MAPPED-ADDRESS
+  uint8_t buffer[64];
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
+      STUN_METHOD_BINDING, &transaction_id);
+  stun_attribute_t const mapped = {
+      .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+      .xor_mapped_address = {.port = 32853},
+  };
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &mapped));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+
+  // without the extra attribute it parses as VALID
+  auto const valid = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, valid.status);
+
+  // append a SOFTWARE attribute after FINGERPRINT (type=0x8022, len=3)
+  size_t const fp_end = builder.size;
+  buffer[fp_end + 0] = 0x80;
+  buffer[fp_end + 1] = 0x22;
+  buffer[fp_end + 2] = 0;
+  buffer[fp_end + 3] = 3;
+  buffer[fp_end + 4] = 'a';
+  buffer[fp_end + 5] = 'b';
+  buffer[fp_end + 6] = 'c';
+  size_t const total = fp_end + 8; // 4 header + 3 value + 1 padding
+
+  // update the header length to include the extra attribute
+  uint16_t const new_length = (uint16_t)(total - 20);
+  buffer[2] = (uint8_t)(new_length >> 8);
+  buffer[3] = (uint8_t)new_length;
+
+  auto const broken = parse(total, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_BROKEN, broken.status);
 }
 
 void message_tests() {
@@ -607,6 +640,7 @@ void message_tests() {
   RUN_TEST(test_message_rejects_bad_lengths);
   RUN_TEST(test_message_attributes);
   RUN_TEST(test_message_no_attributes);
-  RUN_TEST(test_message_rejects_invalid_attributes);
+  RUN_TEST(test_message_accepts_unknown_types);
   RUN_TEST(test_message_fingerprint);
+  RUN_TEST(test_message_broken_by_attribute_after_fingerprint);
 }

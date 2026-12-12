@@ -226,7 +226,7 @@ static void print_address(stun_socket_address_t const *address) {
 // what one server answered, label says which one
 static void report(probe_t const *probe, char const *label) {
   if (!probe->responded) {
-    fprintf(stderr, "%s didn't answer\n", label);
+    fprintf(stderr, "no usable answer from %s\n", label);
   } else if (probe->answered) {
     printf("%s saw us at ", label);
     print_address(&probe->mapped);

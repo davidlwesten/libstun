@@ -145,17 +145,7 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     app->running = false;
     break;
   case STUN_EVENT_FAILURE:
-    switch (event->failure.reason) {
-    case STUN_FAILURE_TIMEOUT:
-      fprintf(stderr, "the server didn't answer\n");
-      break;
-    case STUN_FAILURE_INVALID_RESPONSE:
-      fprintf(stderr, "the server's answer couldn't be used\n");
-      break;
-    default:
-      fprintf(stderr, "the request failed\n");
-      break;
-    }
+    fprintf(stderr, "no usable answer from the server\n");
     app->running = false;
     break;
   default:

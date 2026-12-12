@@ -190,12 +190,8 @@ static void expect_timeout_failure(stun_time_ms_t now,
   TEST_ASSERT_EQUAL(STUN_FAILURE_TIMEOUT, event.failure.reason);
 }
 
-static void expect_invalid_response(stun_transaction_t *expected_transaction) {
-  TEST_ASSERT_TRUE(last_received.has_value);
-  auto const event = last_received.value;
-  TEST_ASSERT_EQUAL(STUN_EVENT_FAILURE, event.type);
-  TEST_ASSERT_EQUAL_PTR(expected_transaction, event.failure.transaction);
-  TEST_ASSERT_EQUAL(STUN_FAILURE_INVALID_RESPONSE, event.failure.reason);
+static void expect_broken_message_ignored() {
+  TEST_ASSERT_FALSE(last_received.has_value);
 }
 
 static void expect_error_response(stun_transaction_t *expected_transaction,
@@ -430,37 +426,50 @@ static void test_agent_skips_optional_attributes() {
   stun_agent_end(agent);
 }
 
-static void test_agent_fails_on_unusable_responses() {
+static void test_agent_ignores_broken_responses() {
   begin();
-  auto const unknown_req = request();
-  auto const unknown_after = request();
-  auto const family = request();
-  auto const unknown_id = expect_send(0);
-  auto const unknown_after_id = expect_send(0);
-  auto const family_id = expect_send(0);
+  auto const t = request();
+  auto const id = expect_send(0);
 
-  // an attribute we'd have to understand (comprehension-required)
-  uint8_t const unknown[] = {
-      0x7F, 0xFF, 0,    4,    1,    2,    3,    4,    0x00, 0x20,
-      0,    8,    0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
-  };
-  receive(binding_success, unknown_id, sizeof(unknown), unknown);
-  expect_invalid_response(unknown_req);
+  // a known attribute that doesn't parse (unknown family)
+  uint8_t const bad_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
+                                0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
+  receive(binding_success, id, sizeof(bad_family), bad_family);
+  expect_broken_message_ignored();
 
-  // the same after the address
-  uint8_t const unknown_after_bytes[] = {
-      0x00, 0x20, 0,    8,    0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12,
-      0xA6, 0x43, 0x7F, 0xFF, 0,    4,    1,    2,    3,    4,
-  };
-  receive(binding_success, unknown_after_id, sizeof(unknown_after_bytes),
-          unknown_after_bytes);
-  expect_invalid_response(unknown_after);
+  // the request is still in flight and retransmits
+  expect_send(500);
 
-  // an address of an unknown family (known attribute that doesn't parse)
-  uint8_t const unknown_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
-                                    0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
-  receive(binding_success, family_id, sizeof(unknown_family), unknown_family);
-  expect_invalid_response(family);
+  // a valid answer completes it
+  respond(id);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
+
+  expect_idle(610);
+  stun_agent_end(agent);
+}
+
+static void test_agent_response_with_unknown_comprehension_required() {
+  begin();
+  stun_transaction_t *const t = request();
+  auto const id = expect_send(0);
+
+  // a response with an unknown comprehension-required type is a RESPONSE
+  uint8_t const attrs[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
+  receive(binding_success, id, sizeof(attrs), attrs);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
+
+  auto next = stun_attribute_next(event.response.attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.unknown.wire_type);
+  TEST_ASSERT_TRUE(next.value.unknown.required);
+
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -502,23 +511,28 @@ static void test_agent_error_response() {
   stun_agent_end(agent);
 }
 
-static void test_agent_fails_on_unusable_error_responses() {
+static void test_agent_ignores_broken_error_responses() {
   begin();
   auto const invalid = request();
-  auto const unknown_req = request();
   auto const invalid_id = expect_send(0);
-  auto const unknown_id = expect_send(0);
 
-  // a class above 6 (known attribute that doesn't parse)
+  // a known attribute that doesn't parse (ERROR-CODE with invalid class)
   uint8_t const class_7[] = {0x00, 0x09, 0, 4, 0, 0, 7, 0};
   receive(binding_error, invalid_id, sizeof(class_7), class_7);
-  expect_invalid_response(invalid);
+  expect_broken_message_ignored();
 
-  // an attribute we'd have to understand (comprehension-required)
-  uint8_t const unknown[] = {ERROR_CODE_400, 0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
-  receive(binding_error, unknown_id, sizeof(unknown), unknown);
-  expect_invalid_response(unknown_req);
-  expect_idle(10);
+  // the request is still in flight and retransmits
+  expect_send(500);
+
+  // a valid error response completes it
+  uint8_t const attrs[] = {ERROR_CODE_400};
+  receive(binding_error, invalid_id, sizeof(attrs), attrs);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_PTR(invalid, event.response.transaction);
+
+  expect_idle(610);
   stun_agent_end(agent);
 }
 
@@ -901,11 +915,42 @@ static void test_agent_ignores_invalid_requests() {
   request();
   auto const id = expect_send(0);
 
-  // an attribute we'd have to understand
-  uint8_t const unknown[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
-  receive(binding_request, id, sizeof(unknown), unknown);
+  // a known attribute that doesn't parse (unknown family) is broken, so the
+  // request is ignored
+  uint8_t const bad_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
+                                0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
+  receive(binding_request, id, sizeof(bad_family), bad_family);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_waiting(10, 500);
+  stun_agent_end(agent);
+}
+
+static void test_agent_request_with_unknown_types() {
+  begin();
+
+  // a request with unknown types of both halves is a REQUEST
+  uint8_t const attrs[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4,
+                           0x80, 0x00, 0, 4, 5, 6, 7, 8};
+  receive(binding_request, (transaction_id_t){}, sizeof(attrs), attrs);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, event.type);
+
+  auto next = stun_attribute_next(event.request.attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.unknown.wire_type);
+  TEST_ASSERT_TRUE(next.value.unknown.required);
+
+  next = stun_attribute_next(event.request.attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(0x8000, next.value.unknown.wire_type);
+  TEST_ASSERT_FALSE(next.value.unknown.required);
+
+  next = stun_attribute_next(event.request.attributes);
+  TEST_ASSERT_FALSE(next.has_value);
+  expect_idle(0);
   stun_agent_end(agent);
 }
 
@@ -942,9 +987,12 @@ static void test_agent_indication() {
 
 static void test_agent_ignores_invalid_indications() {
   begin();
-  // an attribute we'd have to understand
-  uint8_t const unknown[] = {0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
-  receive(binding_indication, (transaction_id_t){}, sizeof(unknown), unknown);
+  // a known attribute that doesn't parse (unknown family) is broken, so the
+  // indication is ignored
+  uint8_t const bad_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
+                                0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
+  receive(binding_indication, (transaction_id_t){}, sizeof(bad_family),
+          bad_family);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(0);
   stun_agent_end(agent);
@@ -1969,10 +2017,11 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_unknown_transactions);
   RUN_TEST(test_agent_first_address_counts);
   RUN_TEST(test_agent_skips_optional_attributes);
-  RUN_TEST(test_agent_fails_on_unusable_responses);
+  RUN_TEST(test_agent_ignores_broken_responses);
+  RUN_TEST(test_agent_response_with_unknown_comprehension_required);
   RUN_TEST(test_agent_first_answer_decides);
   RUN_TEST(test_agent_error_response);
-  RUN_TEST(test_agent_fails_on_unusable_error_responses);
+  RUN_TEST(test_agent_ignores_broken_error_responses);
   RUN_TEST(test_agent_ignores_other_method_responses);
   RUN_TEST(test_request_with_own_transaction_id_keeps_our_request);
   RUN_TEST(test_agent_ignores_garbage);
@@ -1992,6 +2041,7 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_invalid_indications);
   RUN_TEST(test_agent_receives_request);
   RUN_TEST(test_agent_ignores_invalid_requests);
+  RUN_TEST(test_agent_request_with_unknown_types);
   RUN_TEST(test_agent_success_response_answers_request);
   RUN_TEST(test_agent_error_response_answers_request);
   RUN_TEST(test_agent_error_response_with_error_code);

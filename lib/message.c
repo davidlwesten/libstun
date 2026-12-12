@@ -67,7 +67,7 @@ stun_message_parse(const_view_t datagram,
   struct stun_wire_message wire;
   if (stun_wire_message_decode(&wire, datagram.data, datagram.size) !=
       STUN_WIRE_OK) {
-    return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
+    return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_BROKEN};
   }
 
   auto const method =
@@ -91,15 +91,8 @@ stun_message_parse(const_view_t datagram,
     read = stun_attribute_reader_next(&reader);
   } while (read.status == STUN_ATTRIBUTE_READ_ATTRIBUTE);
 
-  if (read.status == STUN_ATTRIBUTE_READ_NOT_STUN) {
-    return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
-  }
-
-  if (read.status == STUN_ATTRIBUTE_READ_INVALID) {
-    return (stun_message_parse_result_t){
-        .status = STUN_MESSAGE_PARSE_INVALID,
-        .header = header,
-    };
+  if (read.status != STUN_ATTRIBUTE_READ_END) {
+    return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_BROKEN};
   }
 
   *attributes = (stun_attribute_iterator_t){

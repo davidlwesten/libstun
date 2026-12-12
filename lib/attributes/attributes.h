@@ -14,28 +14,6 @@ static constexpr stun_attribute_read_result_t STUN_INVALID_READ_RESULT = {
 };
 
 /**
- * @brief Parse an ERROR-CODE
- */
-stun_attribute_read_result_t
-stun_attribute_parse_error_code(stun_wire_attribute_t const *attribute,
-                                stun_attribute_reader_t const *reader);
-
-/**
- * @brief Parse an XOR-MAPPED-ADDRESS, which the transaction ID in the
- *        header partly hides
- */
-stun_attribute_read_result_t
-stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
-                                        stun_attribute_reader_t const *reader);
-
-/**
- * @brief Parse a SOFTWARE
- */
-stun_attribute_read_result_t
-stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
-                              stun_attribute_reader_t const *reader);
-
-/**
  * @brief What writing an attribute's value gives
  *
  * The same shape as the read results, with the value's size in place of the
@@ -46,6 +24,13 @@ typedef struct stun_attribute_write_result {
   /// For STUN_WIRE_OK, the value's size without its header or padding
   size_t written;
 } stun_attribute_write_result_t;
+
+/**
+ * @brief Parse an ERROR-CODE
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_error_code(stun_wire_attribute_t const *attribute,
+                                stun_attribute_reader_t const *reader);
 
 /**
  * @brief Build an ERROR-CODE's value, without its attribute header or padding
@@ -65,19 +50,12 @@ stun_attribute_write_result_t
 stun_attribute_build_error_code(uint16_t code, size_t cap, uint8_t buf[]);
 
 /**
- * @brief Build a SOFTWARE's value, without its attribute header or padding
- *
- * @param[in]  value The description bytes
- * @param[in]  cap   The size of `buf`
- * @param[out] buf   Where the value goes
- *
- * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
- *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ * @brief Parse an XOR-MAPPED-ADDRESS, which the transaction ID in the
+ *        header partly hides
  */
-stun_attribute_write_result_t
-stun_attribute_build_software(stun_const_view_t value,
-                              size_t cap,
-                              uint8_t buf[]);
+stun_attribute_read_result_t
+stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
+                                        stun_attribute_reader_t const *reader);
 
 /**
  * @brief Build an XOR-MAPPED-ADDRESS's value, which the message's transaction
@@ -97,6 +75,28 @@ stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
     stun_transaction_id_t const *transaction_id,
     size_t cap,
     uint8_t buf[]);
+
+/**
+ * @brief Parse a SOFTWARE
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
+                              stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a SOFTWARE's value, without its attribute header or padding
+ *
+ * @param[in]  value The description bytes
+ * @param[in]  cap   The size of `buf`
+ * @param[out] buf   Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_software(stun_const_view_t value,
+                              size_t cap,
+                              uint8_t buf[]);
 
 /**
  * @brief Parse a UNKNOWN-ATTRIBUTES
@@ -128,7 +128,7 @@ stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
 /**
  * @brief Parse a FINGERPRINT, which has to match the message up to it
  *
- * @returns STUN_ATTRIBUTE_READ_NOT_STUN if it doesn't
+ * @returns STUN_ATTRIBUTE_READ_INVALID if it doesn't
  */
 stun_attribute_read_result_t
 stun_attribute_parse_fingerprint(stun_wire_attribute_t const *attribute,

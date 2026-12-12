@@ -108,21 +108,22 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
   // has been read, so a parser sees `offset` at its own attribute.
   auto const next = (size_t)(it.pos - message.data);
 
-  // there's nothing to parse a type we don't know with. Only optional ones
-  // can be skipped, and they're passed on with just their wire type.
+  // there's nothing to parse a type we don't know with; it comes through with
+  // its wire type for the application to judge
   auto const type = type_from_wire(wire.type);
   if (type == STUN_ATTRIBUTE_UNKNOWN) {
-    if (is_comprehension_required(wire.type)) {
-      return STUN_INVALID_READ_RESULT;
-    }
-
     reader->offset = next;
     return (stun_attribute_read_result_t){
         .status = STUN_ATTRIBUTE_READ_ATTRIBUTE,
         .attribute =
             {
                 .type = type,
-                .unknown = {.wire_type = wire.type},
+                .unknown =
+                    {
+                        .wire_type = wire.type,
+                        .required =
+                            is_comprehension_required(wire.type),
+                    },
             },
     };
   }
