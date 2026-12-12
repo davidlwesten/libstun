@@ -51,6 +51,7 @@ struct Attribute {
 
 // The attribute types we know, as Attribute's type
 enum AttributeType : u16 {
+  MAPPED_ADDRESS = 0x0001,
   ERROR_CODE = 0x0009,
   UNKNOWN_ATTRIBUTES = 0x000A,
   XOR_MAPPED_ADDRESS = 0x0020,
@@ -63,9 +64,10 @@ enum Family : u8 {
   IPV6 = 0x02,
 }
 
-// The value of XOR-MAPPED-ADDRESS. The port and address are
-// XORed with the cookie, and an IPv6 address also with the transaction ID.
-message XorMappedAddress {
+// The value of MAPPED-ADDRESS and XOR-MAPPED-ADDRESS, whose port and
+// address are XORed with the cookie (and an IPv6 address also with the
+// transaction ID).
+message Address {
   _: u8;
   family: Family;
   port: u16;

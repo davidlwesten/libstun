@@ -351,6 +351,13 @@ static void test_message_build_write_rejects_unsupported_types() {
   TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
                     stun_message_builder_write(&builder, &unknown));
 
+  stun_attribute_t const mapped = {
+      .type = STUN_ATTRIBUTE_MAPPED_ADDRESS,
+      .mapped_address = {.port = 32853},
+  };
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &mapped));
+
   // a type outside the enum, which must not append as an empty value
   stun_attribute_t const out_of_range = {
       .type = (stun_attribute_type_t)(STUN_ATTRIBUTE_FINGERPRINT + 1),
@@ -560,6 +567,29 @@ static void test_message_accepts_unknown_types() {
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed2.status);
 }
 
+static void test_message_mapped_and_xor_mapped_address() {
+  // a Binding success with both MAPPED-ADDRESS and XOR-MAPPED-ADDRESS
+  uint8_t const data[] = {SUCCESS(24), MAPPED_ADDRESS_V4,
+                          XOR_MAPPED_ADDRESS_V4};
+  auto const parsed = parse(sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MAPPED_ADDRESS, next.value.type);
+  uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, next.value.mapped_address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(32853, next.value.mapped_address.port);
+
+  next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, next.value.type);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, next.value.xor_mapped_address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(32853, next.value.xor_mapped_address.port);
+
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+}
+
 // the FINGERPRINT of SUCCESS(20) followed by XOR_MAPPED_ADDRESS_V4
 #define FINGERPRINT 0x80, 0x28, 0, 4, 0x7D, 0x28, 0x1F, 0x59
 
@@ -641,6 +671,7 @@ void message_tests() {
   RUN_TEST(test_message_attributes);
   RUN_TEST(test_message_no_attributes);
   RUN_TEST(test_message_accepts_unknown_types);
+  RUN_TEST(test_message_mapped_and_xor_mapped_address);
   RUN_TEST(test_message_fingerprint);
   RUN_TEST(test_message_broken_by_attribute_after_fingerprint);
 }

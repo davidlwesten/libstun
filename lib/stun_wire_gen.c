@@ -442,10 +442,10 @@ static size_t stun_wire_ipv6_size(const struct stun_wire_ipv6 *in) {
     return 16;
 }
 
-/* ---- message XorMappedAddress ------------------------------------------- */
+/* ---- message Address ---------------------------------------------------- */
 
-static bool stun_wire_xor_mapped_address_address_read(
-    struct stun_wire_rd *r, struct stun_wire_xor_mapped_address *out) {
+static bool stun_wire_address_address_read(struct stun_wire_rd *r,
+                                           struct stun_wire_address *out) {
     switch (out->family) {
     case STUN_WIRE_FAMILY_IPV4:
         return stun_wire_ipv4_read(r, &out->address.ipv4);
@@ -456,8 +456,8 @@ static bool stun_wire_xor_mapped_address_address_read(
     }
 }
 
-static stun_wire_status stun_wire_xor_mapped_address_address_write(
-    struct stun_wire_wr *w, const struct stun_wire_xor_mapped_address *in) {
+static stun_wire_status stun_wire_address_address_write(
+    struct stun_wire_wr *w, const struct stun_wire_address *in) {
     switch (in->family) {
     case STUN_WIRE_FAMILY_IPV4:
         return stun_wire_ipv4_write(w, &in->address.ipv4);
@@ -468,8 +468,8 @@ static stun_wire_status stun_wire_xor_mapped_address_address_write(
     }
 }
 
-static size_t stun_wire_xor_mapped_address_address_size(
-    const struct stun_wire_xor_mapped_address *in) {
+static size_t stun_wire_address_address_size(
+    const struct stun_wire_address *in) {
     switch (in->family) {
     case STUN_WIRE_FAMILY_IPV4:
         return stun_wire_ipv4_size(&in->address.ipv4);
@@ -480,48 +480,46 @@ static size_t stun_wire_xor_mapped_address_address_size(
     }
 }
 
-static bool stun_wire_xor_mapped_address_read(
-    struct stun_wire_rd *r, struct stun_wire_xor_mapped_address *out) {
+static bool stun_wire_address_read(struct stun_wire_rd *r,
+                                   struct stun_wire_address *out) {
     STUN_WIRE_CHECK(stun_wire_rd_skip(r, 1));
     STUN_WIRE_CHECK(stun_wire_rd_u8(r, &out->family));
     STUN_WIRE_CHECK(stun_wire_rd_u16(r, &out->port));
-    return stun_wire_xor_mapped_address_address_read(r, out);
+    return stun_wire_address_address_read(r, out);
 }
 
-static stun_wire_status stun_wire_xor_mapped_address_write(
-    struct stun_wire_wr *w, const struct stun_wire_xor_mapped_address *in) {
+static stun_wire_status stun_wire_address_write(
+    struct stun_wire_wr *w, const struct stun_wire_address *in) {
     STUN_WIRE_TRY(stun_wire_wr_zero(w, 1));
     STUN_WIRE_TRY(stun_wire_wr_u8(w, in->family));
     STUN_WIRE_TRY(stun_wire_wr_u16(w, in->port));
-    return stun_wire_xor_mapped_address_address_write(w, in);
+    return stun_wire_address_address_write(w, in);
 }
 
-static size_t stun_wire_xor_mapped_address_size(
-    const struct stun_wire_xor_mapped_address *in) {
-    return 4 + stun_wire_xor_mapped_address_address_size(in);
+static size_t stun_wire_address_size(const struct stun_wire_address *in) {
+    return 4 + stun_wire_address_address_size(in);
 }
 
-stun_wire_status stun_wire_xor_mapped_address_decode(
-    struct stun_wire_xor_mapped_address *out, const uint8_t *buf, size_t len) {
+stun_wire_status stun_wire_address_decode(struct stun_wire_address *out,
+                                          const uint8_t *buf, size_t len) {
     struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
     /* The message must account for every byte of the input. */
-    if (!stun_wire_xor_mapped_address_read(&r, out) || r.p != r.end)
+    if (!stun_wire_address_read(&r, out) || r.p != r.end)
         return STUN_WIRE_INVALID;
     return STUN_WIRE_OK;
 }
 
-stun_wire_status stun_wire_xor_mapped_address_encode(
-    const struct stun_wire_xor_mapped_address *in, uint8_t *buf, size_t cap,
-    size_t *written) {
+stun_wire_status stun_wire_address_encode(const struct stun_wire_address *in,
+                                          uint8_t *buf, size_t cap,
+                                          size_t *written) {
     struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
-    STUN_WIRE_TRY(stun_wire_xor_mapped_address_write(&w, in));
+    STUN_WIRE_TRY(stun_wire_address_write(&w, in));
     *written = (size_t)(w.p - buf);
     return STUN_WIRE_OK;
 }
 
-size_t stun_wire_xor_mapped_address_encoded_size(
-    const struct stun_wire_xor_mapped_address *in) {
-    return stun_wire_xor_mapped_address_size(in);
+size_t stun_wire_address_encoded_size(const struct stun_wire_address *in) {
+    return stun_wire_address_size(in);
 }
 
 /* ---- message Fingerprint ------------------------------------------------ */

@@ -50,6 +50,13 @@ stun_attribute_write_result_t
 stun_attribute_build_error_code(uint16_t code, size_t cap, uint8_t buf[]);
 
 /**
+ * @brief Parse a MAPPED-ADDRESS
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_mapped_address(stun_wire_attribute_t const *attribute,
+                                    stun_attribute_reader_t const *reader);
+
+/**
  * @brief Parse an XOR-MAPPED-ADDRESS, which the transaction ID in the
  *        header partly hides
  */

@@ -26,6 +26,7 @@ enum stun_wire_method : uint16_t {
 
 /* enum AttributeType : u16 */
 enum stun_wire_attribute_type : uint16_t {
+    STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS     = 1,
     STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE         = 9,
     STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES = 10,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS = 32,
@@ -129,13 +130,13 @@ struct stun_wire_ipv6 {
     uint8_t addr[16];
 };
 
-/* message XorMappedAddress {
+/* message Address {
  *     _: u8;
  *     family: Family;
  *     port: u16;
  *     address: switch (family) { ... };
  * } */
-struct stun_wire_xor_mapped_address {
+struct stun_wire_address {
     enum stun_wire_family family;  /* selects address */
     uint16_t port;
     union {
@@ -144,9 +145,9 @@ struct stun_wire_xor_mapped_address {
     } address;
 };
 
-/* Size limits of an encoded XorMappedAddress, in bytes. */
-constexpr size_t STUN_WIRE_XOR_MAPPED_ADDRESS_MIN_SIZE = 8;
-constexpr size_t STUN_WIRE_XOR_MAPPED_ADDRESS_MAX_SIZE = 20;
+/* Size limits of an encoded Address, in bytes. */
+constexpr size_t STUN_WIRE_ADDRESS_MIN_SIZE = 8;
+constexpr size_t STUN_WIRE_ADDRESS_MAX_SIZE = 20;
 
 /* message Fingerprint { crc: u32; } */
 struct stun_wire_fingerprint {
@@ -211,19 +212,18 @@ stun_wire_status stun_wire_message_encode(const struct stun_wire_message *in,
 /* Exact number of bytes stun_wire_message_encode will write, if it succeeds. */
 size_t stun_wire_message_encoded_size(const struct stun_wire_message *in);
 
-/* Decode one XorMappedAddress. Views in *out borrow buf: keep buf alive and
+/* Decode one Address. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */
-stun_wire_status stun_wire_xor_mapped_address_decode(
-    struct stun_wire_xor_mapped_address *out, const uint8_t *buf, size_t len);
+stun_wire_status stun_wire_address_decode(struct stun_wire_address *out,
+                                          const uint8_t *buf, size_t len);
 
 /* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
-stun_wire_status stun_wire_xor_mapped_address_encode(
-    const struct stun_wire_xor_mapped_address *in, uint8_t *buf, size_t cap,
-    size_t *written);
+stun_wire_status stun_wire_address_encode(const struct stun_wire_address *in,
+                                          uint8_t *buf, size_t cap,
+                                          size_t *written);
 
-/* Exact number of bytes stun_wire_xor_mapped_address_encode will write, if it succeeds. */
-size_t stun_wire_xor_mapped_address_encoded_size(
-    const struct stun_wire_xor_mapped_address *in);
+/* Exact number of bytes stun_wire_address_encode will write, if it succeeds. */
+size_t stun_wire_address_encoded_size(const struct stun_wire_address *in);
 
 /* Decode one Fingerprint. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */

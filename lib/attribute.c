@@ -36,6 +36,10 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
         {
             stun_attribute_parse_unknown_attributes,
         },
+    [STUN_ATTRIBUTE_MAPPED_ADDRESS] =
+        {
+            stun_attribute_parse_mapped_address,
+        },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
             stun_attribute_parse_fingerprint,
@@ -45,6 +49,8 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
 // which of our types a type on the wire is
 static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
   switch (wire_type) {
+  case STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS:
+    return STUN_ATTRIBUTE_MAPPED_ADDRESS;
   case STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE:
     return STUN_ATTRIBUTE_ERROR_CODE;
   case STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS:

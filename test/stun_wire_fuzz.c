@@ -90,7 +90,7 @@ static void walk_ipv6(const struct stun_wire_ipv6 *v) {
     (void)v;
 }
 
-static void walk_xor_mapped_address(const struct stun_wire_xor_mapped_address *v) {
+static void walk_address(const struct stun_wire_address *v) {
     switch (v->family) {
     case STUN_WIRE_FAMILY_IPV4:
         walk_ipv4(&v->address.ipv4);
@@ -161,7 +161,7 @@ static void build_ipv6(struct src *in, struct stun_wire_ipv6 *v) {
     take_raw(in, v->addr, 16);
 }
 
-static void build_xor_mapped_address(struct src *in, struct stun_wire_xor_mapped_address *v) {
+static void build_address(struct src *in, struct stun_wire_address *v) {
     v->family = (enum stun_wire_family)(take_u32(in) & 0xff);
     v->port = (uint16_t)(take_u32(in) & 0xffff);
     switch (take_u8(in) % 2) {
@@ -294,57 +294,57 @@ static void encode_message(const uint8_t *data, size_t len) {
     free(b);
 }
 
-/* XorMappedAddress has reserved fields or padding, which decode ignores and
+/* Address has reserved fields or padding, which decode ignores and
  * encode writes as zeros, so the first encode may differ from the
  * input there. It must still have the same length, decode again, and
  * encode to identical bytes. */
-static void decode_xor_mapped_address(const uint8_t *buf, size_t size) {
-    struct stun_wire_xor_mapped_address msg;
-    if (stun_wire_xor_mapped_address_decode(&msg, buf, size) != STUN_WIRE_OK)
+static void decode_address(const uint8_t *buf, size_t size) {
+    struct stun_wire_address msg;
+    if (stun_wire_address_decode(&msg, buf, size) != STUN_WIRE_OK)
         return;
-    walk_xor_mapped_address(&msg);
-    if (stun_wire_xor_mapped_address_encoded_size(&msg) != size)
+    walk_address(&msg);
+    if (stun_wire_address_encoded_size(&msg) != size)
         abort();
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_xor_mapped_address_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_address_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
         abort();
     if (size != 0 &&
-        stun_wire_xor_mapped_address_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        stun_wire_address_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
         abort();
-    struct stun_wire_xor_mapped_address again;
-    if (stun_wire_xor_mapped_address_decode(&again, a, size) != STUN_WIRE_OK)
+    struct stun_wire_address again;
+    if (stun_wire_address_decode(&again, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_xor_mapped_address_encode(&again, b, size, &n) != STUN_WIRE_OK || n != size ||
+    if (stun_wire_address_encode(&again, b, size, &n) != STUN_WIRE_OK || n != size ||
         memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
 }
 
-/* Build a valid XorMappedAddress from the input, then encode it: it must take
+/* Build a valid Address from the input, then encode it: it must take
  * exactly encoded_size bytes, decode, and encode to identical bytes. */
-static void encode_xor_mapped_address(const uint8_t *data, size_t len) {
+static void encode_address(const uint8_t *data, size_t len) {
     struct src in = { data, data + len };
-    struct stun_wire_xor_mapped_address msg = {};
+    struct stun_wire_address msg = {};
     arena_used = 0;
-    build_xor_mapped_address(&in, &msg);
-    size_t size = stun_wire_xor_mapped_address_encoded_size(&msg);
+    build_address(&in, &msg);
+    size_t size = stun_wire_address_encoded_size(&msg);
     size_t n = 0;
-    if (size > STUN_WIRE_XOR_MAPPED_ADDRESS_MAX_SIZE) {
-        if (stun_wire_xor_mapped_address_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+    if (size > STUN_WIRE_ADDRESS_MAX_SIZE) {
+        if (stun_wire_address_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
             abort();
         return;
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_xor_mapped_address_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_address_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
         abort();
-    struct stun_wire_xor_mapped_address back;
-    if (stun_wire_xor_mapped_address_decode(&back, a, size) != STUN_WIRE_OK)
+    struct stun_wire_address back;
+    if (stun_wire_address_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_xor_mapped_address_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+    if (stun_wire_address_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
         memcmp(a, b, size) != 0)
         abort();
     free(a);
@@ -557,8 +557,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     encode_header(buf, size);
     decode_message(buf, size);
     encode_message(buf, size);
-    decode_xor_mapped_address(buf, size);
-    encode_xor_mapped_address(buf, size);
+    decode_address(buf, size);
+    encode_address(buf, size);
     decode_fingerprint(buf, size);
     encode_fingerprint(buf, size);
     decode_error_code(buf, size);

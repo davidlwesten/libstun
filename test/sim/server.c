@@ -125,7 +125,7 @@ void sim_server_on_datagram(sim_server_t *server,
     ++server->stats.answers;
     uint16_t const xor_port =
         server->source.port ^ (uint16_t)(STUN_WIRE_MAGIC_COOKIE >> 16);
-    struct stun_wire_xor_mapped_address addr = {
+    struct stun_wire_address addr = {
         .family = STUN_WIRE_FAMILY_IPV4,
         .port = xor_port,
         .address.ipv4 = {.addr =
@@ -144,8 +144,8 @@ void sim_server_on_datagram(sim_server_t *server,
     uint8_t xor_body[8];
     size_t body_size = 0;
     TEST_ASSERT_EQUAL(STUN_WIRE_OK,
-                      stun_wire_xor_mapped_address_encode(
-                          &addr, xor_body, sizeof(xor_body), &body_size));
+                      stun_wire_address_encode(&addr, xor_body,
+                                               sizeof(xor_body), &body_size));
     TEST_ASSERT_EQUAL_size_t(8, body_size);
 
     struct stun_wire_attribute items[] = {

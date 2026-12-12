@@ -146,6 +146,40 @@ parse_one(stun_attribute_type_t type, size_t size, uint8_t const data[]) {
   return attribute;
 }
 
+static void test_attribute_mapped_address_v4() {
+  uint8_t const data[] = {MAPPED_ADDRESS_V4};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_MAPPED_ADDRESS, sizeof(data), data);
+
+  uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, attribute.mapped_address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(32853, attribute.mapped_address.port);
+}
+
+static void test_attribute_mapped_address_v6() {
+  uint8_t const data[] = {MAPPED_ADDRESS_V6};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_MAPPED_ADDRESS, sizeof(data), data);
+
+  uint8_t const ip[16] = {0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78,
+                          0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, attribute.mapped_address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(32853, attribute.mapped_address.port);
+}
+
+static void test_attribute_mapped_address_invalid() {
+  // an IPv4 address that's too short
+  uint8_t const short_value[] = {0x00, 0x01, 0, 4, 0x00, 0x01, 0x80, 0x15};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(short_value), short_value));
+
+  // a well-framed IPv4-length MAPPED-ADDRESS with an unknown family
+  uint8_t const unknown_family[] = {0x00, 0x01, 0,    8,    0x00, 0x03,
+                                    0x80, 0x55, 0xC0, 0x00, 0x02, 0x01};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(unknown_family), unknown_family));
+}
+
 static void test_attribute_xor_mapped_address_v4() {
   uint8_t const data[] = {XOR_MAPPED_ADDRESS_V4};
   auto const attribute =
@@ -350,6 +384,9 @@ void attribute_tests() {
   RUN_TEST(test_reader_unknown_types);
   RUN_TEST(test_reader_accepts_any_attributes_for_any_class);
   RUN_TEST(test_reader_nothing_after_fingerprint);
+  RUN_TEST(test_attribute_mapped_address_v4);
+  RUN_TEST(test_attribute_mapped_address_v6);
+  RUN_TEST(test_attribute_mapped_address_invalid);
   RUN_TEST(test_attribute_xor_mapped_address_v4);
   RUN_TEST(test_attribute_xor_mapped_address_v6);
   RUN_TEST(test_attribute_xor_mapped_address_invalid);

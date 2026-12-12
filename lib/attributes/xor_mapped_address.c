@@ -43,12 +43,56 @@ static void xor_bytes(size_t size,
   }
 }
 
+// turns a decoded family and address into a stun_socket_address_t's ip field
+static bool address_from_wire(struct stun_wire_address const *wire,
+                              uint8_t const key[XOR_KEY_SIZE],
+                              stun_ip_address_t *out) {
+  switch (wire->family) {
+  case STUN_WIRE_FAMILY_IPV4:
+    memcpy(out->addr, IPV4_MAPPED_PREFIX, sizeof(IPV4_MAPPED_PREFIX));
+    xor_bytes(IPV4_SIZE, out->addr + sizeof(IPV4_MAPPED_PREFIX),
+              wire->address.ipv4.addr, key);
+    return true;
+  case STUN_WIRE_FAMILY_IPV6:
+    xor_bytes(IPV6_SIZE, out->addr, wire->address.ipv6.addr, key);
+    return true;
+  default:
+    return false;
+  }
+}
+
+stun_attribute_read_result_t
+stun_attribute_parse_mapped_address(stun_wire_attribute_t const *attribute,
+                                    stun_attribute_reader_t const *) {
+  struct stun_wire_address wire;
+  if (stun_wire_address_decode(&wire, attribute->value.ptr,
+                               attribute->value.len) != STUN_WIRE_OK) {
+    return STUN_INVALID_READ_RESULT;
+  }
+
+  // MAPPED-ADDRESS is not XORed
+  uint8_t const zero_key[XOR_KEY_SIZE] = {0};
+  stun_socket_address_t address = {.port = wire.port};
+  if (!address_from_wire(&wire, zero_key, &address.ip)) {
+    return STUN_INVALID_READ_RESULT;
+  }
+
+  return (stun_attribute_read_result_t){
+      .status = STUN_ATTRIBUTE_READ_ATTRIBUTE,
+      .attribute =
+          {
+              .type = STUN_ATTRIBUTE_MAPPED_ADDRESS,
+              .mapped_address = address,
+          },
+  };
+}
+
 stun_attribute_read_result_t
 stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
                                         stun_attribute_reader_t const *reader) {
-  struct stun_wire_xor_mapped_address wire;
-  if (stun_wire_xor_mapped_address_decode(
-          &wire, attribute->value.ptr, attribute->value.len) != STUN_WIRE_OK) {
+  struct stun_wire_address wire;
+  if (stun_wire_address_decode(&wire, attribute->value.ptr,
+                               attribute->value.len) != STUN_WIRE_OK) {
     return STUN_INVALID_READ_RESULT;
   }
 
@@ -59,17 +103,7 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
   stun_socket_address_t address = {
       .port = wire.port ^ (uint16_t)(STUN_WIRE_MAGIC_COOKIE >> 16),
   };
-
-  switch (wire.family) {
-  case STUN_WIRE_FAMILY_IPV4:
-    memcpy(address.ip.addr, IPV4_MAPPED_PREFIX, sizeof(IPV4_MAPPED_PREFIX));
-    xor_bytes(IPV4_SIZE, address.ip.addr + sizeof(IPV4_MAPPED_PREFIX),
-              wire.address.ipv4.addr, key);
-    break;
-  case STUN_WIRE_FAMILY_IPV6:
-    xor_bytes(IPV6_SIZE, address.ip.addr, wire.address.ipv6.addr, key);
-    break;
-  default:
+  if (!address_from_wire(&wire, key, &address.ip)) {
     return STUN_INVALID_READ_RESULT;
   }
 
@@ -92,7 +126,7 @@ stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
   fill_xor_key(transaction_id, key);
 
   // the port is XORed with the cookie's first half
-  struct stun_wire_xor_mapped_address wire = {
+  struct stun_wire_address wire = {
       .port = address->port ^ (uint16_t)(STUN_WIRE_MAGIC_COOKIE >> 16),
   };
 
@@ -107,7 +141,6 @@ stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
   }
 
   size_t written = 0;
-  auto const status =
-      stun_wire_xor_mapped_address_encode(&wire, buf, cap, &written);
+  auto const status = stun_wire_address_encode(&wire, buf, cap, &written);
   return (stun_attribute_write_result_t){.status = status, .written = written};
 }

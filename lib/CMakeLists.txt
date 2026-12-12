@@ -11,6 +11,7 @@ function(stun_add_library target)
       attribute.c
       attributes/error_code.c
       attributes/fingerprint.c
+      attributes/mapped_address.c
       attributes/software.c
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
