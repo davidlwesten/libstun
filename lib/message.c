@@ -197,8 +197,15 @@ stun_message_builder_write(stun_message_builder_t *builder,
     written = xor_built.written;
     break;
   }
+  case STUN_ATTRIBUTE_ERROR_CODE: {
+    type = STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE;
+    auto const error_built =
+        stun_attribute_build_error_code(attribute->error_code, room, value);
+    status = error_built.status;
+    written = error_built.written;
+    break;
+  }
   case STUN_ATTRIBUTE_UNKNOWN:
-  case STUN_ATTRIBUTE_ERROR_CODE:
   case STUN_ATTRIBUTE_FINGERPRINT:
     return STUN_MESSAGE_BUILDER_UNSUPPORTED;
   }

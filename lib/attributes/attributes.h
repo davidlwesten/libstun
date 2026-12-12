@@ -48,6 +48,23 @@ typedef struct stun_attribute_write_result {
 } stun_attribute_write_result_t;
 
 /**
+ * @brief Build an ERROR-CODE's value, without its attribute header or padding
+ *
+ * The code is class * 100 + number; codes outside 300 to 699 can't be built.
+ * RFC 8489's recommended reason phrase goes out for the codes stun.h lists,
+ * none for others.
+ *
+ * @param[in]  code The error code
+ * @param[in]  cap  The size of `buf`
+ * @param[out] buf  Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the code is outside 300 to 699,
+ *          or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_error_code(uint16_t code, size_t cap, uint8_t buf[]);
+
+/**
  * @brief Build a SOFTWARE's value, without its attribute header or padding
  *
  * @param[in]  value The description bytes

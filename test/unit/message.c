@@ -113,6 +113,93 @@ static void test_message_build_software() {
   TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
 }
 
+// an error response with ERROR-CODE 400 "Bad Request", padded to 20 bytes
+static void test_message_build_error_code() {
+  uint8_t buffer[64];
+  stun_attribute_t const error = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = STUN_ERROR_CODE_BAD_REQUEST,
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &error));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  TEST_ASSERT_EQUAL_size_t(48, builder.size);
+
+  // a header, ERROR-CODE 400 with its phrase and padding, and the FINGERPRINT
+  uint8_t const expected[] = {
+      0x01, 0x11, 0,    0x1C, COOKIE, TRANSACTION_ID,
+      0x00, 0x09, 0,    0x0F, 0,      0,
+      0x04, 0x00, 'B',  'a',  'd',    ' ',
+      'R',  'e',  'q',  'u',  'e',    's',
+      't',  0,    0x80, 0x28, 0,      4,
+      0x79, 0x47, 0x9E, 0x54,
+  };
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
+
+  // and it parses back with the same code
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = builder.size, .data = buffer}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.header.message_class);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_BAD_REQUEST, next.value.error_code);
+}
+
+// an unlisted code goes out with an empty phrase
+static void test_message_build_error_code_without_phrase() {
+  uint8_t buffer[40];
+  stun_attribute_t const error = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = 499,
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &error));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+
+  uint8_t const expected[] = {
+      0x01, 0x11, 0,    0x10, COOKIE, TRANSACTION_ID, 0x00, 0x09,
+      0,    4,    0,    0,    0x04,   0x63,           0x80, 0x28,
+      0,    4,    0x4E, 0xEC, 0x56,   0xD0,
+  };
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer, sizeof(expected));
+}
+
+static void test_message_build_error_code_rejects_out_of_range() {
+  uint8_t buffer[40];
+
+  // 299 and 700 are outside 300 to 699
+  stun_attribute_t const too_low = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = 299,
+  };
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &too_low));
+
+  stun_attribute_t const too_high = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = 700,
+  };
+  builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &too_high));
+}
+
 static stun_attribute_t xor_mapped(stun_ip_address_t const *addr,
                                    stun_port_t port) {
   return (stun_attribute_t){
@@ -443,6 +530,9 @@ void message_tests() {
   RUN_TEST(test_message_build);
   RUN_TEST(test_message_build_interleaves_class_and_method);
   RUN_TEST(test_message_build_software);
+  RUN_TEST(test_message_build_error_code);
+  RUN_TEST(test_message_build_error_code_without_phrase);
+  RUN_TEST(test_message_build_error_code_rejects_out_of_range);
   RUN_TEST(test_message_build_xor_mapped_address_ipv4);
   RUN_TEST(test_message_build_xor_mapped_address_ipv6);
   RUN_TEST(test_message_build_xor_mapped_address_that_doesnt_fit);

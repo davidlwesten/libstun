@@ -1013,6 +1013,110 @@ static void test_agent_error_response_answers_request() {
   stun_agent_end(agent);
 }
 
+// an error response with ERROR-CODE 400 "Bad Request", answering the request
+// of transaction ID TRANSACTION_ID
+static uint8_t const error_400[] = {
+    0x01, 0x11, 0x00, 0x1C, 0x21, 0x12, 0xA4, 0x42, 0xB7, 0xE7, 0xA7, 0x01,
+    0xBC, 0x34, 0xD6, 0x86, 0xFA, 0x87, 0xDF, 0xAE, 0x00, 0x09, 0x00, 0x0F,
+    0x00, 0x00, 0x04, 0x00, 'B',  'a',  'd',  ' ',  'R',  'e',  'q',  'u',
+    'e',  's',  't',  0x00, 0x80, 0x28, 0x00, 0x04, 0x79, 0x47, 0x9E, 0x54,
+};
+
+static void test_agent_error_response_with_error_code() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  stun_attribute_t const attr = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = STUN_ERROR_CODE_BAD_REQUEST,
+  };
+  auto const result = stun_agent_error_response(agent, t, &request, 1, &attr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
+  TEST_ASSERT_EQUAL_size_t(sizeof(error_400), t->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(error_400, t->message.data, sizeof(error_400));
+
+  // it parses back as an error response with code 400
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = t->message.size, .data = t->message.data},
+      &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_UINT16(
+      STUN_ERROR_CODE_BAD_REQUEST,
+      expect_attribute(&attributes, STUN_ATTRIBUTE_ERROR_CODE).error_code);
+
+  // "Bad Request" is on the wire: the value between the attribute's header
+  // and the FINGERPRINT
+  uint8_t const error_value[] = {0x00, 0x00, 0x04, 0x00, 'B', 'a', 'd', ' ',
+                                 'R',  'e',  'q',  'u',  'e', 's', 't'};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(error_value, t->message.data + 24,
+                                sizeof(error_value));
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+// an unlisted code goes out with an empty phrase
+static void test_agent_error_response_with_unlisted_code() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  stun_attribute_t const attr = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = 499,
+  };
+  auto const result = stun_agent_error_response(agent, t, &request, 1, &attr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  poll_event(0);
+
+  uint8_t const expected[] = {
+      0x01, 0x11, 0x00, 0x10, 0x21, 0x12, 0xA4, 0x42, 0xB7, 0xE7, 0xA7, 0x01,
+      0xBC, 0x34, 0xD6, 0x86, 0xFA, 0x87, 0xDF, 0xAE, 0x00, 0x09, 0x00, 0x04,
+      0x00, 0x00, 0x04, 0x63, 0x80, 0x28, 0x00, 0x04, 0x4E, 0xEC, 0x56, 0xD0,
+  };
+  TEST_ASSERT_EQUAL_size_t(sizeof(expected), t->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, t->message.data, sizeof(expected));
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_agent_error_response_rejects_codes_outside_range() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const request = receive_request(id);
+
+  // 299 and 700 are outside 300 to 699
+  stun_attribute_t const too_low = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = 299,
+  };
+  stun_transaction_t *const t1 = init_transaction();
+  auto const r1 = stun_agent_error_response(agent, t1, &request, 1, &too_low);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
+
+  stun_attribute_t const too_high = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = 700,
+  };
+  stun_transaction_t *const t2 = init_transaction();
+  auto const r2 = stun_agent_error_response(agent, t2, &request, 1, &too_high);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
+
+  // nothing linked
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
 static void test_answer_rejects_indication_and_in_flight_transaction() {
   begin();
   transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
@@ -1836,6 +1940,9 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_invalid_requests);
   RUN_TEST(test_agent_success_response_answers_request);
   RUN_TEST(test_agent_error_response_answers_request);
+  RUN_TEST(test_agent_error_response_with_error_code);
+  RUN_TEST(test_agent_error_response_with_unlisted_code);
+  RUN_TEST(test_agent_error_response_rejects_codes_outside_range);
   RUN_TEST(test_answer_rejects_indication_and_in_flight_transaction);
   RUN_TEST(test_answer_transaction_reusable);
   RUN_TEST(test_answer_from_copy_after_datagram_overwritten);

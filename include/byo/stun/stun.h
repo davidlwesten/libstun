@@ -68,7 +68,8 @@ typedef struct stun_socket_address {
  * @brief The types of attribute we know
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
- * type. So far the agent can send SOFTWARE and XOR-MAPPED-ADDRESS.
+ * type. So far the agent can send SOFTWARE, XOR-MAPPED-ADDRESS and
+ * ERROR-CODE.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
