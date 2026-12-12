@@ -96,8 +96,6 @@ static void print_address(stun_socket_address_t const *address) {
   }
 }
 
-// the agent checked that a success carries an address and an error response
-// its code
 static int print_response(stun_message_t const *message,
                           stun_attribute_iterator_t *attributes) {
   auto const success = message->message_class == STUN_CLASS_SUCCESS;
@@ -113,6 +111,12 @@ static int print_response(stun_message_t const *message,
               next.value.error_code);
       return EXIT_FAILURE;
     }
+  }
+
+  if (success) {
+    fprintf(stderr, "the server answered without an address\n");
+  } else {
+    fprintf(stderr, "the server answered without an error code\n");
   }
 
   return EXIT_FAILURE;

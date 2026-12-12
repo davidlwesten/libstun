@@ -121,9 +121,8 @@ typedef struct stun_optional_attribute {
 /**
  * @brief A received message's attributes, see stun_attribute_next
  *
- * In the order they came in. The agent checked them, e.g. that a Binding
- * success response carries an XOR-MAPPED-ADDRESS and an error response an
- * ERROR-CODE. See stun_agent_receive for how long they can be read.
+ * In the order they came in. See stun_agent_receive for how long they can
+ * be read.
  */
 typedef struct stun_attribute_iterator stun_attribute_iterator_t;
 
@@ -449,7 +448,9 @@ void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
 typedef enum stun_failure {
   /// The server didn't answer in time
   STUN_FAILURE_TIMEOUT,
-  /// The server's answer couldn't be used, e.g. it had no address
+  /// The server's answer can't be used, e.g. it has a known attribute that
+  /// doesn't parse, an unknown comprehension-required type, or an attribute
+  /// after FINGERPRINT
   STUN_FAILURE_INVALID_RESPONSE,
 } stun_failure_t;
 

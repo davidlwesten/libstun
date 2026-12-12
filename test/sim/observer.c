@@ -111,17 +111,19 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
   request->has_outcome = true;
 
   if (message->message_class == STUN_CLASS_SUCCESS) {
-    TEST_ASSERT_TRUE_MESSAGE(found_address,
-                             "a success without an XOR-MAPPED-ADDRESS");
-    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(
-        observer->mapped.ip.addr, mapped_address.ip.addr,
-        sizeof(mapped_address.ip.addr),
-        "a success with an address other than the mapped one");
-    TEST_ASSERT_EQUAL_UINT16_MESSAGE(
-        observer->mapped.port, mapped_address.port,
-        "a success with a port other than the mapped one");
-    request->outcome = SIM_OUTCOME_SUCCESS;
-    request->mapped_address = mapped_address;
+    if (!found_address) {
+      request->outcome = SIM_OUTCOME_NO_ADDRESS;
+    } else {
+      TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(
+          observer->mapped.ip.addr, mapped_address.ip.addr,
+          sizeof(mapped_address.ip.addr),
+          "a success with an address other than the mapped one");
+      TEST_ASSERT_EQUAL_UINT16_MESSAGE(
+          observer->mapped.port, mapped_address.port,
+          "a success with a port other than the mapped one");
+      request->outcome = SIM_OUTCOME_SUCCESS;
+      request->mapped_address = mapped_address;
+    }
   } else {
     request->outcome = SIM_OUTCOME_ERROR;
     request->error_code = error_code;

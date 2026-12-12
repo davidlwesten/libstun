@@ -225,7 +225,7 @@ SIM_SCENARIO(test_sim_no_address) {
 
   auto const observed = sim_observer_find(&sim->observer, transaction);
   TEST_ASSERT_TRUE(observed->has_outcome);
-  TEST_ASSERT_EQUAL(SIM_OUTCOME_FAILURE_INVALID_RESPONSE, observed->outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_NO_ADDRESS, observed->outcome);
 
   sim_assert_idle(sim);
 }

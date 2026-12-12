@@ -129,7 +129,11 @@ typedef struct probe {
   socklen_t peer_length;
   /// True while the request is in flight
   bool running;
-  /// True if the server answered with a mapped address
+  /// True once a response arrived
+  bool responded;
+  /// True if the response was a success class
+  bool success;
+  /// True if the server answered with a mapped address in a success
   bool answered;
   stun_socket_address_t mapped;
   /// An ERROR-CODE, if the server answered with an error
@@ -137,13 +141,17 @@ typedef struct probe {
 } probe_t;
 
 // what the server thinks our address is, and its error code if it has one
-static void record_response(stun_attribute_iterator_t *attributes,
+static void record_response(stun_message_t const *message,
+                            stun_attribute_iterator_t *attributes,
                             probe_t *probe) {
   probe->running = false;
+  probe->responded = true;
+  probe->success = message->message_class == STUN_CLASS_SUCCESS;
 
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
-    if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+    if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS &&
+        probe->success) {
       probe->mapped = next.value.xor_mapped_address;
       probe->answered = true;
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
@@ -164,7 +172,8 @@ static void handle_event(stun_event_t const *event, int fd) {
   }
   case STUN_EVENT_RESPONSE: {
     probe_t *const probe = (probe_t *)event->response.transaction->ctx;
-    record_response(event->response.attributes, probe);
+    record_response(&event->response.message, event->response.attributes,
+                    probe);
     break;
   }
   case STUN_EVENT_FAILURE: {
@@ -216,13 +225,17 @@ static void print_address(stun_socket_address_t const *address) {
 
 // what one server answered, label says which one
 static void report(probe_t const *probe, char const *label) {
-  if (probe->answered) {
+  if (!probe->responded) {
+    fprintf(stderr, "%s didn't answer\n", label);
+  } else if (probe->answered) {
     printf("%s saw us at ", label);
     print_address(&probe->mapped);
-  } else if (probe->error_code != 0) {
+  } else if (!probe->success && probe->error_code != 0) {
     fprintf(stderr, "%s answered with error %u\n", label, probe->error_code);
+  } else if (probe->success) {
+    fprintf(stderr, "%s answered without an address\n", label);
   } else {
-    fprintf(stderr, "%s didn't answer\n", label);
+    fprintf(stderr, "%s answered without an error code\n", label);
   }
 }
 

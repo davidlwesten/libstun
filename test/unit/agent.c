@@ -432,37 +432,31 @@ static void test_agent_skips_optional_attributes() {
 
 static void test_agent_fails_on_unusable_responses() {
   begin();
-  auto const required = request();
-  auto const required_after = request();
-  auto const missing = request();
+  auto const unknown_req = request();
+  auto const unknown_after = request();
   auto const family = request();
-  auto const required_id = expect_send(0);
-  auto const required_after_id = expect_send(0);
-  auto const missing_id = expect_send(0);
+  auto const unknown_id = expect_send(0);
+  auto const unknown_after_id = expect_send(0);
   auto const family_id = expect_send(0);
 
-  // an attribute we'd have to understand
+  // an attribute we'd have to understand (comprehension-required)
   uint8_t const unknown[] = {
       0x7F, 0xFF, 0,    4,    1,    2,    3,    4,    0x00, 0x20,
       0,    8,    0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43,
   };
-  receive(binding_success, required_id, sizeof(unknown), unknown);
-  expect_invalid_response(required);
+  receive(binding_success, unknown_id, sizeof(unknown), unknown);
+  expect_invalid_response(unknown_req);
 
   // the same after the address
-  uint8_t const unknown_after[] = {
+  uint8_t const unknown_after_bytes[] = {
       0x00, 0x20, 0,    8,    0x00, 0x01, 0xA1, 0x47, 0xE1, 0x12,
       0xA6, 0x43, 0x7F, 0xFF, 0,    4,    1,    2,    3,    4,
   };
-  receive(binding_success, required_after_id, sizeof(unknown_after),
-          unknown_after);
-  expect_invalid_response(required_after);
+  receive(binding_success, unknown_after_id, sizeof(unknown_after_bytes),
+          unknown_after_bytes);
+  expect_invalid_response(unknown_after);
 
-  // no address
-  receive(binding_success, missing_id, 0, unknown);
-  expect_invalid_response(missing);
-
-  // an address of an unknown family
+  // an address of an unknown family (known attribute that doesn't parse)
   uint8_t const unknown_family[] = {0x00, 0x20, 0,    8,    0x00, 0x03,
                                     0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43};
   receive(binding_success, family_id, sizeof(unknown_family), unknown_family);
@@ -476,9 +470,15 @@ static void test_agent_first_answer_decides() {
   stun_transaction_t *const t = request();
   auto const id = expect_send(0);
   expect_send(500);
-  receive(binding_success, id, 0, xor_mapped_address);
-  expect_invalid_response(t);
 
+  // a success without XOR-MAPPED-ADDRESS is a valid RESPONSE
+  receive(binding_success, id, 0, xor_mapped_address);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
+
+  // the second response is ignored: the request already ended
   respond(id);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_idle(610);
@@ -504,26 +504,20 @@ static void test_agent_error_response() {
 
 static void test_agent_fails_on_unusable_error_responses() {
   begin();
-  auto const missing = request();
   auto const invalid = request();
-  auto const required = request();
-  auto const missing_id = expect_send(0);
+  auto const unknown_req = request();
   auto const invalid_id = expect_send(0);
-  auto const required_id = expect_send(0);
+  auto const unknown_id = expect_send(0);
 
-  // no ERROR-CODE
-  receive(binding_error, missing_id, 0, xor_mapped_address);
-  expect_invalid_response(missing);
-
-  // a class above 6
+  // a class above 6 (known attribute that doesn't parse)
   uint8_t const class_7[] = {0x00, 0x09, 0, 4, 0, 0, 7, 0};
   receive(binding_error, invalid_id, sizeof(class_7), class_7);
   expect_invalid_response(invalid);
 
-  // an attribute we'd have to understand
+  // an attribute we'd have to understand (comprehension-required)
   uint8_t const unknown[] = {ERROR_CODE_400, 0x7F, 0xFF, 0, 4, 1, 2, 3, 4};
-  receive(binding_error, required_id, sizeof(unknown), unknown);
-  expect_invalid_response(required);
+  receive(binding_error, unknown_id, sizeof(unknown), unknown);
+  expect_invalid_response(unknown_req);
   expect_idle(10);
   stun_agent_end(agent);
 }
@@ -1943,30 +1937,19 @@ static void test_send_calls_reject_method_above_0xFFF() {
   stun_agent_end(agent);
 }
 
-static void test_binding_success_without_address_fails_other_method_doesnt() {
+static void test_binding_success_without_address_is_a_response() {
   begin();
-  // a Binding request in flight
   stun_transaction_t *const t = request();
   auto const id = expect_send(0);
 
-  // a Binding success without XOR-MAPPED-ADDRESS fails it
+  // a Binding success without XOR-MAPPED-ADDRESS is a RESPONSE
   uint8_t const binding_no_addr[] = {0x01, 0x01};
   receive(binding_no_addr, id, 0, nullptr);
-  expect_invalid_response(t);
-
-  // a request of method 0x002 in flight
-  stun_transaction_t *const t2 = init_transaction();
-  auto const r = stun_agent_request(agent, t2, 0x002, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r);
-  auto const id2 = expect_send(0);
-
-  // a success response of method 0x002 without XOR-MAPPED-ADDRESS is valid
-  uint8_t const other_success_no_addr[] = {0x01, 0x02};
-  receive(other_success_no_addr, id2, 0, nullptr);
   TEST_ASSERT_TRUE(last_received.has_value);
-  auto const resp = last_received.value;
-  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, resp.type);
-  TEST_ASSERT_EQUAL_PTR(t2, resp.response.transaction);
+  auto const event = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
+  TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
+  TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, event.response.message.message_class);
 
   expect_idle(10);
   stun_agent_end(agent);
@@ -2043,5 +2026,5 @@ void agent_tests() {
   RUN_TEST(test_response_attributes_valid_after_poll);
   RUN_TEST(test_agent_receives_request_of_other_method);
   RUN_TEST(test_send_calls_reject_method_above_0xFFF);
-  RUN_TEST(test_binding_success_without_address_fails_other_method_doesnt);
+  RUN_TEST(test_binding_success_without_address_is_a_response);
 }

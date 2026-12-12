@@ -559,10 +559,10 @@ static void test_message_rejects_invalid_attributes() {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(transaction_id.bytes,
                                 parsed.header.transaction_id.bytes, 12);
 
-  // or without one its class and method call for
+  // a success without XOR-MAPPED-ADDRESS is now valid (the application checks)
   uint8_t const success[] = {SUCCESS(8), SOFTWARE};
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_INVALID,
-                    parse(sizeof(success), success).status);
+  auto const parsed2 = parse(sizeof(success), success);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed2.status);
 }
 
 // the FINGERPRINT of SUCCESS(20) followed by XOR_MAPPED_ADDRESS_V4

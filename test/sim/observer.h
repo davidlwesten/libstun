@@ -15,6 +15,7 @@ typedef struct sim_observed_request {
 
   enum {
     SIM_OUTCOME_SUCCESS = 0,
+    SIM_OUTCOME_NO_ADDRESS,
     SIM_OUTCOME_ERROR,
     SIM_OUTCOME_FAILURE_TIMEOUT,
     SIM_OUTCOME_FAILURE_INVALID_RESPONSE,

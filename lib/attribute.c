@@ -60,30 +60,6 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
   }
 }
 
-static uint32_t seen_bit(stun_attribute_type_t type) {
-  // one bit each in stun_attribute_reader_t::seen
-  static_assert(TYPE_COUNT <= 32);
-  return 1u << type;
-}
-
-// the types a message of its class and method has to carry, as their bits in
-// stun_attribute_reader_t::seen
-static uint32_t required_by(stun_message_t const *header) {
-  switch (header->message_class) {
-  case STUN_CLASS_ERROR:
-    return seen_bit(STUN_ATTRIBUTE_ERROR_CODE);
-  case STUN_CLASS_SUCCESS:
-    if (header->method == STUN_METHOD_BINDING) {
-      return seen_bit(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
-    }
-    return 0;
-  case STUN_CLASS_REQUEST:
-  case STUN_CLASS_INDICATION:
-    return 0;
-  }
-  return 0;
-}
-
 static bool is_comprehension_required(uint16_t wire_type) {
   // types from here up are comprehension-optional
   constexpr uint16_t COMPREHENSION_OPTIONAL = 0x8000;
@@ -109,18 +85,12 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
   auto const message = reader->message;
   assert(reader->offset <= message.size);
 
-  // check if we've read all attributes and have seen all the required ones
   if (reader->offset == message.size) {
-    auto const required = required_by(&reader->header);
-    if ((reader->seen & required) != required) {
-      return STUN_INVALID_READ_RESULT;
-    }
-
     return (stun_attribute_read_result_t){.status = STUN_ATTRIBUTE_READ_END};
   }
 
   // nothing may follow a FINGERPRINT
-  if (reader->seen & seen_bit(STUN_ATTRIBUTE_FINGERPRINT)) {
+  if (reader->fingerprint_seen) {
     return STUN_INVALID_READ_RESULT;
   }
 
@@ -163,7 +133,8 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
   }
 
   reader->offset = next;
-  // recorded for the checks after the last attribute
-  reader->seen |= seen_bit(type);
+  if (type == STUN_ATTRIBUTE_FINGERPRINT) {
+    reader->fingerprint_seen = true;
+  }
   return result;
 }

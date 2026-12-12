@@ -125,34 +125,14 @@ static void test_reader_unknown_types() {
                     stun_attribute_reader_next(&it).status);
 }
 
-static void test_reader_requires_what_class_and_method_call_for() {
-  // an error response requires ERROR-CODE
+static void test_reader_accepts_any_attributes_for_any_class() {
   uint8_t const software[] = {SOFTWARE};
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
-                    read_all(STUN_CLASS_ERROR, STUN_METHOD_BINDING,
-                             sizeof(software), software));
-  TEST_ASSERT_EQUAL(
-      STUN_ATTRIBUTE_READ_INVALID,
-      read_all(STUN_CLASS_ERROR, STUN_METHOD_BINDING, 0, software));
-  uint8_t const error_code[] = {ERROR_CODE_400};
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
                     read_all(STUN_CLASS_ERROR, STUN_METHOD_BINDING,
-                             sizeof(error_code), error_code));
-
-  // a Binding success response XOR-MAPPED-ADDRESS, checked after the last
-  // attribute
-  auto it = reader(STUN_CLASS_SUCCESS, STUN_METHOD_BINDING, sizeof(software),
-                   software);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
-                    stun_attribute_reader_next(&it).status);
-
-  // which another known attribute doesn't stand in for
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                             sizeof(software), software));
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
                     read_all(STUN_CLASS_SUCCESS, STUN_METHOD_BINDING,
-                             sizeof(error_code), error_code));
-
-  // nor a request or an indication
+                             sizeof(software), software));
   TEST_ASSERT_EQUAL(
       STUN_ATTRIBUTE_READ_END,
       read_all(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, 0, software));
@@ -371,7 +351,7 @@ void attribute_tests() {
   RUN_TEST(test_reader_no_attributes);
   RUN_TEST(test_reader_rejects_bad_framing);
   RUN_TEST(test_reader_unknown_types);
-  RUN_TEST(test_reader_requires_what_class_and_method_call_for);
+  RUN_TEST(test_reader_accepts_any_attributes_for_any_class);
   RUN_TEST(test_reader_nothing_after_fingerprint);
   RUN_TEST(test_attribute_xor_mapped_address_v4);
   RUN_TEST(test_attribute_xor_mapped_address_v6);

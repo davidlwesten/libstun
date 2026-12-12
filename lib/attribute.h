@@ -28,8 +28,7 @@ typedef struct stun_attribute_reader {
   const_view_t message;
   /// Where the next attribute starts in `message`
   size_t offset;
-  /// The known types read so far, one bit each
-  uint32_t seen;
+  bool fingerprint_seen;
 } stun_attribute_reader_t;
 
 typedef enum stun_attribute_read_status {
