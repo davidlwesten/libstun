@@ -67,8 +67,7 @@ static uint32_t required_by(stun_message_t const *header) {
   case STUN_CLASS_ERROR:
     return seen_bit(STUN_ATTRIBUTE_ERROR_CODE);
   case STUN_CLASS_SUCCESS:
-    switch (header->method) {
-    case STUN_METHOD_BINDING:
+    if (header->method == STUN_METHOD_BINDING) {
       return seen_bit(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
     }
     return 0;

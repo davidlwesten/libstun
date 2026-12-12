@@ -54,16 +54,18 @@ void stun_agent_end(stun_agent_t *agent) {
 }
 
 static stun_transaction_t *find_transaction(stun_agent_t *agent,
-                                            stun_transaction_id_t const *id) {
+                                            stun_message_t const *response) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
     stun_message_t header;
     if (!stun_message_read_header(t->message.data, &header)) {
       continue;
     }
 
-    constexpr size_t size = sizeof(id->bytes);
-    if (memcmp(header.transaction_id.bytes, id->bytes, size) == 0 &&
-        header.message_class == STUN_CLASS_REQUEST) {
+    constexpr size_t size = sizeof(response->transaction_id.bytes);
+    if (memcmp(header.transaction_id.bytes, response->transaction_id.bytes,
+               size) == 0 &&
+        header.message_class == STUN_CLASS_REQUEST &&
+        header.method == response->method) {
       return t;
     }
   }
@@ -106,6 +108,10 @@ static stun_result_t send_message(stun_agent_t *agent,
   assert(transaction);
   assert(transaction->message.data);
   assert(count == 0 || attributes);
+
+  if (method > STUN_MESSAGE_METHOD_MAX) {
+    return STUN_RESULT_INVALID;
+  }
 
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
     if (t == transaction) {
@@ -318,7 +324,7 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
   }
 
   // a late answer to a retransmission finds its transaction done or gone
-  auto const transaction = find_transaction(agent, &header->transaction_id);
+  auto const transaction = find_transaction(agent, header);
   if (!transaction) {
     return (stun_optional_event_t){};
   }

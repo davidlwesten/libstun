@@ -135,9 +135,17 @@ enum {
   STUN_ERROR_CODE_SERVER_ERROR = 500,
 };
 
-typedef enum stun_method_type {
-  STUN_METHOD_BINDING,
-} stun_method_type_t;
+/**
+ * @brief A STUN method, its wire value
+ *
+ * Any 12-bit method can be received; the application decides which it
+ * handles.
+ */
+typedef uint16_t stun_method_type_t;
+
+enum {
+  STUN_METHOD_BINDING = 0x001,
+};
 
 typedef enum stun_class {
   STUN_CLASS_REQUEST = 0,
@@ -321,7 +329,8 @@ void stun_transaction_init(stun_transaction_t *transaction,
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, or an attribute is one the agent can't build
+ *            agent, `method` doesn't fit in 12 bits, or an attribute is one
+ *            the agent can't build
  *          - STUN_RESULT_NO_SPACE: the request doesn't fit in the transaction's
  *            buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
@@ -375,8 +384,8 @@ stun_agent_indication(stun_agent_t *agent,
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, `request` isn't a request, or an attribute is one the
- *            agent can't build
+ *            agent, `request`'s method doesn't fit in 12 bits, `request`
+ *            isn't a request, or an attribute is one the agent can't build
  *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the transaction's
  *            buffer
  */
@@ -509,8 +518,8 @@ STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
  * indication, STUN_EVENT_RESPONSE for an answer to a request in flight, or
  * STUN_EVENT_FAILURE if that answer can't be used. Anything else is ignored:
  * not STUN, an invalid request or indication, or an answer to no request in
- * flight. Answers are matched by transaction ID alone, whatever their source,
- * and the first one ends the request.
+ * flight. Answers are matched by transaction ID and method, whatever their
+ * source, and the first one ends the request.
  *
  * May be called at any time, any number of times between polls. Receive every
  * datagram that's waiting before polling, so that an answer already there

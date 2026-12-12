@@ -96,8 +96,6 @@ static transaction_id_t expect_send(stun_time_ms_t now) {
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
   auto const message = event.send.transaction->message;
   TEST_ASSERT_EQUAL_size_t(28, message.size);
-  uint8_t const header[] = {0x00, 0x01, 0, 0x08, 0x21, 0x12, 0xA4, 0x42};
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(header, message.data, sizeof(header));
 
   // its FINGERPRINT checks the message up to it
   auto const parsed = stun_message_parse(
@@ -530,21 +528,28 @@ static void test_agent_fails_on_unusable_error_responses() {
   stun_agent_end(agent);
 }
 
-static void test_agent_ignores_other_messages() {
+static void test_agent_ignores_other_method_responses() {
   begin();
-  request();
+  stun_transaction_t *const t = request();
   auto const id = expect_send(0);
 
-  // other classes and methods with the same transaction ID
+  // a success response with the same transaction ID but method 0x002 is
+  // ignored: the request stays in flight
   uint8_t const other_success[] = {0x01, 0x02};
   receive(other_success, id, sizeof(xor_mapped_address), xor_mapped_address);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_waiting(10, 500);
+
+  // an error response of method 0x002 is also ignored
   uint8_t const other_error[] = {0x01, 0x12};
   uint8_t const error_code[] = {ERROR_CODE_400};
   receive(other_error, id, sizeof(error_code), error_code);
   TEST_ASSERT_FALSE(last_received.has_value);
   expect_waiting(10, 500);
+
+  // a later response with the right method still ends it
+  respond(id);
+  expect_bound(t);
   stun_agent_end(agent);
 }
 
@@ -934,11 +939,10 @@ static void test_agent_indication() {
   TEST_ASSERT_FALSE(stun_attribute_next(attrs).has_value);
   expect_idle(0);
 
-  // an indication with an unknown method is dropped
+  // an indication with method 0x002 is received
   uint8_t const other_indication[] = {0x00, 0x12};
-  receive(other_indication, (transaction_id_t){}, 0, software);
-  TEST_ASSERT_FALSE(last_received.has_value);
-  expect_idle(10);
+  receive(other_indication, (transaction_id_t){}, sizeof(software), software);
+  expect_indication(0x002);
   stun_agent_end(agent);
 }
 
@@ -1724,6 +1728,75 @@ static void test_response_attributes_valid_after_poll() {
   stun_agent_end(agent);
 }
 
+static void test_agent_receives_request_of_other_method() {
+  begin();
+  // a request of method 0x002
+  uint8_t const other_request[] = {0x00, 0x02};
+  receive(other_request, (transaction_id_t){}, sizeof(xor_mapped_address),
+          xor_mapped_address);
+  expect_request(0x002);
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_send_calls_reject_method_above_0xFFF() {
+  begin();
+
+  // request
+  stun_transaction_t *const t1 = init_transaction();
+  auto const r1 = stun_agent_request(agent, t1, 0x1000, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
+
+  // indication
+  stun_transaction_t *const t2 = init_transaction();
+  auto const r2 = stun_agent_indication(agent, t2, 0x1000, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
+
+  // answer (a hand-made message)
+  stun_message_t const fake_request = {
+      .message_class = STUN_CLASS_REQUEST,
+      .method = 0x1000,
+      .transaction_id = {.bytes = {TRANSACTION_ID}},
+  };
+  stun_transaction_t *const t3 = init_transaction();
+  auto const r3 =
+      stun_agent_success_response(agent, t3, &fake_request, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r3);
+
+  // nothing linked
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_binding_success_without_address_fails_other_method_doesnt() {
+  begin();
+  // a Binding request in flight
+  stun_transaction_t *const t = request();
+  auto const id = expect_send(0);
+
+  // a Binding success without XOR-MAPPED-ADDRESS fails it
+  uint8_t const binding_no_addr[] = {0x01, 0x01};
+  receive(binding_no_addr, id, 0, nullptr);
+  expect_invalid_response(t);
+
+  // a request of method 0x002 in flight
+  stun_transaction_t *const t2 = init_transaction();
+  auto const r = stun_agent_request(agent, t2, 0x002, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r);
+  auto const id2 = expect_send(0);
+
+  // a success response of method 0x002 without XOR-MAPPED-ADDRESS is valid
+  uint8_t const other_success_no_addr[] = {0x01, 0x02};
+  receive(other_success_no_addr, id2, 0, nullptr);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  auto const resp = last_received.value;
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, resp.type);
+  TEST_ASSERT_EQUAL_PTR(t2, resp.response.transaction);
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
 void agent_tests() {
   RUN_TEST(test_agent_nothing_requested);
   RUN_TEST(test_deadline_is_zero_right_after_request);
@@ -1742,7 +1815,7 @@ void agent_tests() {
   RUN_TEST(test_agent_first_answer_decides);
   RUN_TEST(test_agent_error_response);
   RUN_TEST(test_agent_fails_on_unusable_error_responses);
-  RUN_TEST(test_agent_ignores_other_messages);
+  RUN_TEST(test_agent_ignores_other_method_responses);
   RUN_TEST(test_request_with_own_transaction_id_keeps_our_request);
   RUN_TEST(test_agent_ignores_garbage);
   RUN_TEST(test_request_rejects_in_flight_transaction);
@@ -1789,4 +1862,7 @@ void agent_tests() {
   RUN_TEST(test_receive_two_responses_without_polling);
   RUN_TEST(test_receive_between_polls_that_return_sends);
   RUN_TEST(test_response_attributes_valid_after_poll);
+  RUN_TEST(test_agent_receives_request_of_other_method);
+  RUN_TEST(test_send_calls_reject_method_above_0xFFF);
+  RUN_TEST(test_binding_success_without_address_fails_other_method_doesnt);
 }

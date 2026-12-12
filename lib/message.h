@@ -21,8 +21,8 @@ struct stun_attribute_iterator {
 };
 
 typedef enum stun_message_parse_status {
-  /// Not a STUN message, e.g. another protocol on the same socket, one whose
-  /// FINGERPRINT doesn't match, or one of a method libstun doesn't know
+  /// Not a STUN message, e.g. another protocol on the same socket, or one
+  /// whose FINGERPRINT doesn't match
   STUN_MESSAGE_PARSE_NOT_STUN = 0,
   /// A STUN message we can't accept, e.g. with a comprehension-required
   /// attribute we don't know, a known one that doesn't parse, or without
@@ -70,6 +70,9 @@ typedef struct stun_message_builder {
   size_t size;
 } stun_message_builder_t;
 
+/** @brief The largest method value that fits in the 12-bit wire field */
+static constexpr uint16_t STUN_MESSAGE_METHOD_MAX = 0xFFF;
+
 /**
  * @brief Start writing a message, which leaves its buffer holding the header
  *
@@ -77,7 +80,8 @@ typedef struct stun_message_builder {
  *                           More than the header's 16-bit length field can
  *                           describe is only used up to that limit
  * @param[in] message_class  The message's class
- * @param[in] method         A method libstun knows
+ * @param[in] method         The message's method, at most
+ *                           STUN_MESSAGE_METHOD_MAX
  * @param[in] transaction_id The message's transaction ID
  */
 stun_message_builder_t

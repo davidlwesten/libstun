@@ -297,19 +297,44 @@ static void test_message_parse() {
 }
 
 static void test_message_parse_class_and_method() {
-  // an unknown method is not STUN
-  uint8_t const error[] = {
-      0x3F, 0xFF, 0, 8, COOKIE, TRANSACTION_ID, 0x00, 0x09, 0, 4, 0, 0, 4, 0,
+  // a request of method 0x002 parses as valid with that method
+  uint8_t const other_method[] = {
+      0x00, 0x02, 0, 0, COOKIE, TRANSACTION_ID,
   };
-  auto parsed = parse(sizeof(error), error);
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_NOT_STUN, parsed.status);
+  auto parsed = parse(sizeof(other_method), other_method);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, parsed.header.message_class);
+  TEST_ASSERT_EQUAL_UINT16(0x002, parsed.header.method);
 
   // a Binding indication
   uint8_t const indication[] = {0x00, 0x11, 0, 0, COOKIE, TRANSACTION_ID};
   parsed = parse(sizeof(indication), indication);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.header.message_class);
-  TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
+  TEST_ASSERT_EQUAL_UINT16(STUN_METHOD_BINDING, parsed.header.method);
+
+  // method 0xFFF builds and parses back
+  uint8_t buffer[28];
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      0xFFF, &transaction_id);
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  uint8_t const fff_header[] = {0x3E, 0xEF};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(fff_header, buffer, sizeof(fff_header));
+  parsed = parse(sizeof(buffer), buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL_UINT16(0xFFF, parsed.header.method);
+
+  // method 0x0A5 exercises each of the three method parts differently
+  builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      0x0A5, &transaction_id);
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  uint8_t const a5_header[] = {0x02, 0x45};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(a5_header, buffer, sizeof(a5_header));
+  parsed = parse(sizeof(buffer), buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  TEST_ASSERT_EQUAL_UINT16(0x0A5, parsed.header.method);
 }
 
 static void test_message_rejects_other_protocols() {

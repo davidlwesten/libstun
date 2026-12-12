@@ -34,25 +34,6 @@ static void write_attribute_header(uint8_t header[ATTRIBUTE_HEADER_SIZE],
   header[3] = (uint8_t)length;
 }
 
-// the wire value for a known method
-static uint16_t method_to_wire(stun_method_type_t method) {
-  switch (method) {
-  case STUN_METHOD_BINDING:
-    return STUN_WIRE_METHOD_BINDING;
-  }
-  unreachable();
-}
-
-// which known method a wire value is, or false if it's not one we know
-static bool method_from_wire(uint16_t wire, stun_method_type_t *out) {
-  switch (wire) {
-  case STUN_WIRE_METHOD_BINDING:
-    *out = STUN_METHOD_BINDING;
-    return true;
-  }
-  return false;
-}
-
 bool stun_message_read_header(
     uint8_t const data[static STUN_WIRE_HEADER_MIN_SIZE],
     stun_message_t *out) {
@@ -62,14 +43,10 @@ bool stun_message_read_header(
     return false;
   }
 
-  auto const wire_method =
-      (uint16_t)(wire.method_high << METHOD_HIGH_SHIFT |
-                 wire.method_mid << METHOD_MID_SHIFT | wire.method_low);
-
-  stun_method_type_t method;
-  if (!method_from_wire(wire_method, &method)) {
-    return false;
-  }
+  auto const method =
+      (stun_method_type_t)(wire.method_high << METHOD_HIGH_SHIFT |
+                           wire.method_mid << METHOD_MID_SHIFT |
+                           wire.method_low);
 
   *out = (stun_message_t){
       .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
@@ -93,14 +70,10 @@ stun_message_parse(const_view_t datagram,
     return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
   }
 
-  auto const wire_method =
-      (uint16_t)(wire.method_high << METHOD_HIGH_SHIFT |
-                 wire.method_mid << METHOD_MID_SHIFT | wire.method_low);
-
-  stun_method_type_t method;
-  if (!method_from_wire(wire_method, &method)) {
-    return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_NOT_STUN};
-  }
+  auto const method =
+      (stun_method_type_t)(wire.method_high << METHOD_HIGH_SHIFT |
+                           wire.method_mid << METHOD_MID_SHIFT |
+                           wire.method_low);
 
   stun_message_t header = {
       .message_class = (stun_class_t)(wire.class_high << 1 | wire.class_low),
@@ -159,7 +132,7 @@ stun_message_builder_begin(view_t buffer,
   // the header alone, whose length `end` sets once it knows how big the
   // message is
   auto const c = (unsigned)message_class;
-  auto const m = method_to_wire(method);
+  auto const m = (uint16_t)method;
   struct stun_wire_message wire = {
       .method_high = (uint8_t)(m >> METHOD_HIGH_SHIFT),
       .class_high = (uint8_t)(c >> 1),

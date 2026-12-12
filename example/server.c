@@ -69,6 +69,10 @@ typedef struct app {
 static void handle_event(stun_event_t const *event, app_t *app) {
   switch (event->type) {
   case STUN_EVENT_REQUEST: {
+    if (event->request.message.method != STUN_METHOD_BINDING) {
+      break;
+    }
+
     // answer with the address the request came from, which is in app->peer
     stun_attribute_t attribute = {
         .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,

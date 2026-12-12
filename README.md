@@ -126,6 +126,10 @@ other message:
 
 ```c
 case STUN_EVENT_REQUEST: {
+  if (event->request.message.method != STUN_METHOD_BINDING) {
+    break;
+  }
+
   // client is the peer_t that recvfrom filled in
   stun_attribute_t const mapped = {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
