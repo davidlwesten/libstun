@@ -157,6 +157,11 @@ To answer later, keep the client's address and a copy of
 `event->request.message`. The request's attributes can only be read until
 the next receive.
 
+The agent keeps no answers to retransmitted requests. Every copy is its own
+event, and the application answers it so the client ends up in the same state
+whichever answer it gets: by reprocessing an idempotent request such as Binding,
+as RFC 8489 suggests, or from its own state.
+
 A server answers a request with comprehension-required types it doesn't
 understand (`unknown.required`) with 420 and UNKNOWN-ATTRIBUTES listing
 them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.

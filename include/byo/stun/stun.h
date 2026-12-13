@@ -476,7 +476,10 @@ typedef struct stun_event {
     STUN_EVENT_INDICATION,
     /// A peer sent `request.message`; answer it with
     /// stun_agent_success_response or stun_agent_error_response. Every copy
-    /// of a retransmitted request gives its own event.
+    /// of a retransmitted request gives its own event. The agent keeps no
+    /// answers, so the application answers every copy so the client ends up
+    /// in the same state whichever answer it gets: by reprocessing an
+    /// idempotent request such as Binding, or from its own state.
     STUN_EVENT_REQUEST,
   } type;
   union {
