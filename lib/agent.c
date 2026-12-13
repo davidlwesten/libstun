@@ -102,6 +102,7 @@ static stun_result_t send_message(stun_agent_t *agent,
                                   stun_method_type_t method,
                                   stun_class_t message_class,
                                   stun_transaction_id_t const *id,
+                                  stun_const_view_t integrity_key,
                                   size_t count,
                                   stun_attribute_t const attributes[]) {
   assert(agent);
@@ -139,6 +140,11 @@ static stun_result_t send_message(stun_agent_t *agent,
     }
   }
 
+  if (integrity_key.size > 0 &&
+      !stun_message_builder_sign(&builder, integrity_key)) {
+    return STUN_RESULT_NO_SPACE;
+  }
+
   if (!stun_message_builder_end(&builder)) {
     return STUN_RESULT_NO_SPACE;
   }
@@ -155,6 +161,7 @@ static stun_result_t send_with_new_id(stun_agent_t *agent,
                                       stun_transaction_t *transaction,
                                       stun_method_type_t method,
                                       stun_class_t message_class,
+                                      stun_const_view_t integrity_key,
                                       size_t count,
                                       stun_attribute_t const attributes[]) {
   stun_transaction_id_t id;
@@ -163,32 +170,35 @@ static stun_result_t send_with_new_id(stun_agent_t *agent,
     return STUN_RESULT_CALLBACK;
   }
 
-  return send_message(agent, transaction, method, message_class, &id, count,
-                      attributes);
+  return send_message(agent, transaction, method, message_class, &id,
+                      integrity_key, count, attributes);
 }
 
 stun_result_t stun_agent_request(stun_agent_t *agent,
                                  stun_transaction_t *transaction,
                                  stun_method_type_t method,
+                                 stun_const_view_t integrity_key,
                                  size_t count,
                                  stun_attribute_t const attributes[]) {
-  return send_with_new_id(agent, transaction, method, STUN_CLASS_REQUEST, count,
-                          attributes);
+  return send_with_new_id(agent, transaction, method, STUN_CLASS_REQUEST,
+                          integrity_key, count, attributes);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,
                                     stun_transaction_t *transaction,
                                     stun_method_type_t method,
+                                    stun_const_view_t integrity_key,
                                     size_t count,
                                     stun_attribute_t const attributes[]) {
   return send_with_new_id(agent, transaction, method, STUN_CLASS_INDICATION,
-                          count, attributes);
+                          integrity_key, count, attributes);
 }
 
 static stun_result_t answer_request(stun_agent_t *agent,
                                     stun_transaction_t *transaction,
                                     stun_class_t message_class,
                                     stun_message_t const *request,
+                                    stun_const_view_t integrity_key,
                                     size_t count,
                                     stun_attribute_t const attributes[]) {
   assert(request);
@@ -198,25 +208,28 @@ static stun_result_t answer_request(stun_agent_t *agent,
   }
 
   return send_message(agent, transaction, request->method, message_class,
-                      &request->transaction_id, count, attributes);
+                      &request->transaction_id, integrity_key, count,
+                      attributes);
 }
 
 stun_result_t stun_agent_success_response(stun_agent_t *agent,
                                           stun_transaction_t *transaction,
                                           stun_message_t const *request,
+                                          stun_const_view_t integrity_key,
                                           size_t count,
                                           stun_attribute_t const attributes[]) {
-  return answer_request(agent, transaction, STUN_CLASS_SUCCESS, request, count,
-                        attributes);
+  return answer_request(agent, transaction, STUN_CLASS_SUCCESS, request,
+                        integrity_key, count, attributes);
 }
 
 stun_result_t stun_agent_error_response(stun_agent_t *agent,
                                         stun_transaction_t *transaction,
                                         stun_message_t const *request,
+                                        stun_const_view_t integrity_key,
                                         size_t count,
                                         stun_attribute_t const attributes[]) {
-  return answer_request(agent, transaction, STUN_CLASS_ERROR, request, count,
-                        attributes);
+  return answer_request(agent, transaction, STUN_CLASS_ERROR, request,
+                        integrity_key, count, attributes);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {

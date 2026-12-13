@@ -359,11 +359,13 @@ void stun_transaction_init(stun_transaction_t *transaction,
  * into it. See stun_transaction_t for how the transaction and its buffer are
  * lent.
  *
- * @param[in]     agent       The agent to send through
- * @param[in,out] transaction An initialized transaction that isn't in flight
- * @param[in]     method      The request's method
- * @param[in]     count       How many attributes, 0 with `attributes` null
- * @param[in]     attributes  The attributes to send
+ * @param[in]     agent         The agent to send through
+ * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in]     method        The request's method
+ * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
+ *                              empty means it isn't signed
+ * @param[in]     count         How many attributes, 0 with `attributes` null
+ * @param[in]     attributes    The attributes to send
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
@@ -377,6 +379,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_request(stun_agent_t *agent,
                    stun_transaction_t *transaction,
                    stun_method_type_t method,
+                   stun_const_view_t integrity_key,
                    size_t count,
                    stun_attribute_t const attributes[]);
 
@@ -387,11 +390,13 @@ stun_agent_request(stun_agent_t *agent,
  * no retransmission, RESPONSE or FAILURE. Canceling it before that SEND means
  * it isn't sent.
  *
- * @param[in]     agent       The agent to send through
- * @param[in,out] transaction An initialized transaction that isn't in flight
- * @param[in]     method      The indication's method
- * @param[in]     count       How many attributes, 0 with `attributes` null
- * @param[in]     attributes  The attributes to send
+ * @param[in]     agent         The agent to send through
+ * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in]     method        The indication's method
+ * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
+ *                              empty means it isn't signed
+ * @param[in]     count         How many attributes, 0 with `attributes` null
+ * @param[in]     attributes    The attributes to send
  *
  * @returns As stun_agent_request
  */
@@ -399,6 +404,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_indication(stun_agent_t *agent,
                       stun_transaction_t *transaction,
                       stun_method_type_t method,
+                      stun_const_view_t integrity_key,
                       size_t count,
                       stun_attribute_t const attributes[]);
 
@@ -414,11 +420,13 @@ stun_agent_indication(stun_agent_t *agent,
  * it's lost, the client retransmits its request. The attributes are passed as
  * for stun_agent_request.
  *
- * @param[in]     agent       The agent to send through
- * @param[in,out] transaction An initialized transaction that isn't in flight
- * @param[in]     request     The received request to answer
- * @param[in]     count       How many attributes, 0 with `attributes` null
- * @param[in]     attributes  The attributes to send
+ * @param[in]     agent         The agent to send through
+ * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in]     request       The received request to answer
+ * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
+ *                              empty means it isn't signed
+ * @param[in]     count         How many attributes, 0 with `attributes` null
+ * @param[in]     attributes    The attributes to send
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
@@ -431,6 +439,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_success_response(stun_agent_t *agent,
                             stun_transaction_t *transaction,
                             stun_message_t const *request,
+                            stun_const_view_t integrity_key,
                             size_t count,
                             stun_attribute_t const attributes[]);
 
@@ -439,11 +448,13 @@ stun_agent_success_response(stun_agent_t *agent,
  *
  * As stun_agent_success_response, with an error response instead.
  *
- * @param[in]     agent       The agent to send through
- * @param[in,out] transaction An initialized transaction that isn't in flight
- * @param[in]     request     The received request to answer
- * @param[in]     count       How many attributes, 0 with `attributes` null
- * @param[in]     attributes  The attributes to send
+ * @param[in]     agent         The agent to send through
+ * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in]     request       The received request to answer
+ * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
+ *                              empty means it isn't signed
+ * @param[in]     count         How many attributes, 0 with `attributes` null
+ * @param[in]     attributes    The attributes to send
  *
  * @returns As stun_agent_success_response
  */
@@ -451,6 +462,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_error_response(stun_agent_t *agent,
                           stun_transaction_t *transaction,
                           stun_message_t const *request,
+                          stun_const_view_t integrity_key,
                           size_t count,
                           stun_attribute_t const attributes[]);
 

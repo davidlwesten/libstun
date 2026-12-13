@@ -56,7 +56,8 @@ stun_transaction_init(&transaction,
 
 // with the attributes to send, in order; none here
 stun_result_t const result = stun_agent_request(
-    agent, &transaction, STUN_METHOD_BINDING, 0, nullptr);
+    agent, &transaction, STUN_METHOD_BINDING, (stun_const_view_t){}, 0,
+    nullptr);
 if (result != STUN_RESULT_OK) {
   // STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE or STUN_RESULT_CALLBACK
 }
@@ -140,7 +141,8 @@ case STUN_EVENT_REQUEST: {
                                       .data = answer_buffer},
                         &client);
   stun_result_t const answered = stun_agent_success_response(
-      agent, &answer, &event->request.message, 1, &mapped);
+      agent, &answer, &event->request.message, (stun_const_view_t){}, 1,
+      &mapped);
   if (answered != STUN_RESULT_OK) {
     // STUN_RESULT_INVALID or STUN_RESULT_NO_SPACE
   }

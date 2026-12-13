@@ -67,8 +67,9 @@ static void answer_one(sim_agent_server_t *server, size_t index) {
       .xor_mapped_address = server->source,
   };
 
-  auto const result = stun_agent_success_response(
-      server->agent, &server->transactions[index], request, 1, &attr);
+  auto const result =
+      stun_agent_success_response(server->agent, &server->transactions[index],
+                                  request, (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL_MESSAGE(STUN_RESULT_OK, result,
                             "agent server failed to answer a request");
 }

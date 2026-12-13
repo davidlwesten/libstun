@@ -215,7 +215,8 @@ int main(int argc, char *argv[]) {
       (stun_view_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       nullptr);
   auto const result =
-      stun_agent_request(agent, &transaction, STUN_METHOD_BINDING, 0, nullptr);
+      stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,
+                         (stun_const_view_t){}, 0, nullptr);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
     return EXIT_FAILURE;

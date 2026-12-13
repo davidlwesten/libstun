@@ -410,6 +410,38 @@ static void test_message_build_write_rejects_what_doesnt_fit() {
                     stun_message_builder_write(&builder, &xor));
 }
 
+static void test_message_build_sign() {
+  uint8_t buffer[64];
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+
+  stun_const_view_t const key = {
+      .size = sizeof(RFC5769_PASSWORD) - 1,
+      .data = (uint8_t const *)RFC5769_PASSWORD,
+  };
+  TEST_ASSERT_TRUE(stun_message_builder_sign(&builder, key));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+  TEST_ASSERT_EQUAL_size_t(52, builder.size);
+
+  // it parses back as a request whose last two attributes are
+  // MESSAGE-INTEGRITY and FINGERPRINT, checking with the key
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const integrity = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(integrity.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, integrity.value.type);
+
+  auto const fingerprint = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(fingerprint.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+
+  TEST_ASSERT_TRUE(
+      stun_integrity_check(&integrity.value.message_integrity, key));
+}
+
 static void test_message_build_rejects_a_message_that_doesnt_fit() {
   // the header fits, the FINGERPRINT doesn't
   uint8_t buffer[24];
@@ -662,6 +694,7 @@ void message_tests() {
   RUN_TEST(test_message_build_xor_mapped_address_that_doesnt_fit);
   RUN_TEST(test_message_build_write_rejects_unsupported_types);
   RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);
+  RUN_TEST(test_message_build_sign);
   RUN_TEST(test_message_build_rejects_a_message_that_doesnt_fit);
   RUN_TEST(test_message_build_caps_a_large_buffer);
   RUN_TEST(test_message_parse);

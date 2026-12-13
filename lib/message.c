@@ -2,6 +2,7 @@
 
 #include "attributes/attributes.h"
 #include "crc32.h"
+#include "integrity.h"
 #include "stun_wire_gen.h"
 
 #include <assert.h>
@@ -232,6 +233,29 @@ stun_message_builder_write(stun_message_builder_t *builder,
   write_attribute_header(buffer.data + size, type, (uint16_t)written);
   builder->size = size + ATTRIBUTE_HEADER_SIZE + written + padding;
   return STUN_MESSAGE_BUILDER_WRITTEN;
+}
+
+bool stun_message_builder_sign(stun_message_builder_t *builder,
+                               stun_const_view_t key) {
+  assert(builder);
+
+  auto const buffer = builder->buffer;
+  auto const size = builder->size;
+  if (size + ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE > buffer.size) {
+    return false;
+  }
+
+  uint8_t hmac[STUN_HMAC_SHA1_SIZE];
+  stun_integrity_hmac((const_view_t){.size = size, .data = buffer.data}, key,
+                      hmac);
+
+  // the length counts the value only, and MESSAGE-INTEGRITY needs no padding
+  write_attribute_header(buffer.data + size,
+                         STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY,
+                         (uint16_t)STUN_HMAC_SHA1_SIZE);
+  memcpy(buffer.data + size + ATTRIBUTE_HEADER_SIZE, hmac, sizeof(hmac));
+  builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE;
+  return true;
 }
 
 bool stun_message_builder_end(stun_message_builder_t *builder) {

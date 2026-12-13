@@ -74,8 +74,8 @@ static stun_transaction_t *init_transaction() {
 
 static stun_transaction_t *request() {
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
   return t;
 }
@@ -595,13 +595,13 @@ static void test_agent_ignores_garbage() {
 static void test_request_rejects_in_flight_transaction() {
   begin();
   stun_transaction_t *const t1 = init_transaction();
-  auto const r1 =
-      stun_agent_request(agent, t1, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_request(agent, t1, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
 
   stun_transaction_t *const t2 = init_transaction();
-  auto const r2 =
-      stun_agent_request(agent, t2, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r2 = stun_agent_request(agent, t2, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
 
   stun_transaction_t saved_t1;
@@ -610,8 +610,8 @@ static void test_request_rejects_in_flight_transaction() {
   uint8_t saved_buffer[sizeof(buffers[0])];
   memcpy(saved_buffer, buf1, sizeof(saved_buffer));
 
-  auto const result =
-      stun_agent_request(agent, t1, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_request(agent, t1, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, result);
 
   TEST_ASSERT_EQUAL_MEMORY(&saved_t1, t1, sizeof(saved_t1));
@@ -648,8 +648,8 @@ static void test_agent_sends_attributes() {
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const event = poll_event(0);
@@ -683,8 +683,8 @@ static void test_agent_retransmits_attributes_unchanged() {
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const first = poll_event(0);
@@ -714,26 +714,26 @@ static void test_agent_rejects_attributes_it_cant_build() {
 
   // FINGERPRINT, which the agent adds itself
   stun_transaction_t *const t1 = init_transaction();
-  auto const r1 =
-      stun_agent_request(agent, t1, STUN_METHOD_BINDING, 1,
-                         &(stun_attribute_t){.type = STUN_ATTRIBUTE_FINGERPRINT,
-                                             .fingerprint = 0});
+  auto const r1 = stun_agent_request(
+      agent, t1, STUN_METHOD_BINDING, (stun_const_view_t){}, 1,
+      &(stun_attribute_t){.type = STUN_ATTRIBUTE_FINGERPRINT,
+                          .fingerprint = 0});
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
 
   // one with no build function
   stun_transaction_t *const t2 = init_transaction();
-  auto const r2 =
-      stun_agent_request(agent, t2, STUN_METHOD_BINDING, 1,
-                         &(stun_attribute_t){.type = STUN_ATTRIBUTE_UNKNOWN,
-                                             .unknown = {.wire_type = 0x7FFF}});
+  auto const r2 = stun_agent_request(
+      agent, t2, STUN_METHOD_BINDING, (stun_const_view_t){}, 1,
+      &(stun_attribute_t){.type = STUN_ATTRIBUTE_UNKNOWN,
+                          .unknown = {.wire_type = 0x7FFF}});
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
 
   // a SOFTWARE the parser would reject
   uint8_t value[764] = {};
   stun_attribute_t const oversized = software(value, sizeof(value));
   stun_transaction_t *const t3 = init_transaction();
-  auto const r3 =
-      stun_agent_request(agent, t3, STUN_METHOD_BINDING, 1, &oversized);
+  auto const r3 = stun_agent_request(agent, t3, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 1, &oversized);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r3);
 
   // the failed requests left nothing linked
@@ -752,8 +752,8 @@ static void test_agent_rejects_requests_that_dont_fit() {
   stun_transaction_t *const t1 = next_transaction();
   stun_transaction_init(t1, (stun_view_t){.size = sizeof(tiny), .data = tiny},
                         nullptr);
-  auto const r1 =
-      stun_agent_request(agent, t1, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_request(agent, t1, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r1);
   stun_agent_end(agent);
 
@@ -763,7 +763,8 @@ static void test_agent_rejects_requests_that_dont_fit() {
   stun_transaction_t *const t2 = next_transaction();
   stun_transaction_init(t2, (stun_view_t){.size = sizeof(tight), .data = tight},
                         nullptr);
-  auto const r2 = stun_agent_request(agent, t2, STUN_METHOD_BINDING, 1, &abc);
+  auto const r2 = stun_agent_request(agent, t2, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 1, &abc);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r2);
 
   // the failed request left nothing linked
@@ -777,7 +778,8 @@ static void test_agent_rejects_requests_that_dont_fit() {
   stun_transaction_t *const t3 = next_transaction();
   stun_transaction_init(t3, (stun_view_t){.size = sizeof(exact), .data = exact},
                         nullptr);
-  auto const r3 = stun_agent_request(agent, t3, STUN_METHOD_BINDING, 1, &abc);
+  auto const r3 = stun_agent_request(agent, t3, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 1, &abc);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r3);
   auto const event = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
@@ -819,7 +821,8 @@ static void test_transaction_buffer_stays_valid() {
 static void test_transaction_reused_without_reinit_fits_same_size() {
   begin();
   stun_transaction_t *const t = init_transaction();
-  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   respond(expect_send(0));
 
@@ -828,7 +831,8 @@ static void test_transaction_reused_without_reinit_fits_same_size() {
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
   TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
 
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
   TEST_ASSERT_EQUAL_size_t(28, t->message.size);
 
@@ -1011,7 +1015,8 @@ static void test_agent_success_response_answers_request() {
   stun_transaction_t *const t = init_transaction();
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
-  auto const result = stun_agent_success_response(agent, t, &request, 1, &attr);
+  auto const result = stun_agent_success_response(
+      agent, t, &request, (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const send = poll_event(0);
@@ -1036,7 +1041,8 @@ static void test_agent_error_response_answers_request() {
   auto const request = receive_request(id);
 
   stun_transaction_t *const t = init_transaction();
-  auto const result = stun_agent_error_response(agent, t, &request, 0, nullptr);
+  auto const result = stun_agent_error_response(
+      agent, t, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const send = poll_event(0);
@@ -1074,7 +1080,8 @@ static void test_agent_error_response_with_error_code() {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = STUN_ERROR_CODE_BAD_REQUEST,
   };
-  auto const result = stun_agent_error_response(agent, t, &request, 1, &attr);
+  auto const result = stun_agent_error_response(
+      agent, t, &request, (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const send = poll_event(0);
@@ -1115,7 +1122,8 @@ static void test_agent_error_response_with_unlisted_code() {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = 499,
   };
-  auto const result = stun_agent_error_response(agent, t, &request, 1, &attr);
+  auto const result = stun_agent_error_response(
+      agent, t, &request, (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   poll_event(0);
@@ -1143,7 +1151,8 @@ static void test_agent_error_response_rejects_codes_outside_range() {
       .error_code = 299,
   };
   stun_transaction_t *const t1 = init_transaction();
-  auto const r1 = stun_agent_error_response(agent, t1, &request, 1, &too_low);
+  auto const r1 = stun_agent_error_response(agent, t1, &request,
+                                            (stun_const_view_t){}, 1, &too_low);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
 
   stun_attribute_t const too_high = {
@@ -1151,7 +1160,8 @@ static void test_agent_error_response_rejects_codes_outside_range() {
       .error_code = 700,
   };
   stun_transaction_t *const t2 = init_transaction();
-  auto const r2 = stun_agent_error_response(agent, t2, &request, 1, &too_high);
+  auto const r2 = stun_agent_error_response(
+      agent, t2, &request, (stun_const_view_t){}, 1, &too_high);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
 
   // nothing linked
@@ -1236,9 +1246,11 @@ static void test_answer_rejects_indication_and_in_flight_transaction() {
   auto const request = receive_request(id);
 
   stun_transaction_t *const t1 = init_transaction();
-  auto const r1 = stun_agent_success_response(agent, t1, &request, 0, nullptr);
+  auto const r1 = stun_agent_success_response(
+      agent, t1, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
-  auto const r2 = stun_agent_success_response(agent, t1, &request, 0, nullptr);
+  auto const r2 = stun_agent_success_response(
+      agent, t1, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
 
   uint8_t const ind_software[] = {SOFTWARE};
@@ -1246,8 +1258,8 @@ static void test_answer_rejects_indication_and_in_flight_transaction() {
           ind_software);
   auto const indication = expect_indication(STUN_METHOD_BINDING);
   stun_transaction_t *const t2 = init_transaction();
-  auto const r3 =
-      stun_agent_success_response(agent, t2, &indication, 0, nullptr);
+  auto const r3 = stun_agent_success_response(
+      agent, t2, &indication, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r3);
 
   stun_agent_cancel(agent, t1);
@@ -1261,12 +1273,14 @@ static void test_answer_transaction_reusable() {
   auto const request = receive_request(id);
 
   stun_transaction_t *const t = init_transaction();
-  auto const r1 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  auto const r1 = stun_agent_success_response(
+      agent, t, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   auto const send = poll_event(0);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
 
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
   auto const again = poll_event(10);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
@@ -1286,8 +1300,8 @@ static void test_answer_from_copy_after_datagram_overwritten() {
 
   // answer the first request from its message (the datagram is gone)
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_success_response(agent, t, &request_a, 0, nullptr);
+  auto const result = stun_agent_success_response(
+      agent, t, &request_a, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const send = poll_event(0);
@@ -1316,13 +1330,13 @@ static void test_two_answers_in_reverse_order() {
   auto const request_b = receive_request(id_b);
 
   stun_transaction_t *const t_b = init_transaction();
-  auto const r1 =
-      stun_agent_success_response(agent, t_b, &request_b, 0, nullptr);
+  auto const r1 = stun_agent_success_response(
+      agent, t_b, &request_b, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
 
   stun_transaction_t *const t_a = init_transaction();
-  auto const r2 =
-      stun_agent_success_response(agent, t_a, &request_a, 0, nullptr);
+  auto const r2 = stun_agent_success_response(
+      agent, t_a, &request_a, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
 
   auto const send_b = poll_event(0);
@@ -1354,11 +1368,13 @@ static void test_answer_no_space_then_retry() {
   // with SOFTWARE the answer doesn't fit in 28 bytes
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
-  auto const r1 = stun_agent_success_response(agent, t, &request, 1, &attr);
+  auto const r1 = stun_agent_success_response(agent, t, &request,
+                                              (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r1);
 
   // retried without it on the same transaction, no reinit
-  auto const r2 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  auto const r2 = stun_agent_success_response(
+      agent, t, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
 
   auto const send = poll_event(0);
@@ -1376,10 +1392,12 @@ static void test_answer_unsupported_attribute_then_retry() {
   stun_transaction_t *const t = init_transaction();
   stun_attribute_t const bad_attr = {.type = STUN_ATTRIBUTE_FINGERPRINT,
                                      .fingerprint = 0};
-  auto const r1 = stun_agent_success_response(agent, t, &request, 1, &bad_attr);
+  auto const r1 = stun_agent_success_response(
+      agent, t, &request, (stun_const_view_t){}, 1, &bad_attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
 
-  auto const r2 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  auto const r2 = stun_agent_success_response(
+      agent, t, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
 
   auto const send = poll_event(0);
@@ -1394,7 +1412,8 @@ static void test_response_to_queued_answer_ignored() {
   auto const request = receive_request(id);
 
   stun_transaction_t *const t = init_transaction();
-  auto const r1 = stun_agent_success_response(agent, t, &request, 0, nullptr);
+  auto const r1 = stun_agent_success_response(
+      agent, t, &request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
 
   receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
@@ -1426,8 +1445,8 @@ static void test_agent_indication_not_matched_by_response() {
   begin();
   // queue an indication; its transaction ID comes from the RNG (0..11)
   stun_transaction_t *const ind = init_transaction();
-  auto const result =
-      stun_agent_indication(agent, ind, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_indication(agent, ind, STUN_METHOD_BINDING,
+                                            (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   // hand the agent a success response carrying that same transaction ID
@@ -1459,8 +1478,8 @@ static void test_agent_sends_indication() {
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_indication(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const result = stun_agent_indication(agent, t, STUN_METHOD_BINDING,
+                                            (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   auto const event = poll_event(0);
@@ -1495,8 +1514,8 @@ static void test_agent_sends_requests_and_indications_in_order() {
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
   stun_transaction_t *const ind = init_transaction();
-  auto const result =
-      stun_agent_indication(agent, ind, STUN_METHOD_BINDING, 1, &attr);
+  auto const result = stun_agent_indication(agent, ind, STUN_METHOD_BINDING,
+                                            (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   // the transaction ID continues from the first request's, so the bytes
@@ -1553,8 +1572,8 @@ static void test_agent_sends_requests_and_indications_in_order() {
 static void test_agent_indication_transaction_reusable() {
   begin();
   stun_transaction_t *const t = init_transaction();
-  auto const r1 =
-      stun_agent_indication(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_indication(agent, t, STUN_METHOD_BINDING,
+                                        (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
 
   auto const send = poll_event(0);
@@ -1562,7 +1581,8 @@ static void test_agent_indication_transaction_reusable() {
   TEST_ASSERT_EQUAL_PTR(t, send.send.transaction);
 
   // the application's again as soon as it has sent the message
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
   auto const again = poll_event(10);
   TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
@@ -1577,14 +1597,14 @@ static void test_agent_indication_rejects() {
   stun_transaction_t *const t1 = next_transaction();
   stun_transaction_init(t1, (stun_view_t){.size = sizeof(tiny), .data = tiny},
                         nullptr);
-  auto const r1 =
-      stun_agent_indication(agent, t1, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_indication(agent, t1, STUN_METHOD_BINDING,
+                                        (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r1);
 
   // an attribute the agent can't build
   stun_transaction_t *const t2 = init_transaction();
   auto const r2 = stun_agent_indication(
-      agent, t2, STUN_METHOD_BINDING, 1,
+      agent, t2, STUN_METHOD_BINDING, (stun_const_view_t){}, 1,
       &(stun_attribute_t){.type = STUN_ATTRIBUTE_FINGERPRINT,
                           .fingerprint = 0});
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
@@ -1598,8 +1618,8 @@ static void test_agent_indication_rejects() {
 static void test_agent_indication_cancelled_before_send() {
   begin();
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_indication(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_indication(agent, t, STUN_METHOD_BINDING,
+                                            (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   stun_agent_cancel(agent, t);
@@ -1611,8 +1631,8 @@ static void test_agent_rng_fails() {
   begin();
   rng_fails = true;
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_CALLBACK, result);
   expect_idle(0);
   stun_agent_end(agent);
@@ -1621,8 +1641,8 @@ static void test_agent_rng_fails() {
 static void test_agent_end_in_flight() {
   begin();
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
   expect_send(0);
 
@@ -1681,7 +1701,8 @@ static void test_transaction_rebind_after_completion() {
   int my_ctx = 42;
   stun_transaction_t *const t = init_transaction();
   t->ctx = &my_ctx;
-  int const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  int const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                    (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL_INT(0, r1);
   respond(expect_send(0));
 
@@ -1695,7 +1716,8 @@ static void test_transaction_rebind_after_completion() {
   stun_transaction_init(
       t, (stun_view_t){.size = sizeof(new_buf), .data = new_buf}, &new_ctx);
 
-  int const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  int const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                    (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL_INT(0, r2);
 
   auto const send_event = poll_event(10);
@@ -1721,8 +1743,8 @@ static void test_transaction_rebind_after_completion() {
 static void test_message_view_after_request() {
   begin();
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   // message.data is the bound buffer, message.size is 28 (header + fingerprint)
@@ -1736,8 +1758,8 @@ static void test_message_view_after_request_with_software() {
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   // message.size is 36 (28 + 4 attr header + 3 value + 1 pad)
@@ -1749,8 +1771,8 @@ static void test_message_view_after_request_with_software() {
 static void test_message_view_after_indication() {
   begin();
   stun_transaction_t *const t = init_transaction();
-  auto const result =
-      stun_agent_indication(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result = stun_agent_indication(agent, t, STUN_METHOD_BINDING,
+                                            (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
 
   TEST_ASSERT_EQUAL_PTR(buffers[0], t->message.data);
@@ -1770,8 +1792,8 @@ static void test_message_view_unchanged_on_no_space() {
 
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const result = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                         (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, result);
 
   TEST_ASSERT_EQUAL_PTR(saved.data, t->message.data);
@@ -1785,10 +1807,10 @@ static void test_message_view_unchanged_on_invalid() {
 
   stun_view_t const saved = t->message;
 
-  auto const result =
-      stun_agent_request(agent, t, STUN_METHOD_BINDING, 1,
-                         &(stun_attribute_t){.type = STUN_ATTRIBUTE_FINGERPRINT,
-                                             .fingerprint = 0});
+  auto const result = stun_agent_request(
+      agent, t, STUN_METHOD_BINDING, (stun_const_view_t){}, 1,
+      &(stun_attribute_t){.type = STUN_ATTRIBUTE_FINGERPRINT,
+                          .fingerprint = 0});
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, result);
 
   TEST_ASSERT_EQUAL_PTR(saved.data, t->message.data);
@@ -1803,7 +1825,8 @@ static void test_transaction_reuse_without_reinit_larger_fails() {
   stun_transaction_t *const t = next_transaction();
   stun_transaction_init(t, (stun_view_t){.size = sizeof(tight), .data = tight},
                         nullptr);
-  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   respond(expect_send(0));
 
@@ -1814,7 +1837,8 @@ static void test_transaction_reuse_without_reinit_larger_fails() {
   // reuse without re-initializing: larger message doesn't fit (36 > 28)
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r2);
   stun_agent_end(agent);
 }
@@ -1826,7 +1850,8 @@ static void test_transaction_reinit_restores_full_buffer() {
   stun_transaction_t *const t = next_transaction();
   stun_transaction_init(t, (stun_view_t){.size = sizeof(tight), .data = tight},
                         nullptr);
-  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 0, nullptr);
+  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
   respond(expect_send(0));
 
@@ -1842,7 +1867,8 @@ static void test_transaction_reinit_restores_full_buffer() {
 
   uint8_t const value[] = {'a', 'b', 'c'};
   stun_attribute_t const attr = software(value, sizeof(value));
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, 1, &attr);
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
+                                     (stun_const_view_t){}, 1, &attr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
   TEST_ASSERT_EQUAL_size_t(36, t->message.size);
   stun_agent_end(agent);
@@ -1981,17 +2007,205 @@ static void test_agent_passes_on_signed_request() {
   stun_agent_end(agent);
 }
 
+static stun_const_view_t const signing_key = {
+    .size = sizeof(RFC5769_PASSWORD) - 1,
+    .data = (uint8_t const *)RFC5769_PASSWORD,
+};
+
+static stun_const_view_t const other_key = {
+    .size = 5,
+    .data = (uint8_t const *)"other",
+};
+
+// a sent message whose last two attributes are MESSAGE-INTEGRITY and
+// FINGERPRINT, its HMAC checking with signing_key but not other_key
+static void expect_signed_send(stun_transaction_t *t) {
+  auto const message = t->message;
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  stun_attribute_type_t second_last = (stun_attribute_type_t)-1;
+  stun_attribute_type_t last = (stun_attribute_type_t)-1;
+  stun_message_integrity_t integrity = {};
+  bool have_integrity = false;
+  for (auto next = stun_attribute_next(&attributes); next.has_value;
+       next = stun_attribute_next(&attributes)) {
+    second_last = last;
+    last = next.value.type;
+    if (last == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
+      integrity = next.value.message_integrity;
+      have_integrity = true;
+    }
+  }
+
+  TEST_ASSERT_TRUE(have_integrity);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, second_last);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, last);
+  TEST_ASSERT_TRUE(stun_integrity_check(&integrity, signing_key));
+  TEST_ASSERT_FALSE(stun_integrity_check(&integrity, other_key));
+}
+
+// a sent message with no MESSAGE-INTEGRITY
+static void expect_unsigned_send(stun_transaction_t *t) {
+  auto const message = t->message;
+  auto const parsed = stun_message_parse(
+      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  for (auto next = stun_attribute_next(&attributes); next.has_value;
+       next = stun_attribute_next(&attributes)) {
+    TEST_ASSERT_NOT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, next.value.type);
+  }
+}
+
+static void test_agent_signed_request() {
+  begin();
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const attr = software(value, sizeof(value));
+  stun_transaction_t *const t = init_transaction();
+  auto const result =
+      stun_agent_request(agent, t, STUN_METHOD_BINDING, signing_key, 1, &attr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_signed_send(t);
+
+  // it works as a request all the same
+  transaction_id_t id;
+  memcpy(id.bytes, t->message.data + 8, sizeof(id.bytes));
+  respond(id);
+  expect_bound(t);
+  stun_agent_end(agent);
+}
+
+static void test_agent_signed_indication() {
+  begin();
+  stun_transaction_t *const t = init_transaction();
+  auto const result = stun_agent_indication(agent, t, STUN_METHOD_BINDING,
+                                            signing_key, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_signed_send(t);
+
+  // sent once: no more sends and no deadline for it
+  expect_idle(0);
+  stun_agent_end(agent);
+}
+
+static void test_agent_signed_success_response() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const received = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  auto const result =
+      stun_agent_success_response(agent, t, &received, signing_key, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_signed_send(t);
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_agent_signed_error_response() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const received = receive_request(id);
+
+  stun_transaction_t *const t = init_transaction();
+  auto const result =
+      stun_agent_error_response(agent, t, &received, signing_key, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_signed_send(t);
+
+  expect_idle(10);
+  stun_agent_end(agent);
+}
+
+static void test_agent_unsigned_sends_carry_no_integrity() {
+  begin();
+  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
+  auto const received = receive_request(id);
+
+  auto const req = request();
+  poll_event(0);
+  expect_unsigned_send(req);
+
+  stun_transaction_t *const ind = init_transaction();
+  auto const r1 = stun_agent_indication(agent, ind, STUN_METHOD_BINDING,
+                                        (stun_const_view_t){}, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
+  poll_event(0);
+  expect_unsigned_send(ind);
+
+  stun_transaction_t *const success = init_transaction();
+  auto const r2 = stun_agent_success_response(
+      agent, success, &received, (stun_const_view_t){}, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
+  poll_event(0);
+  expect_unsigned_send(success);
+
+  stun_transaction_t *const error = init_transaction();
+  auto const r3 = stun_agent_error_response(agent, error, &received,
+                                            (stun_const_view_t){}, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r3);
+  poll_event(0);
+  expect_unsigned_send(error);
+
+  stun_agent_end(agent);
+}
+
+static void test_agent_signing_that_doesnt_fit() {
+  begin();
+  // fits a bare request but not one signed with MESSAGE-INTEGRITY
+  uint8_t tight[40];
+  stun_transaction_t *const t = next_transaction();
+  stun_transaction_init(t, (stun_view_t){.size = sizeof(tight), .data = tight},
+                        nullptr);
+
+  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING, signing_key,
+                                     0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r1);
+
+  // the failed call left nothing linked
+  expect_idle(0);
+
+  uint8_t roomy[64];
+  stun_transaction_init(t, (stun_view_t){.size = sizeof(roomy), .data = roomy},
+                        nullptr);
+  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING, signing_key,
+                                     0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
+
+  auto const send = poll_event(0);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
+  expect_signed_send(t);
+  stun_agent_end(agent);
+}
+
 static void test_send_calls_reject_method_above_0xFFF() {
   begin();
 
   // request
   stun_transaction_t *const t1 = init_transaction();
-  auto const r1 = stun_agent_request(agent, t1, 0x1000, 0, nullptr);
+  auto const r1 =
+      stun_agent_request(agent, t1, 0x1000, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r1);
 
   // indication
   stun_transaction_t *const t2 = init_transaction();
-  auto const r2 = stun_agent_indication(agent, t2, 0x1000, 0, nullptr);
+  auto const r2 = stun_agent_indication(agent, t2, 0x1000,
+                                        (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
 
   // answer (a hand-made message)
@@ -2001,8 +2215,8 @@ static void test_send_calls_reject_method_above_0xFFF() {
       .transaction_id = {.bytes = {TRANSACTION_ID}},
   };
   stun_transaction_t *const t3 = init_transaction();
-  auto const r3 =
-      stun_agent_success_response(agent, t3, &fake_request, 0, nullptr);
+  auto const r3 = stun_agent_success_response(
+      agent, t3, &fake_request, (stun_const_view_t){}, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r3);
 
   // nothing linked
@@ -2101,6 +2315,12 @@ void agent_tests() {
   RUN_TEST(test_response_attributes_valid_after_poll);
   RUN_TEST(test_agent_receives_request_of_other_method);
   RUN_TEST(test_agent_passes_on_signed_request);
+  RUN_TEST(test_agent_signed_request);
+  RUN_TEST(test_agent_signed_indication);
+  RUN_TEST(test_agent_signed_success_response);
+  RUN_TEST(test_agent_signed_error_response);
+  RUN_TEST(test_agent_unsigned_sends_carry_no_integrity);
+  RUN_TEST(test_agent_signing_that_doesnt_fit);
   RUN_TEST(test_send_calls_reject_method_above_0xFFF);
   RUN_TEST(test_binding_success_without_address_is_a_response);
 }

@@ -111,7 +111,8 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       };
       stun_attribute_t const attrs[] = {error, unknown_attr};
       result = stun_agent_error_response(app->agent, &app->transaction,
-                                         &event->request.message, 2, attrs);
+                                         &event->request.message,
+                                         (stun_const_view_t){}, 2, attrs);
     } else {
       stun_attribute_t attribute = {
           .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
@@ -119,9 +120,9 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       };
       memcpy(attribute.xor_mapped_address.ip.addr, app->peer.sin6_addr.s6_addr,
              sizeof(attribute.xor_mapped_address.ip.addr));
-      result =
-          stun_agent_success_response(app->agent, &app->transaction,
-                                      &event->request.message, 1, &attribute);
+      result = stun_agent_success_response(
+          app->agent, &app->transaction, &event->request.message,
+          (stun_const_view_t){}, 1, &attribute);
     }
 
     if (result != STUN_RESULT_OK) {
