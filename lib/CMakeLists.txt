@@ -14,6 +14,7 @@ function(stun_add_library target)
       attributes/mapped_address.c
       attributes/message_integrity.c
       attributes/software.c
+      attributes/username.c
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
       crc32.c

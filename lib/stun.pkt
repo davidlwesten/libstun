@@ -52,6 +52,7 @@ struct Attribute {
 // The attribute types we know, as Attribute's type
 enum AttributeType : u16 {
   MAPPED_ADDRESS = 0x0001,
+  USERNAME = 0x0006,
   MESSAGE_INTEGRITY = 0x0008,
   ERROR_CODE = 0x0009,
   UNKNOWN_ATTRIBUTES = 0x000A,
@@ -104,6 +105,12 @@ message ErrorCode {
 // 128 characters
 message Software max 763 {
   description: u8[..];
+}
+
+// The value of USERNAME: UTF-8 naming the user, which RFC 8489 allows to be
+// fewer than 509 bytes, prepared with the OpaqueString profile
+message Username max 508 {
+  name: u8[..];
 }
 
 // The value of UNKNOWN-ATTRIBUTES: comprehension-required types the server

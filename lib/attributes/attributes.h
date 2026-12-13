@@ -106,6 +106,28 @@ stun_attribute_build_software(stun_const_view_t value,
                               uint8_t buf[]);
 
 /**
+ * @brief Parse a USERNAME
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_username(stun_wire_attribute_t const *attribute,
+                              stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a USERNAME's value, without its attribute header or padding
+ *
+ * @param[in]  value The name bytes
+ * @param[in]  cap   The size of `buf`
+ * @param[out] buf   Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_username(stun_const_view_t value,
+                              size_t cap,
+                              uint8_t buf[]);
+
+/**
  * @brief Parse a UNKNOWN-ATTRIBUTES
  *
  * A longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX types;

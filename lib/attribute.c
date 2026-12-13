@@ -44,6 +44,10 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
         {
             stun_attribute_parse_message_integrity,
         },
+    [STUN_ATTRIBUTE_USERNAME] =
+        {
+            stun_attribute_parse_username,
+        },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
             stun_attribute_parse_fingerprint,
@@ -55,6 +59,8 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
   switch (wire_type) {
   case STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS:
     return STUN_ATTRIBUTE_MAPPED_ADDRESS;
+  case STUN_WIRE_ATTRIBUTE_TYPE_USERNAME:
+    return STUN_ATTRIBUTE_USERNAME;
   case STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY:
     return STUN_ATTRIBUTE_MESSAGE_INTEGRITY;
   case STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE:

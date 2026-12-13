@@ -276,6 +276,31 @@ static void test_attribute_software_length() {
                     read_request(sizeof(data), data));
 }
 
+static void test_attribute_username() {
+  uint8_t const data[] = {USERNAME};
+  auto const attribute = parse_one(STUN_ATTRIBUTE_USERNAME, sizeof(data), data);
+
+  // in the message the reader reads, after the attribute's type and length
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
+                        attribute.username.data);
+  TEST_ASSERT_EQUAL_size_t(9, attribute.username.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY("evtj:h6vY", attribute.username.data, 9);
+}
+
+static void test_attribute_username_length() {
+  // 508 bytes, which needs no padding
+  uint8_t data[4 + 508] = {0x00, 0x06, 508 >> 8, 508 & 0xFF};
+  TEST_ASSERT_EQUAL_size_t(
+      508,
+      parse_one(STUN_ATTRIBUTE_USERNAME, sizeof(data), data).username.size);
+
+  // and one byte more, padded to 512 so it still frames, which the decoder
+  // rejects
+  uint8_t too_long[4 + 512] = {0x00, 0x06, 509 >> 8, 509 & 0xFF};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_long), too_long));
+}
+
 // a FINGERPRINT that matches the zeroed header alone
 #define FINGERPRINT_OF_HEADER 0x80, 0x28, 0, 4, 0x5C, 0x81, 0xCE, 0xC3
 
@@ -445,6 +470,8 @@ void attribute_tests() {
   RUN_TEST(test_attribute_error_code_invalid);
   RUN_TEST(test_attribute_software);
   RUN_TEST(test_attribute_software_length);
+  RUN_TEST(test_attribute_username);
+  RUN_TEST(test_attribute_username_length);
   RUN_TEST(test_attribute_unknown_attributes);
   RUN_TEST(test_attribute_unknown_attributes_keeps_the_first_eight);
   RUN_TEST(test_attribute_unknown_attributes_invalid);

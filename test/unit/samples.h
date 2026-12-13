@@ -27,6 +27,11 @@
 // "abc", padded
 #define SOFTWARE 0x80, 0x22, 0, 3, 'a', 'b', 'c', 0
 
+// "evtj:h6vY" as RFC 5769's sample request carries it, padded with spaces
+#define USERNAME                                                               \
+  0x00, 0x06, 0, 9, 'e', 'v', 't', 'j', ':', 'h', '6', 'v', 'Y', 0x20, 0x20,   \
+      0x20
+
 #define XOR_MAPPED_ADDRESS_UNKNOWN_FAMILY                                      \
   0x00, 0x20, 0, 8, 0x00, 0x03, 0xA1, 0x47, 0xE1, 0x12, 0xA6, 0x43
 

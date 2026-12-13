@@ -176,6 +176,14 @@ stun_message_builder_write(stun_message_builder_t *builder,
     status = built.status;
     written = built.written;
     break;
+  case STUN_ATTRIBUTE_USERNAME: {
+    type = STUN_WIRE_ATTRIBUTE_TYPE_USERNAME;
+    auto const username_built =
+        stun_attribute_build_username(attribute->username, room, value);
+    status = username_built.status;
+    written = username_built.written;
+    break;
+  }
   case STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS;
     // the address is XORed with a key that includes the transaction ID of the

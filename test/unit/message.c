@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include <string.h>
+
 #include "message.h"
 #include "runner.h"
 #include "samples.h"
@@ -111,6 +113,58 @@ static void test_message_build_software() {
   TEST_ASSERT_TRUE(fingerprint.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, fingerprint.value.type);
   TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+}
+
+static void test_message_build_username() {
+  uint8_t buffer[48];
+  uint8_t const value[] = {'e', 'v', 't', 'j', ':', 'h', '6', 'v', 'Y'};
+  stun_attribute_t const username = {
+      .type = STUN_ATTRIBUTE_USERNAME,
+      .username = {sizeof(value), value},
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &username));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+
+  // and it parses back with the same bytes
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_USERNAME, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.username.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.username.data, sizeof(value));
+}
+
+static void test_message_build_username_max_fits() {
+  // the most RFC 8489 allows, which needs no padding
+  uint8_t value[508];
+  memset(value, 'x', sizeof(value));
+  stun_attribute_t const username = {
+      .type = STUN_ATTRIBUTE_USERNAME,
+      .username = {sizeof(value), value},
+  };
+  uint8_t buffer[20 + 4 + 508 + 8];
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &username));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder));
+
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_USERNAME, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.username.size);
 }
 
 // an error response with ERROR-CODE 400 "Bad Request", padded to 20 bytes
@@ -684,6 +738,8 @@ void message_tests() {
   RUN_TEST(test_message_build);
   RUN_TEST(test_message_build_interleaves_class_and_method);
   RUN_TEST(test_message_build_software);
+  RUN_TEST(test_message_build_username);
+  RUN_TEST(test_message_build_username_max_fits);
   RUN_TEST(test_message_build_error_code);
   RUN_TEST(test_message_build_error_code_without_phrase);
   RUN_TEST(test_message_build_error_code_rejects_out_of_range);
