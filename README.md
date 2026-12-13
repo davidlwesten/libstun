@@ -176,6 +176,21 @@ A response or indication can carry unknown comprehension-required types too;
 it's the application's to decide what to do with them. The example clients
 treat such a response as failed, as RFC 8489 says.
 
+### Authentication
+
+MESSAGE-INTEGRITY is an HMAC over the message that shows it came from
+someone holding the password and wasn't changed on the way. Check it with
+`stun_integrity_check`, using the password as the key, which must then
+already be prepared with PRECIS's OpaqueString profile, though that changes
+nothing for ASCII.
+
+When a message has to be signed, one without MESSAGE-INTEGRITY is a failure:
+there's no way to tell who sent it otherwise. And nothing a message carries
+should be used before its check passes, an address or a username included.
+The examples follow this: their server answers requests whose credentials
+don't check out with 400 or 401, and their client prints no address from an
+answer it can't authenticate.
+
 ### Transactions
 
 Every message goes out through a `stun_transaction_t` and a buffer the

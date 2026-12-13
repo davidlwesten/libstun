@@ -1,7 +1,9 @@
-// Answers every Binding request with the address it came from:
+// Answers every Binding request with the address it came from, checking
+// MESSAGE-INTEGRITY when given credentials:
 //
 //   stun-server
 //   stun-server 34780
+//   stun-server -u user -p password
 
 #include <byo/stun/stun.h>
 
@@ -63,7 +65,17 @@ typedef struct app {
   /// before the next datagram is received
   stun_transaction_t transaction;
   uint8_t buffer[256];
+  /// the credentials requests have to carry, both null without them
+  char const *username;
+  char const *password;
 } app_t;
+
+static void usage(char const *program) {
+  fprintf(stderr, "usage: %s [-u user -p password] [port]\n", program);
+  fprintf(stderr,
+          "       the password is used as given, so it must already be\n"
+          "       OpaqueString-prepared, which ASCII passwords are\n");
+}
 
 // handle an event from either poll or receive
 static void handle_event(stun_event_t const *event, app_t *app) {
@@ -73,8 +85,14 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       break;
     }
 
-    // collect comprehension-required unknown types, each once
+    // collect comprehension-required unknown types, each once, and the
+    // credentials the request carries: their views stay valid until the next
+    // receive, which is after this answer is built
     stun_unknown_attributes_t unknown = {.count = 0};
+    stun_const_view_t username = {};
+    stun_message_integrity_t integrity = {};
+    bool has_username = false;
+    bool has_integrity = false;
     for (auto next = stun_attribute_next(event->request.attributes);
          next.has_value;
          next = stun_attribute_next(event->request.attributes)) {
@@ -91,6 +109,12 @@ static void handle_event(stun_event_t const *event, app_t *app) {
         if (!found && unknown.count < STUN_UNKNOWN_ATTRIBUTES_MAX) {
           unknown.types[unknown.count++] = next.value.unknown.wire_type;
         }
+      } else if (next.value.type == STUN_ATTRIBUTE_USERNAME) {
+        username = next.value.username;
+        has_username = true;
+      } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
+        integrity = next.value.message_integrity;
+        has_integrity = true;
       }
     }
 
@@ -99,9 +123,39 @@ static void handle_event(stun_event_t const *event, app_t *app) {
         (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
         &app->peer);
 
+    // with credentials, nothing from the request is used until its integrity
+    // checks out: a request without USERNAME or MESSAGE-INTEGRITY is a bad
+    // request, and one that doesn't match is unauthenticated. Neither answer
+    // is signed.
+    stun_const_view_t const key =
+        app->password == nullptr
+            ? (stun_const_view_t){}
+            : (stun_const_view_t){.size = strlen(app->password),
+                                  .data = (uint8_t const *)app->password};
+    uint16_t error = 0;
+    if (app->password != nullptr) {
+      if (!has_username || !has_integrity) {
+        error = STUN_ERROR_CODE_BAD_REQUEST;
+      } else if (username.size != strlen(app->username) ||
+                 memcmp(username.data, app->username, username.size) != 0 ||
+                 !stun_integrity_check(&integrity, key)) {
+        error = STUN_ERROR_CODE_UNAUTHENTICATED;
+      }
+    }
+
     stun_result_t result;
-    if (unknown.count > 0) {
-      stun_attribute_t error = {
+    if (error != 0) {
+      stun_attribute_t const attrs[] = {
+          {
+              .type = STUN_ATTRIBUTE_ERROR_CODE,
+              .error_code = error,
+          },
+      };
+      result = stun_agent_error_response(app->agent, &app->transaction,
+                                         &event->request.message,
+                                         (stun_const_view_t){}, 1, attrs);
+    } else if (unknown.count > 0) {
+      stun_attribute_t error_attr = {
           .type = STUN_ATTRIBUTE_ERROR_CODE,
           .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
       };
@@ -109,10 +163,10 @@ static void handle_event(stun_event_t const *event, app_t *app) {
           .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
           .unknown_attributes = unknown,
       };
-      stun_attribute_t const attrs[] = {error, unknown_attr};
-      result = stun_agent_error_response(app->agent, &app->transaction,
-                                         &event->request.message,
-                                         (stun_const_view_t){}, 2, attrs);
+      stun_attribute_t const attrs[] = {error_attr, unknown_attr};
+      result =
+          stun_agent_error_response(app->agent, &app->transaction,
+                                    &event->request.message, key, 2, attrs);
     } else {
       stun_attribute_t attribute = {
           .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
@@ -120,15 +174,15 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       };
       memcpy(attribute.xor_mapped_address.ip.addr, app->peer.sin6_addr.s6_addr,
              sizeof(attribute.xor_mapped_address.ip.addr));
-      result = stun_agent_success_response(
-          app->agent, &app->transaction, &event->request.message,
-          (stun_const_view_t){}, 1, &attribute);
+      result = stun_agent_success_response(app->agent, &app->transaction,
+                                           &event->request.message, key, 1,
+                                           &attribute);
     }
 
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "%s: %s\n",
-              unknown.count > 0 ? "stun_agent_error_response"
-                                : "stun_agent_success_response",
+              error != 0 || unknown.count > 0 ? "stun_agent_error_response"
+                                              : "stun_agent_success_response",
               result_name(result));
     }
     break;
@@ -148,12 +202,34 @@ static void handle_event(stun_event_t const *event, app_t *app) {
 }
 
 int main(int argc, char *argv[]) {
-  if (argc > 2) {
-    fprintf(stderr, "usage: %s [port]\n", argv[0]);
+  char const *user = nullptr;
+  char const *password = nullptr;
+  int opt;
+  while ((opt = getopt(argc, argv, "u:p:")) != -1) {
+    switch (opt) {
+    case 'u':
+      user = optarg;
+      break;
+    case 'p':
+      password = optarg;
+      break;
+    default:
+      usage(argv[0]);
+      return EXIT_FAILURE;
+    }
+  }
+
+  if ((user == nullptr) != (password == nullptr)) {
+    usage(argv[0]);
     return EXIT_FAILURE;
   }
 
-  char const *service = argc == 2 ? argv[1] : "3478";
+  if (argc - optind > 1) {
+    usage(argv[0]);
+    return EXIT_FAILURE;
+  }
+
+  char const *service = optind < argc ? argv[optind] : "3478";
   struct addrinfo const hints = {
       .ai_family = AF_INET6,
       .ai_socktype = SOCK_DGRAM,
@@ -214,6 +290,8 @@ int main(int argc, char *argv[]) {
   app_t app = {
       .agent = agent,
       .socket = fd,
+      .username = user,
+      .password = password,
   };
 
   for (;;) {

@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs the example programs against each other: starts stun-server on a free
-# port and checks that stun-client and stun-nat can talk to it.
+# Runs the example programs against each other: starts stun-server on free
+# ports and checks that stun-client and stun-nat can talk to it, with and
+# without short-term credentials.
 #
 # Usage: examples.sh <stun-server> <stun-client> <stun-nat>
 
@@ -17,41 +18,49 @@ fail() {
 
 out=$(mktemp) || fail "mktemp failed"
 err=$(mktemp) || fail "mktemp failed"
-server_pid=
-trap 'rm -f "$out" "$err"; kill $server_pid 2>/dev/null; wait $server_pid 2>/dev/null' EXIT
+server_pids=
+trap 'rm -f "$out" "$err"; kill $server_pids 2>/dev/null; wait $server_pids 2>/dev/null' EXIT
 # dash doesn't run the EXIT trap when a signal kills the script, and the
 # server ignores SIGINT, so route signals through exit to clean up
 trap 'exit 1' INT TERM HUP
 
-"$SERVER" 0 > "$out" 2> "$err" &
-server_pid=$!
+# starts a server with `"$@"` on a free port and waits for it to print the
+# port it listens on, leaving it in $port; extra arguments go to the server
+start_server() {
+  # the previous server's port must not be read as this one's
+  : > "$out"
+  : > "$err"
+  "$SERVER" "$@" > "$out" 2> "$err" &
+  pid=$!
+  server_pids="$server_pids $pid"
 
-# wait up to 5 s for the server to print the port it listens on
-port=
-i=0
-while [ $i -lt 50 ]; do
-  if ! kill -0 $server_pid 2>/dev/null; then
-    # without IPv6 the server can't open its socket at all
-    if grep -qi 'address family' "$err" 2>/dev/null; then
-      echo "SKIP: no IPv6: $(cat "$err")"
-      exit 77
+  # wait up to 5 s for the server to print the port it listens on
+  port=
+  i=0
+  while [ $i -lt 50 ]; do
+    if ! kill -0 $pid 2>/dev/null; then
+      # without IPv6 the server can't open its socket at all
+      if grep -qi 'address family' "$err" 2>/dev/null; then
+        echo "SKIP: no IPv6: $(cat "$err")"
+        exit 77
+      fi
+      fail "the server exited before printing its port"
     fi
-    fail "the server exited before printing its port"
-  fi
-  line=$(cat "$out" 2>/dev/null)
-  case $line in
-  "listening on port "*)
-    port=${line#listening on port }
-    break
-    ;;
-  esac
-  sleep 0.1
-  i=$((i + 1))
-done
+    line=$(cat "$out" 2>/dev/null)
+    case $line in
+    "listening on port "*)
+      port=${line#listening on port }
+      return 0
+      ;;
+    esac
+    sleep 0.1
+    i=$((i + 1))
+  done
 
-if [ -z "$port" ]; then
   fail "the server never printed its port"
-fi
+}
+
+start_server 0
 
 # stun-client over IPv4
 output=$("$CLIENT" "127.0.0.1:$port") || fail "stun-client 127.0.0.1:$port failed"
@@ -74,5 +83,26 @@ case $output in
 *"endpoint-independent mapping"*) ;;
 *) fail "stun-nat printed '$output', expected endpoint-independent mapping" ;;
 esac
+
+# a server that requires short-term credentials
+start_server -u user -p secret 0
+
+output=$("$CLIENT" -u user -p secret "127.0.0.1:$port") || fail "stun-client with the right credentials failed"
+case $output in
+"127.0.0.1:"*) ;;
+*) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
+esac
+
+# the wrong password is rejected with 401
+if "$CLIENT" -u user -p wrong "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client with the wrong password succeeded"
+fi
+grep -q 401 "$err" || fail "stun-client with the wrong password didn't mention 401: $(cat "$err")"
+
+# no credentials at all is rejected with 400
+if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client without credentials succeeded"
+fi
+grep -q 400 "$err" || fail "stun-client without credentials didn't mention 400: $(cat "$err")"
 
 exit 0
