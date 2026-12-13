@@ -16,6 +16,7 @@ function(stun_add_library target)
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
       crc32.c
+      hmac_sha1.c
       message.c
       retransmit.c
       stun_wire_gen.c)
