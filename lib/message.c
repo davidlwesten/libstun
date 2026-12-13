@@ -208,6 +208,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
   }
   case STUN_ATTRIBUTE_UNKNOWN:
   case STUN_ATTRIBUTE_MAPPED_ADDRESS:
+  case STUN_ATTRIBUTE_MESSAGE_INTEGRITY:
   case STUN_ATTRIBUTE_FINGERPRINT:
     return STUN_MESSAGE_BUILDER_UNSUPPORTED;
   }

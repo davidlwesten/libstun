@@ -3,9 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "view.h"
+#include <byo/stun/stun.h>
 
-static constexpr size_t STUN_HMAC_SHA1_SIZE = 20;
+#include "view.h"
 
 /**
  * @brief The HMAC-SHA1 of a message given in pieces, as if they were one

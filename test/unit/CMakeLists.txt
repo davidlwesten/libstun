@@ -3,6 +3,7 @@ stun_add_test_executable(unit_tests
   attribute.c
   crc32.c
   hmac_sha1.c
+  integrity.c
   main.c
   message.c
   retransmit.c)

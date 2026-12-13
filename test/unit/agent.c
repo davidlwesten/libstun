@@ -1956,6 +1956,31 @@ static void test_agent_receives_request_of_other_method() {
   stun_agent_end(agent);
 }
 
+static void test_agent_passes_on_signed_request() {
+  begin();
+  uint8_t const data[] = {RFC5769_REQUEST};
+  last_received = stun_agent_receive(agent, sizeof(data), data);
+  TEST_ASSERT_TRUE(last_received.has_value);
+  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, last_received.value.type);
+
+  // whether it's signed with the right key is for the application to judge
+  auto const integrity =
+      expect_attribute(last_received.value.request.attributes,
+                       STUN_ATTRIBUTE_MESSAGE_INTEGRITY)
+          .message_integrity;
+  stun_const_view_t const password = {
+      .size = sizeof(RFC5769_PASSWORD) - 1,
+      .data = (uint8_t const *)RFC5769_PASSWORD,
+  };
+  TEST_ASSERT_TRUE(stun_integrity_check(&integrity, password));
+
+  // FINGERPRINT follows it
+  TEST_ASSERT_EQUAL(
+      STUN_ATTRIBUTE_FINGERPRINT,
+      stun_attribute_next(last_received.value.request.attributes).value.type);
+  stun_agent_end(agent);
+}
+
 static void test_send_calls_reject_method_above_0xFFF() {
   begin();
 
@@ -2075,6 +2100,7 @@ void agent_tests() {
   RUN_TEST(test_receive_between_polls_that_return_sends);
   RUN_TEST(test_response_attributes_valid_after_poll);
   RUN_TEST(test_agent_receives_request_of_other_method);
+  RUN_TEST(test_agent_passes_on_signed_request);
   RUN_TEST(test_send_calls_reject_method_above_0xFFF);
   RUN_TEST(test_binding_success_without_address_is_a_response);
 }

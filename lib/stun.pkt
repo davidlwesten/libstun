@@ -52,6 +52,7 @@ struct Attribute {
 // The attribute types we know, as Attribute's type
 enum AttributeType : u16 {
   MAPPED_ADDRESS = 0x0001,
+  MESSAGE_INTEGRITY = 0x0008,
   ERROR_CODE = 0x0009,
   UNKNOWN_ATTRIBUTES = 0x000A,
   XOR_MAPPED_ADDRESS = 0x0020,
@@ -109,4 +110,10 @@ message Software max 763 {
 // answering 420 didn't understand. Odd length is invalid.
 message UnknownAttributes {
   types: u16[..];
+}
+
+// The value of MESSAGE-INTEGRITY: HMAC-SHA1 over the message up to this
+// attribute, with the header's length set as if the message ended here.
+message MessageIntegrity {
+  hmac: u8[20];
 }

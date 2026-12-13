@@ -13,11 +13,24 @@
  *
  * Parses each one, and checks the message against the rules for its
  * attributes as it goes: no attribute may fail to decode or parse, and
- * nothing may follow a FINGERPRINT.
+ * nothing may follow a FINGERPRINT. After MESSAGE-INTEGRITY it skips anything
+ * but FINGERPRINT.
  *
  * This is how stun_message_parse checks a message. To read the attributes of
  * one it parsed, use its `attributes`, which can't fail.
  */
+/**
+ * @brief Where a reader is in the message, which decides what may come next
+ */
+typedef enum stun_attribute_section {
+  /// Any attribute
+  STUN_ATTRIBUTE_SECTION_BEFORE_INTEGRITY = 0,
+  /// Only FINGERPRINT, the rest is skipped
+  STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY,
+  /// Nothing
+  STUN_ATTRIBUTE_SECTION_AFTER_FINGERPRINT,
+} stun_attribute_section_t;
+
 typedef struct stun_attribute_reader {
   /// The message's, which parsing its attributes needs
   stun_message_t header;
@@ -25,7 +38,7 @@ typedef struct stun_attribute_reader {
   const_view_t message;
   /// Where the next attribute starts in `message`
   size_t offset;
-  bool fingerprint_seen;
+  stun_attribute_section_t section;
 } stun_attribute_reader_t;
 
 typedef enum stun_attribute_read_status {

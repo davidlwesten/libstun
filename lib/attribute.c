@@ -40,6 +40,10 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
         {
             stun_attribute_parse_mapped_address,
         },
+    [STUN_ATTRIBUTE_MESSAGE_INTEGRITY] =
+        {
+            stun_attribute_parse_message_integrity,
+        },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
             stun_attribute_parse_fingerprint,
@@ -51,6 +55,8 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
   switch (wire_type) {
   case STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS:
     return STUN_ATTRIBUTE_MAPPED_ADDRESS;
+  case STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY:
+    return STUN_ATTRIBUTE_MESSAGE_INTEGRITY;
   case STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE:
     return STUN_ATTRIBUTE_ERROR_CODE;
   case STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS:
@@ -96,27 +102,41 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
   }
 
   // nothing may follow a FINGERPRINT
-  if (reader->fingerprint_seen) {
+  if (reader->section == STUN_ATTRIBUTE_SECTION_AFTER_FINGERPRINT) {
     return STUN_INVALID_READ_RESULT;
   }
 
   // frame the attribute at `offset`: its type and length come first, and the
   // length says where its value ends and, with the padding, where the next
-  // attribute starts. This only fails if it runs past the end.
-  struct stun_wire_attribute_iter it = {.pos = message.data + reader->offset,
-                                        .end = message.data + message.size};
+  // attribute starts. This only fails if it runs past the end. After
+  // MESSAGE-INTEGRITY, anything but FINGERPRINT is skipped unparsed.
   stun_wire_attribute_t wire;
-  if (!stun_wire_attribute_iter_next(&it, &wire)) {
-    return STUN_INVALID_READ_RESULT;
-  }
+  size_t next;
+  stun_attribute_type_t type;
+  while (true) {
+    struct stun_wire_attribute_iter it = {.pos = message.data + reader->offset,
+                                          .end = message.data + message.size};
+    if (!stun_wire_attribute_iter_next(&it, &wire)) {
+      return STUN_INVALID_READ_RESULT;
+    }
 
-  // where the next attribute starts. `offset` moves there only once this one
-  // has been read, so a parser sees `offset` at its own attribute.
-  auto const next = (size_t)(it.pos - message.data);
+    // `offset` moves to the next attribute only once this one has been read,
+    // so a parser sees `offset` at its own attribute
+    next = (size_t)(it.pos - message.data);
+    type = type_from_wire(wire.type);
+    if (reader->section != STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY ||
+        type == STUN_ATTRIBUTE_FINGERPRINT) {
+      break;
+    }
+
+    reader->offset = next;
+    if (reader->offset == message.size) {
+      return (stun_attribute_read_result_t){.status = STUN_ATTRIBUTE_READ_END};
+    }
+  }
 
   // there's nothing to parse a type we don't know with; it comes through with
   // its wire type for the application to judge
-  auto const type = type_from_wire(wire.type);
   if (type == STUN_ATTRIBUTE_UNKNOWN) {
     reader->offset = next;
     return (stun_attribute_read_result_t){
@@ -127,8 +147,7 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
                 .unknown =
                     {
                         .wire_type = wire.type,
-                        .required =
-                            is_comprehension_required(wire.type),
+                        .required = is_comprehension_required(wire.type),
                     },
             },
     };
@@ -141,7 +160,11 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
 
   reader->offset = next;
   if (type == STUN_ATTRIBUTE_FINGERPRINT) {
-    reader->fingerprint_seen = true;
+    reader->section = STUN_ATTRIBUTE_SECTION_AFTER_FINGERPRINT;
+  }
+
+  if (type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
+    reader->section = STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY;
   }
   return result;
 }

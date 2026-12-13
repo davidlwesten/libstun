@@ -78,6 +78,7 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_SOFTWARE,
   STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
   STUN_ATTRIBUTE_MAPPED_ADDRESS,
+  STUN_ATTRIBUTE_MESSAGE_INTEGRITY,
   STUN_ATTRIBUTE_FINGERPRINT,
 } stun_attribute_type_t;
 
@@ -92,6 +93,17 @@ typedef struct stun_unknown_attributes {
   uint16_t types[STUN_UNKNOWN_ATTRIBUTES_MAX];
 } stun_unknown_attributes_t;
 
+/**
+ * @brief The MESSAGE-INTEGRITY attribute's value
+ *
+ * Both views borrow from the received datagram.
+ */
+typedef struct stun_message_integrity {
+  /// The message from its first byte up to the attribute, as received
+  stun_const_view_t covered;
+  /// STUN_HMAC_SHA1_SIZE bytes
+  stun_const_view_t hmac;
+} stun_message_integrity_t;
 
 /**
  * @brief An attribute, with its value parsed into the union
@@ -115,6 +127,8 @@ typedef struct stun_attribute {
     stun_unknown_attributes_t unknown_attributes;
     /// As on the wire: the CRC-32 of the message before it
     uint32_t fingerprint;
+    /// The HMAC and the covered portion of the message
+    stun_message_integrity_t message_integrity;
   };
 } stun_attribute_t;
 
@@ -204,6 +218,10 @@ typedef struct stun_rng {
   bool (*fill)(void *ctx, size_t size, uint8_t data[]);
   void *ctx;
 } stun_rng_t;
+
+enum {
+  STUN_HMAC_SHA1_SIZE = 20,
+};
 
 typedef struct stun_config {
   stun_allocator_t allocator;
@@ -572,6 +590,20 @@ STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
  */
 STUN_NODISCARD stun_optional_time_ms_t
 stun_agent_deadline(stun_agent_t const *agent);
+
+/**
+ * @brief Check a MESSAGE-INTEGRITY attribute's HMAC against the key
+ *
+ * The comparison takes the same time wherever the HMACs differ.
+ *
+ * @param[in] integrity The attribute, as received
+ * @param[in] key       The key the sender used
+ *
+ * @returns True if the HMAC matches
+ */
+STUN_NODISCARD bool
+stun_integrity_check(stun_message_integrity_t const *integrity,
+                     stun_const_view_t key);
 
 #ifdef __cplusplus
 }

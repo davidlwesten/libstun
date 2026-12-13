@@ -119,6 +119,10 @@ static void walk_unknown_attributes(const struct stun_wire_unknown_attributes *v
     walk_bytes(&v->types);
 }
 
+static void walk_message_integrity(const struct stun_wire_message_integrity *v) {
+    (void)v;
+}
+
 static void build_header(struct src *in, struct stun_wire_header *v) {
     v->method_high = (uint8_t)(take_u32(in) & 0x1f);
     v->class_high = (uint8_t)(take_u32(in) & 0x1);
@@ -192,6 +196,10 @@ static void build_software(struct src *in, struct stun_wire_software *v) {
 
 static void build_unknown_attributes(struct src *in, struct stun_wire_unknown_attributes *v) {
     take_bytes(in, &v->types, SIZE_MAX);
+}
+
+static void build_message_integrity(struct src *in, struct stun_wire_message_integrity *v) {
+    take_raw(in, v->hmac, 20);
 }
 
 /* Decode then encode must give back the input exactly. */
@@ -548,6 +556,56 @@ static void encode_unknown_attributes(const uint8_t *data, size_t len) {
     free(b);
 }
 
+/* Decode then encode must give back the input exactly. */
+static void decode_message_integrity(const uint8_t *buf, size_t size) {
+    struct stun_wire_message_integrity msg;
+    if (stun_wire_message_integrity_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_message_integrity(&msg);
+    if (stun_wire_message_integrity_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_message_integrity_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_message_integrity_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    if (memcmp(a, buf, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid MessageIntegrity from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_message_integrity(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_message_integrity msg = {};
+    arena_used = 0;
+    build_message_integrity(&in, &msg);
+    size_t size = stun_wire_message_integrity_encoded_size(&msg);
+    size_t n = 0;
+    if (size > STUN_WIRE_MESSAGE_INTEGRITY_MAX_SIZE) {
+        if (stun_wire_message_integrity_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+            abort();
+        return;
+    }
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_message_integrity_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_message_integrity back;
+    if (stun_wire_message_integrity_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_message_integrity_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* An exact-size heap copy, so ASan catches any overread. */
     uint8_t *buf = malloc(size != 0 ? size : 1);
@@ -567,6 +625,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     encode_software(buf, size);
     decode_unknown_attributes(buf, size);
     encode_unknown_attributes(buf, size);
+    decode_message_integrity(buf, size);
+    encode_message_integrity(buf, size);
     free(buf);
     return 0;
 }

@@ -162,6 +162,10 @@ event, and the application answers it so the client ends up in the same state
 whichever answer it gets: by reprocessing an idempotent request such as Binding,
 as RFC 8489 suggests, or from its own state.
 
+A message signed with MESSAGE-INTEGRITY comes through whether or not its HMAC
+matches: the application finds the attribute among the others and checks it
+with its key using `stun_integrity_check`.
+
 A server answers a request with comprehension-required types it doesn't
 understand (`unknown.required`) with 420 and UNKNOWN-ATTRIBUTES listing
 them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.

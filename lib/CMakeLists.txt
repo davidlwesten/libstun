@@ -12,11 +12,13 @@ function(stun_add_library target)
       attributes/error_code.c
       attributes/fingerprint.c
       attributes/mapped_address.c
+      attributes/message_integrity.c
       attributes/software.c
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
       crc32.c
       hmac_sha1.c
+      integrity.c
       message.c
       retransmit.c
       stun_wire_gen.c)

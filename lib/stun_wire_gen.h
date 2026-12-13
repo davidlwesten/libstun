@@ -27,6 +27,7 @@ enum stun_wire_method : uint16_t {
 /* enum AttributeType : u16 */
 enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS     = 1,
+    STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY  = 8,
     STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE         = 9,
     STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES = 10,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS = 32,
@@ -186,6 +187,15 @@ struct stun_wire_unknown_attributes {
 /* Size limits of an encoded UnknownAttributes, in bytes. */
 constexpr size_t STUN_WIRE_UNKNOWN_ATTRIBUTES_MIN_SIZE = 0;
 
+/* message MessageIntegrity { hmac: u8[20]; } */
+struct stun_wire_message_integrity {
+    uint8_t hmac[20];
+};
+
+/* Size limits of an encoded MessageIntegrity, in bytes. */
+constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_MIN_SIZE = 20;
+constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_MAX_SIZE = 20;
+
 /* Decode one Header. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */
 stun_wire_status stun_wire_header_decode(struct stun_wire_header *out,
@@ -279,6 +289,20 @@ stun_wire_status stun_wire_unknown_attributes_encode(
 /* Exact number of bytes stun_wire_unknown_attributes_encode will write, if it succeeds. */
 size_t stun_wire_unknown_attributes_encoded_size(
     const struct stun_wire_unknown_attributes *in);
+
+/* Decode one MessageIntegrity. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_message_integrity_decode(
+    struct stun_wire_message_integrity *out, const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_message_integrity_encode(
+    const struct stun_wire_message_integrity *in, uint8_t *buf, size_t cap,
+    size_t *written);
+
+/* Exact number of bytes stun_wire_message_integrity_encode will write, if it succeeds. */
+size_t stun_wire_message_integrity_encoded_size(
+    const struct stun_wire_message_integrity *in);
 
 /* Iterate a decoded Attribute[..]. Decode already validated it,
  * so next() only returns false at the end. */

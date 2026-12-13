@@ -9,6 +9,7 @@ extern void hmac_sha1_tests();
 extern void message_tests();
 extern void retransmit_tests();
 extern void agent_tests();
+extern void integrity_tests();
 
 int main(int argc, char *argv[]) {
   if (!test_runner_init(argc, argv)) {
@@ -23,6 +24,7 @@ int main(int argc, char *argv[]) {
   message_tests();
   retransmit_tests();
   agent_tests();
+  integrity_tests();
 
   int const result = UNITY_END();
   return test_runner_selected_test_found() ? result : 2;

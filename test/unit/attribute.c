@@ -376,6 +376,57 @@ static void test_reader_nothing_after_fingerprint() {
                     stun_attribute_reader_next(&it).status);
 }
 
+// MESSAGE-INTEGRITY with a zeroed HMAC, which the reader doesn't check
+#define MESSAGE_INTEGRITY                                                      \
+  0x00, 0x08, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+
+static void test_attribute_message_integrity() {
+  uint8_t const data[] = {SOFTWARE, MESSAGE_INTEGRITY};
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
+  auto const integrity = read_attribute(&it);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, integrity.type);
+
+  // it covers the header and SOFTWARE
+  TEST_ASSERT_EQUAL_PTR(message, integrity.message_integrity.covered.data);
+  TEST_ASSERT_EQUAL(STUN_WIRE_HEADER_MIN_SIZE + 8,
+                    integrity.message_integrity.covered.size);
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 12,
+                        integrity.message_integrity.hmac.data);
+  TEST_ASSERT_EQUAL(20, integrity.message_integrity.hmac.size);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
+                    stun_attribute_reader_next(&it).status);
+}
+
+static void test_attribute_message_integrity_invalid() {
+  uint8_t const too_short[] = {0x00, 0x08, 0, 16, 0, 0, 0, 0, 0, 0,
+                               0,    0,    0, 0,  0, 0, 0, 0, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_short), too_short));
+}
+
+static void test_reader_skips_after_message_integrity() {
+  // even attributes that wouldn't parse
+  uint8_t const data[] = {MESSAGE_INTEGRITY,
+                          XOR_MAPPED_ADDRESS_UNKNOWN_FAMILY,
+                          SOFTWARE,
+                          0x80,
+                          0x00,
+                          0,
+                          0};
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, read_attribute(&it).type);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
+                    stun_attribute_reader_next(&it).status);
+
+  // but they still have to frame
+  uint8_t const overrun[] = {MESSAGE_INTEGRITY, 0x80, 0x22, 0, 8, 'a', 'b'};
+  it =
+      reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(overrun), overrun);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, read_attribute(&it).type);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    stun_attribute_reader_next(&it).status);
+}
 
 void attribute_tests() {
   RUN_TEST(test_reader_reads_in_order);
@@ -398,6 +449,9 @@ void attribute_tests() {
   RUN_TEST(test_attribute_unknown_attributes_keeps_the_first_eight);
   RUN_TEST(test_attribute_unknown_attributes_invalid);
   RUN_TEST(test_attribute_fingerprint);
+  RUN_TEST(test_attribute_message_integrity);
+  RUN_TEST(test_attribute_message_integrity_invalid);
+  RUN_TEST(test_reader_skips_after_message_integrity);
   RUN_TEST(test_attribute_fingerprint_mismatch);
   RUN_TEST(test_attribute_fingerprint_invalid);
 }

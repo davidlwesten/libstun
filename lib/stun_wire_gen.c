@@ -692,3 +692,44 @@ size_t stun_wire_unknown_attributes_encoded_size(
     const struct stun_wire_unknown_attributes *in) {
     return stun_wire_unknown_attributes_size(in);
 }
+
+/* ---- message MessageIntegrity ------------------------------------------- */
+
+static bool stun_wire_message_integrity_read(
+    struct stun_wire_rd *r, struct stun_wire_message_integrity *out) {
+    return stun_wire_rd_raw(r, out->hmac, 20);
+}
+
+static stun_wire_status stun_wire_message_integrity_write(
+    struct stun_wire_wr *w, const struct stun_wire_message_integrity *in) {
+    return stun_wire_wr_raw(w, in->hmac, 20);
+}
+
+static size_t stun_wire_message_integrity_size(
+    const struct stun_wire_message_integrity *in) {
+    (void)in;
+    return 20;
+}
+
+stun_wire_status stun_wire_message_integrity_decode(
+    struct stun_wire_message_integrity *out, const uint8_t *buf, size_t len) {
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_message_integrity_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_message_integrity_encode(
+    const struct stun_wire_message_integrity *in, uint8_t *buf, size_t cap,
+    size_t *written) {
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_message_integrity_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_message_integrity_encoded_size(
+    const struct stun_wire_message_integrity *in) {
+    return stun_wire_message_integrity_size(in);
+}
