@@ -174,7 +174,7 @@ static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
 
   struct pollfd pfd = {.fd = fd, .events = POLLIN};
   int const ready = poll(&pfd, 1, timeout);
-  if (ready == -1) {
+  if (ready == -1 && errno != EINTR) {
     perror("poll");
     exit(EXIT_FAILURE);
   }
@@ -234,7 +234,8 @@ int main(int argc, char *argv[]) {
       }
     }
 
-    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
+    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK &&
+        errno != EINTR) {
       perror("recv");
     }
 

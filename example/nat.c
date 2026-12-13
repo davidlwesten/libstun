@@ -220,7 +220,7 @@ static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
   }
 
   int const ready = select(fd + 1, &readable, nullptr, nullptr, timeout);
-  if (ready == -1) {
+  if (ready == -1 && errno != EINTR) {
     perror("select");
     exit(EXIT_FAILURE);
   }
@@ -348,7 +348,8 @@ static int classify(int fd,
       }
     }
 
-    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
+    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK &&
+        errno != EINTR) {
       perror("recv");
     }
 
