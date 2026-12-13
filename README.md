@@ -213,11 +213,13 @@ without either it follows the servers:
 ```
 
 The third is a server that answers every Binding request with the address it
-came from, on port 3478 by default:
+came from, on port 3478 by default. Port 0 picks a free one and prints it to
+stdout as `listening on port N`:
 
 ```sh
 ./build/example/stun-server
 ./build/example/stun-server 34780
+./build/example/stun-server 0
 ```
 
 ## Building

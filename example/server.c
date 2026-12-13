@@ -191,6 +191,17 @@ int main(int argc, char *argv[]) {
   }
   freeaddrinfo(addresses);
 
+  // tell the caller which port we got, so port 0 picks a free one
+  struct sockaddr_in6 bound = {};
+  socklen_t bound_length = sizeof(bound);
+  if (getsockname(fd, (struct sockaddr *)&bound, &bound_length) == -1) {
+    perror("getsockname");
+    close(fd);
+    return EXIT_FAILURE;
+  }
+  printf("listening on port %u\n", ntohs(bound.sin6_port));
+  fflush(stdout);
+
   stun_agent_t *const agent =
       stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
   if (!agent) {

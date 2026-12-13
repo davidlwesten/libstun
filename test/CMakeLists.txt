@@ -43,6 +43,20 @@ endfunction()
 add_subdirectory(unit)
 add_subdirectory(sim)
 
+# The end-to-end test needs the example programs, which aren't built when
+# libstun is pulled in by another project.
+if(TARGET stun-server AND TARGET stun-client AND TARGET stun-nat)
+  add_test(NAME examples
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/e2e/examples.sh
+      $<TARGET_FILE:stun-server>
+      $<TARGET_FILE:stun-client>
+      $<TARGET_FILE:stun-nat>)
+  # a client that gets no answer gives up after 39.5 s
+  set_tests_properties(examples PROPERTIES
+    TIMEOUT 60
+    SKIP_RETURN_CODE 77)
+endif()
+
 # Applications only need C11 to include the public header. Only compiled, so
 # the build fails if it stops being C11.
 add_library(stun_header_c11 OBJECT header.c)
