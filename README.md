@@ -162,8 +162,8 @@ understand (`unknown.required`) with 420 and UNKNOWN-ATTRIBUTES listing
 them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.
 
 A response or indication can carry unknown comprehension-required types too;
-it's the application's to decide what to do with them. RFC 8489 has a client
-treat such a response as failed.
+it's the application's to decide what to do with them. The example clients
+treat such a response as failed, as RFC 8489 says.
 
 ### Transactions
 

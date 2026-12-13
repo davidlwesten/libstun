@@ -138,6 +138,10 @@ typedef struct probe {
   stun_socket_address_t mapped;
   /// An ERROR-CODE, if the server answered with an error
   uint16_t error_code;
+  /// True if the answer had a comprehension-required attribute we don't know
+  bool has_unknown_required;
+  /// Its type, if has_unknown_required
+  uint16_t unknown_required_type;
 } probe_t;
 
 // what the server thinks our address is, and its error code if it has one
@@ -148,15 +152,27 @@ static void record_response(stun_message_t const *message,
   probe->responded = true;
   probe->success = message->message_class == STUN_CLASS_SUCCESS;
 
+  // read every attribute before deciding, since an unknown comprehension-
+  // required type can come after XOR-MAPPED-ADDRESS
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
-    if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS &&
-        probe->success) {
+    if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
+        next.value.unknown.required) {
+      probe->has_unknown_required = true;
+      probe->unknown_required_type = next.value.unknown.wire_type;
+    } else if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS &&
+               probe->success) {
       probe->mapped = next.value.xor_mapped_address;
       probe->answered = true;
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       probe->error_code = next.value.error_code;
     }
+  }
+
+  // a probe whose answer has an unknown comprehension-required type is not
+  // answered, even if it also carried XOR-MAPPED-ADDRESS
+  if (probe->has_unknown_required) {
+    probe->answered = false;
   }
 }
 
@@ -227,6 +243,11 @@ static void print_address(stun_socket_address_t const *address) {
 static void report(probe_t const *probe, char const *label) {
   if (!probe->responded) {
     fprintf(stderr, "no usable answer from %s\n", label);
+  } else if (probe->has_unknown_required) {
+    fprintf(stderr,
+            "%s's answer has a comprehension-required attribute it doesn't "
+            "know: 0x%04X\n",
+            label, probe->unknown_required_type);
   } else if (probe->answered) {
     printf("%s saw us at ", label);
     print_address(&probe->mapped);

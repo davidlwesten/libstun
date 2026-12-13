@@ -96,30 +96,43 @@ static void print_address(stun_socket_address_t const *address) {
   }
 }
 
-static int print_response(stun_message_t const *message,
-                          stun_attribute_iterator_t *attributes) {
-  auto const success = message->message_class == STUN_CLASS_SUCCESS;
+static int print_response(stun_attribute_iterator_t *attributes) {
+  struct {
+    bool has_value;
+    union {
+      stun_socket_address_t value;
+      uint16_t error;
+    };
+  } mapped_or_error = {};
+
+  // read every attribute before deciding, since an unknown comprehension-
+  // required type can come after XOR-MAPPED-ADDRESS
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
-    if (success && next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
-      print_address(&next.value.xor_mapped_address);
-      return EXIT_SUCCESS;
-    }
-
-    if (!success && next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
-      fprintf(stderr, "the server answered with error %u\n",
-              next.value.error_code);
+    if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
+        next.value.unknown.required) {
+      fprintf(stderr,
+              "the server's answer has a comprehension-required attribute it "
+              "doesn't know: 0x%04X\n",
+              next.value.unknown.wire_type);
       return EXIT_FAILURE;
+    } else if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+      mapped_or_error.has_value = true;
+      mapped_or_error.value = next.value.xor_mapped_address;
+    } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
+      mapped_or_error.has_value = false;
+      mapped_or_error.error = next.value.error_code;
     }
   }
 
-  if (success) {
-    fprintf(stderr, "the server answered without an address\n");
+  if (mapped_or_error.has_value) {
+    print_address(&mapped_or_error.value);
+    return EXIT_SUCCESS;
   } else {
-    fprintf(stderr, "the server answered without an error code\n");
+    fprintf(stderr, "the server answered with error %u\n",
+            mapped_or_error.error);
+    return EXIT_FAILURE;
   }
-
-  return EXIT_FAILURE;
 }
 
 typedef struct app {
@@ -140,8 +153,7 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_RESPONSE:
-    app->exit_status =
-        print_response(&event->response.message, event->response.attributes);
+    app->exit_status = print_response(event->response.attributes);
     app->running = false;
     break;
   case STUN_EVENT_FAILURE:
