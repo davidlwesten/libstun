@@ -116,7 +116,8 @@ static char const *error_reason(uint16_t code) {
   }
 }
 
-static int print_response(stun_attribute_iterator_t *attributes,
+static int print_response(stun_message_t const *message,
+                          stun_attribute_iterator_t *attributes,
                           char const *password) {
   struct {
     bool has_value;
@@ -129,20 +130,12 @@ static int print_response(stun_attribute_iterator_t *attributes,
   } mapped_or_error = {};
   stun_message_integrity_t integrity = {};
   bool has_integrity = false;
-  uint16_t required_unknown = 0;
-  bool has_required_unknown = false;
 
-  // read every attribute before deciding, since an unknown comprehension-
-  // required type can come after XOR-MAPPED-ADDRESS
+  // read every attribute; a later XOR-MAPPED-ADDRESS or ERROR-CODE replaces
+  // an earlier one
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
-    if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
-        next.value.unknown.required) {
-      if (!has_required_unknown) {
-        has_required_unknown = true;
-        required_unknown = next.value.unknown.wire_type;
-      }
-    } else if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+    if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       mapped_or_error.has_value = true;
       mapped_or_error.has_error = false;
       mapped_or_error.value = next.value.xor_mapped_address;
@@ -175,11 +168,11 @@ static int print_response(stun_attribute_iterator_t *attributes,
     }
   }
 
-  if (has_required_unknown) {
+  if (message->unknown.count > 0) {
     fprintf(stderr,
             "the server's answer has a comprehension-required attribute it "
             "doesn't know: 0x%04X\n",
-            required_unknown);
+            message->unknown.types[0]);
     return EXIT_FAILURE;
   }
 
@@ -213,8 +206,9 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_RESPONSE:
-    app->exit_status =
-        print_response(event->response.attributes, app->password);
+    app->exit_status = print_response(&event->response.message,
+                                      event->response.attributes,
+                                      app->password);
     app->running = false;
     break;
   case STUN_EVENT_FAILURE:

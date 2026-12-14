@@ -9,6 +9,10 @@
 #include <stddef.h>
 #include <string.h>
 
+// stun_message_has shifts by a type's value
+static_assert(STUN_ATTRIBUTE_FINGERPRINT < 32,
+              "a stun_attribute_type_t value doesn't fit in 32 bits");
+
 // an attribute's type and length, before its value
 static constexpr size_t ATTRIBUTE_HEADER_SIZE = 4;
 
@@ -58,6 +62,20 @@ bool stun_message_read_header(
   return true;
 }
 
+// record a wire type in the list once, up to its limit
+static void record_unknown(stun_unknown_attributes_t *unknown,
+                           uint16_t wire_type) {
+  for (size_t i = 0; i < unknown->count; i++) {
+    if (unknown->types[i] == wire_type) {
+      return;
+    }
+  }
+
+  if (unknown->count < STUN_UNKNOWN_ATTRIBUTES_MAX) {
+    unknown->types[unknown->count++] = wire_type;
+  }
+}
+
 stun_message_parse_result_t
 stun_message_parse(const_view_t datagram,
                    stun_attribute_iterator_t *attributes) {
@@ -86,15 +104,28 @@ stun_message_parse(const_view_t datagram,
   // read every attribute only for the reader to check them against its rules,
   // ending in STUN_ATTRIBUTE_READ_END if the message follows all of them. The
   // attributes themselves are read again when iterating over the message.
+  // What they turn out to be goes into the header's summary on the way.
   auto reader = stun_attribute_reader_init(&header, datagram);
   stun_attribute_read_result_t read;
+  uint32_t present = 0;
+  stun_unknown_attributes_t unknown = {.count = 0};
   do {
     read = stun_attribute_reader_next(&reader);
+    if (read.status == STUN_ATTRIBUTE_READ_ATTRIBUTE) {
+      present |= 1u << (unsigned)read.attribute.type;
+      if (read.attribute.type == STUN_ATTRIBUTE_UNKNOWN &&
+          read.attribute.unknown.required) {
+        record_unknown(&unknown, read.attribute.unknown.wire_type);
+      }
+    }
   } while (read.status == STUN_ATTRIBUTE_READ_ATTRIBUTE);
 
   if (read.status != STUN_ATTRIBUTE_READ_END) {
     return (stun_message_parse_result_t){.status = STUN_MESSAGE_PARSE_BROKEN};
   }
+
+  header.present = present;
+  header.unknown = unknown;
 
   *attributes = (stun_attribute_iterator_t){
       .reader = stun_attribute_reader_init(&header, datagram),

@@ -40,7 +40,9 @@ typedef struct stun_message_parse_result {
  * Checks the framing (the zero bits, the magic cookie, and lengths that add up
  * to exactly `datagram`), then reads every attribute with
  * stun_attribute_reader_t, which checks them against its rules. Sets up
- * `attributes` to read a valid message's attributes again.
+ * `attributes` to read a valid message's attributes again, and records on the
+ * header which attribute types the message has and its comprehension-
+ * required unknown types.
  */
 stun_message_parse_result_t
 stun_message_parse(const_view_t datagram,

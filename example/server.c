@@ -85,36 +85,17 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       break;
     }
 
-    // collect comprehension-required unknown types, each once, and the
-    // credentials the request carries: their views stay valid until the next
-    // receive, which is after this answer is built
-    stun_unknown_attributes_t unknown = {.count = 0};
+    // the credentials the request carries: their views stay valid until the
+    // next receive, which is after this answer is built
     stun_const_view_t username = {};
     stun_message_integrity_t integrity = {};
-    bool has_username = false;
-    bool has_integrity = false;
     for (auto next = stun_attribute_next(event->request.attributes);
          next.has_value;
          next = stun_attribute_next(event->request.attributes)) {
-      if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
-          next.value.unknown.required) {
-        bool found = false;
-        for (size_t i = 0; i < unknown.count; i++) {
-          if (unknown.types[i] == next.value.unknown.wire_type) {
-            found = true;
-            break;
-          }
-        }
-
-        if (!found && unknown.count < STUN_UNKNOWN_ATTRIBUTES_MAX) {
-          unknown.types[unknown.count++] = next.value.unknown.wire_type;
-        }
-      } else if (next.value.type == STUN_ATTRIBUTE_USERNAME) {
+      if (next.value.type == STUN_ATTRIBUTE_USERNAME) {
         username = next.value.username;
-        has_username = true;
       } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
         integrity = next.value.message_integrity;
-        has_integrity = true;
       }
     }
 
@@ -134,7 +115,10 @@ static void handle_event(stun_event_t const *event, app_t *app) {
                                   .data = (uint8_t const *)app->password};
     uint16_t error = 0;
     if (app->password != nullptr) {
-      if (!has_username || !has_integrity) {
+      if (!stun_message_has(&event->request.message,
+                            STUN_ATTRIBUTE_USERNAME) ||
+          !stun_message_has(&event->request.message,
+                            STUN_ATTRIBUTE_MESSAGE_INTEGRITY)) {
         error = STUN_ERROR_CODE_BAD_REQUEST;
       } else if (username.size != strlen(app->username) ||
                  memcmp(username.data, app->username, username.size) != 0 ||
@@ -154,14 +138,14 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       result = stun_agent_error_response(app->agent, &app->transaction,
                                          &event->request.message,
                                          (stun_const_view_t){}, 1, attrs);
-    } else if (unknown.count > 0) {
+    } else if (event->request.message.unknown.count > 0) {
       stun_attribute_t error_attr = {
           .type = STUN_ATTRIBUTE_ERROR_CODE,
           .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
       };
       stun_attribute_t unknown_attr = {
           .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
-          .unknown_attributes = unknown,
+          .unknown_attributes = event->request.message.unknown,
       };
       stun_attribute_t const attrs[] = {error_attr, unknown_attr};
       result =
@@ -181,8 +165,9 @@ static void handle_event(stun_event_t const *event, app_t *app) {
 
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "%s: %s\n",
-              error != 0 || unknown.count > 0 ? "stun_agent_error_response"
-                                              : "stun_agent_success_response",
+              error != 0 || event->request.message.unknown.count > 0
+                  ? "stun_agent_error_response"
+                  : "stun_agent_success_response",
               result_name(result));
     }
     break;

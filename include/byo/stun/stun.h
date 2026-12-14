@@ -205,7 +205,28 @@ typedef struct stun_message {
   stun_class_t message_class;
   stun_method_type_t method;
   stun_transaction_id_t transaction_id;
+  /// Bit `1u << type` set for each stun_attribute_type_t the iterator yields,
+  /// STUN_ATTRIBUTE_UNKNOWN included for any unknown type. Attributes the
+  /// reader skips, anything after MESSAGE-INTEGRITY other than FINGERPRINT,
+  /// don't count. Parsing fills it; a message built by the application or the
+  /// agent leaves it zero.
+  uint32_t present;
+  /// The comprehension-required unknown wire types, each once, in order of
+  /// first appearance, keeping the first STUN_UNKNOWN_ATTRIBUTES_MAX: what a
+  /// 420 answer lists. Same skip rule as `present`. Zero unless parsed.
+  stun_unknown_attributes_t unknown;
 } stun_message_t;
+
+/** @brief Whether a message has an attribute of `type`
+ *
+ * Only what the iterator yields counts, so an attribute skipped after
+ * MESSAGE-INTEGRITY isn't there. A message that wasn't parsed has no
+ * attributes at all.
+ */
+static inline bool stun_message_has(stun_message_t const *message,
+                                    stun_attribute_type_t type) {
+  return (message->present & (1u << type)) != 0;
+}
 
 typedef struct stun_allocator {
   void *(*alloc)(void *ctx, size_t size);
