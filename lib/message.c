@@ -215,6 +215,22 @@ stun_message_builder_write(stun_message_builder_t *builder,
     written = username_built.written;
     break;
   }
+  case STUN_ATTRIBUTE_REALM: {
+    type = STUN_WIRE_ATTRIBUTE_TYPE_REALM;
+    auto const realm_built =
+        stun_attribute_build_realm(attribute->realm, out);
+    status = realm_built.status;
+    written = realm_built.written;
+    break;
+  }
+  case STUN_ATTRIBUTE_NONCE: {
+    type = STUN_WIRE_ATTRIBUTE_TYPE_NONCE;
+    auto const nonce_built =
+        stun_attribute_build_nonce(attribute->nonce, out);
+    status = nonce_built.status;
+    written = nonce_built.written;
+    break;
+  }
   case STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS;
     // the address is XORed with a key that includes the transaction ID of the

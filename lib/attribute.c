@@ -48,6 +48,14 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
         {
             stun_attribute_parse_username,
         },
+    [STUN_ATTRIBUTE_REALM] =
+        {
+            stun_attribute_parse_realm,
+        },
+    [STUN_ATTRIBUTE_NONCE] =
+        {
+            stun_attribute_parse_nonce,
+        },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
             stun_attribute_parse_fingerprint,
@@ -71,6 +79,10 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
     return STUN_ATTRIBUTE_SOFTWARE;
   case STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES:
     return STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES;
+  case STUN_WIRE_ATTRIBUTE_TYPE_REALM:
+    return STUN_ATTRIBUTE_REALM;
+  case STUN_WIRE_ATTRIBUTE_TYPE_NONCE:
+    return STUN_ATTRIBUTE_NONCE;
   case STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT:
     return STUN_ATTRIBUTE_FINGERPRINT;
   default:

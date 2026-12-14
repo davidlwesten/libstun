@@ -301,6 +301,62 @@ static void test_attribute_username_length() {
                     read_request(sizeof(too_long), too_long));
 }
 
+static void test_attribute_realm() {
+  uint8_t const data[] = {RFC5769_LONG_TERM_REALM};
+  auto const attribute = parse_one(STUN_ATTRIBUTE_REALM, sizeof(data), data);
+
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
+                        attribute.realm.data);
+  TEST_ASSERT_EQUAL_size_t(11, attribute.realm.size);
+  uint8_t const expected[] = {'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'o',
+                              'r', 'g'};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, attribute.realm.data, 11);
+}
+
+static void test_attribute_realm_length() {
+  // 763 bytes, which needs 1 byte of padding
+  uint8_t data[4 + 763 + 1] = {0x00, 0x14, (763 >> 8) & 0xFF, 763 & 0xFF};
+  memset(data + 4, 'x', 763);
+  TEST_ASSERT_EQUAL_size_t(
+      763,
+      parse_one(STUN_ATTRIBUTE_REALM, sizeof(data), data).realm.size);
+
+  // and one byte more, padded to 768 so it still frames, which the decoder
+  // rejects
+  uint8_t too_long[4 + 768] = {0x00, 0x14, (764 >> 8) & 0xFF, 764 & 0xFF};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_long), too_long));
+}
+
+static void test_attribute_nonce() {
+  uint8_t const data[] = {RFC5769_LONG_TERM_NONCE};
+  auto const attribute = parse_one(STUN_ATTRIBUTE_NONCE, sizeof(data), data);
+
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
+                        attribute.nonce.data);
+  TEST_ASSERT_EQUAL_size_t(28, attribute.nonce.size);
+  uint8_t const expected[] = {'f', '/', '/', '4', '9', '9', 'k', '9', '5',
+                              '4', 'd', '6', 'O', 'L', '3', '4', 'o', 'L',
+                              '9', 'F', 'S', 'T', 'v', 'y', '6', '4', 's',
+                              'A'};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, attribute.nonce.data, 28);
+}
+
+static void test_attribute_nonce_length() {
+  // 763 bytes, which needs 1 byte of padding
+  uint8_t data[4 + 763 + 1] = {0x00, 0x15, (763 >> 8) & 0xFF, 763 & 0xFF};
+  memset(data + 4, 'x', 763);
+  TEST_ASSERT_EQUAL_size_t(
+      763,
+      parse_one(STUN_ATTRIBUTE_NONCE, sizeof(data), data).nonce.size);
+
+  // and one byte more, padded to 768 so it still frames, which the decoder
+  // rejects
+  uint8_t too_long[4 + 768] = {0x00, 0x15, (764 >> 8) & 0xFF, 764 & 0xFF};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_long), too_long));
+}
+
 // a FINGERPRINT that matches the zeroed header alone
 #define FINGERPRINT_OF_HEADER 0x80, 0x28, 0, 4, 0x5C, 0x81, 0xCE, 0xC3
 
@@ -472,6 +528,10 @@ void attribute_tests() {
   RUN_TEST(test_attribute_software_length);
   RUN_TEST(test_attribute_username);
   RUN_TEST(test_attribute_username_length);
+  RUN_TEST(test_attribute_realm);
+  RUN_TEST(test_attribute_realm_length);
+  RUN_TEST(test_attribute_nonce);
+  RUN_TEST(test_attribute_nonce_length);
   RUN_TEST(test_attribute_unknown_attributes);
   RUN_TEST(test_attribute_unknown_attributes_keeps_the_first_eight);
   RUN_TEST(test_attribute_unknown_attributes_invalid);

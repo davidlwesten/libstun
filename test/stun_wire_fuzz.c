@@ -119,6 +119,14 @@ static void walk_username(const struct stun_wire_username *v) {
     walk_bytes(&v->name);
 }
 
+static void walk_realm(const struct stun_wire_realm *v) {
+    walk_bytes(&v->name);
+}
+
+static void walk_nonce(const struct stun_wire_nonce *v) {
+    walk_bytes(&v->value);
+}
+
 static void walk_unknown_attributes(const struct stun_wire_unknown_attributes *v) {
     walk_bytes(&v->types);
 }
@@ -200,6 +208,14 @@ static void build_software(struct src *in, struct stun_wire_software *v) {
 
 static void build_username(struct src *in, struct stun_wire_username *v) {
     take_bytes(in, &v->name, SIZE_MAX);
+}
+
+static void build_realm(struct src *in, struct stun_wire_realm *v) {
+    take_bytes(in, &v->name, SIZE_MAX);
+}
+
+static void build_nonce(struct src *in, struct stun_wire_nonce *v) {
+    take_bytes(in, &v->value, SIZE_MAX);
 }
 
 static void build_unknown_attributes(struct src *in, struct stun_wire_unknown_attributes *v) {
@@ -570,6 +586,106 @@ static void encode_username(const uint8_t *data, size_t len) {
 }
 
 /* Decode then encode must give back the input exactly. */
+static void decode_realm(const uint8_t *buf, size_t size) {
+    struct stun_wire_realm msg;
+    if (stun_wire_realm_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_realm(&msg);
+    if (stun_wire_realm_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_realm_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_realm_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    if (memcmp(a, buf, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid Realm from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_realm(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_realm msg = {};
+    arena_used = 0;
+    build_realm(&in, &msg);
+    size_t size = stun_wire_realm_encoded_size(&msg);
+    size_t n = 0;
+    if (size > STUN_WIRE_REALM_MAX_SIZE) {
+        if (stun_wire_realm_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+            abort();
+        return;
+    }
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_realm_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_realm back;
+    if (stun_wire_realm_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_realm_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Decode then encode must give back the input exactly. */
+static void decode_nonce(const uint8_t *buf, size_t size) {
+    struct stun_wire_nonce msg;
+    if (stun_wire_nonce_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_nonce(&msg);
+    if (stun_wire_nonce_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_nonce_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_nonce_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    if (memcmp(a, buf, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid Nonce from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_nonce(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_nonce msg = {};
+    arena_used = 0;
+    build_nonce(&in, &msg);
+    size_t size = stun_wire_nonce_encoded_size(&msg);
+    size_t n = 0;
+    if (size > STUN_WIRE_NONCE_MAX_SIZE) {
+        if (stun_wire_nonce_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+            abort();
+        return;
+    }
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_nonce_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_nonce back;
+    if (stun_wire_nonce_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_nonce_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Decode then encode must give back the input exactly. */
 static void decode_unknown_attributes(const uint8_t *buf, size_t size) {
     struct stun_wire_unknown_attributes msg;
     if (stun_wire_unknown_attributes_decode(&msg, buf, size) != STUN_WIRE_OK)
@@ -683,6 +799,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     encode_software(buf, size);
     decode_username(buf, size);
     encode_username(buf, size);
+    decode_realm(buf, size);
+    encode_realm(buf, size);
+    decode_nonce(buf, size);
+    encode_nonce(buf, size);
     decode_unknown_attributes(buf, size);
     encode_unknown_attributes(buf, size);
     decode_message_integrity(buf, size);

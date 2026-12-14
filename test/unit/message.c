@@ -167,6 +167,148 @@ static void test_message_build_username_max_fits() {
   TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.username.size);
 }
 
+static void test_message_build_realm() {
+  uint8_t buffer[48];
+  uint8_t const value[] = {'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'o',
+                           'r', 'g'};
+  stun_attribute_t const realm = {
+      .type = STUN_ATTRIBUTE_REALM,
+      .realm = {sizeof(value), value},
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &realm));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder, (stun_const_view_t){}));
+
+  // and it parses back with the same bytes
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_REALM, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.realm.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.realm.data, sizeof(value));
+}
+
+// the most a REALM may carry: 763, padded to 764
+static void test_message_build_realm_max_fits() {
+  uint8_t value[763];
+  memset(value, 'x', sizeof(value));
+  stun_attribute_t const realm = {
+      .type = STUN_ATTRIBUTE_REALM,
+      .realm = {sizeof(value), value},
+  };
+  uint8_t buffer[20 + 4 + 763 + 1 + 8];  // header + attr header + value + padding + fingerprint
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &realm));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder, (stun_const_view_t){}));
+
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_REALM, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.realm.size);
+}
+
+// one byte past the most, which neither parses nor builds
+static void test_message_build_realm_too_long() {
+  uint8_t value[764];
+  memset(value, 'x', sizeof(value));
+  stun_attribute_t const realm = {
+      .type = STUN_ATTRIBUTE_REALM,
+      .realm = {sizeof(value), value},
+  };
+  uint8_t buffer[20 + 4 + 764 + 8];
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &realm));
+}
+
+static void test_message_build_nonce() {
+  uint8_t buffer[64];
+  uint8_t const value[] = {'f', '/', '/', '4', '9', '9', 'k', '9', '5',
+                           '4', 'd', '6', 'O', 'L', '3', '4', 'o', 'L',
+                           '9', 'F', 'S', 'T', 'v', 'y', '6', '4', 's',
+                           'A'};
+  stun_attribute_t const nonce = {
+      .type = STUN_ATTRIBUTE_NONCE,
+      .nonce = {sizeof(value), value},
+  };
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &nonce));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder, (stun_const_view_t){}));
+
+  // and it parses back with the same bytes
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_NONCE, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.nonce.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.nonce.data, sizeof(value));
+}
+
+// the most a NONCE may carry: 763, padded to 764
+static void test_message_build_nonce_max_fits() {
+  uint8_t value[763];
+  memset(value, 'x', sizeof(value));
+  stun_attribute_t const nonce = {
+      .type = STUN_ATTRIBUTE_NONCE,
+      .nonce = {sizeof(value), value},
+  };
+  uint8_t buffer[20 + 4 + 763 + 1 + 8];  // header + attr header + value + padding + fingerprint
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_WRITTEN,
+                    stun_message_builder_write(&builder, &nonce));
+  TEST_ASSERT_TRUE(stun_message_builder_end(&builder, (stun_const_view_t){}));
+
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_NONCE, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.nonce.size);
+}
+
+// one byte past the most, which neither parses nor builds
+static void test_message_build_nonce_too_long() {
+  uint8_t value[764];
+  memset(value, 'x', sizeof(value));
+  stun_attribute_t const nonce = {
+      .type = STUN_ATTRIBUTE_NONCE,
+      .nonce = {sizeof(value), value},
+  };
+  uint8_t buffer[20 + 4 + 764 + 8];
+
+  auto builder = stun_message_builder_begin(
+      (view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
+      STUN_METHOD_BINDING, &transaction_id);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_BUILDER_UNSUPPORTED,
+                    stun_message_builder_write(&builder, &nonce));
+}
+
 // an error response with ERROR-CODE 400 "Bad Request", padded to 20 bytes
 static void test_message_build_error_code() {
   uint8_t buffer[64];
@@ -582,6 +724,49 @@ static void test_message_parse_class_and_method() {
   TEST_ASSERT_EQUAL_UINT16(0x0A5, parsed.header.method);
 }
 
+static void test_message_parse_long_term_sample() {
+  uint8_t const data[] = {RFC5769_LONG_TERM_REQUEST};
+  auto const parsed = parse(sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  // USERNAME: skip the 4-byte attribute header in the macro
+  auto next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_USERNAME, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(18, next.value.username.size);
+  uint8_t const expected_username[] = {
+      0xE3, 0x83, 0x9E, 0xE3, 0x83, 0x88, 0xE3, 0x83, 0xAA, 0xE3, 0x83, 0x83,
+      0xE3, 0x82, 0xAF, 0xE3, 0x82, 0xB9};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_username, next.value.username.data,
+                                sizeof(expected_username));
+
+  // NONCE: skip the 4-byte attribute header in the macro
+  next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_NONCE, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(28, next.value.nonce.size);
+  uint8_t const expected_nonce[] = {
+      'f', '/', '/', '4', '9', '9', 'k', '9', '5', '4', 'd', '6', 'O', 'L',
+      '3', '4', 'o', 'L', '9', 'F', 'S', 'T', 'v', 'y', '6', '4', 's', 'A'};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_nonce, next.value.nonce.data,
+                                sizeof(expected_nonce));
+
+  // REALM: skip the 4-byte attribute header in the macro
+  next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_REALM, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(11, next.value.realm.size);
+  uint8_t const expected_realm[] = {'e', 'x', 'a', 'm', 'p', 'l', 'e', '.',
+                                    'o', 'r', 'g'};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_realm, next.value.realm.data,
+                                sizeof(expected_realm));
+
+  // MESSAGE-INTEGRITY
+  next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, next.value.type);
+}
+
 static void test_message_rejects_other_protocols() {
   uint8_t const wrong_cookie[] = {
       0x01, 0x01, 0, 12, NOT_COOKIE, TRANSACTION_ID, XOR_MAPPED_ADDRESS_V4,
@@ -838,6 +1023,12 @@ void message_tests() {
   RUN_TEST(test_message_build_software);
   RUN_TEST(test_message_build_username);
   RUN_TEST(test_message_build_username_max_fits);
+  RUN_TEST(test_message_build_realm);
+  RUN_TEST(test_message_build_realm_max_fits);
+  RUN_TEST(test_message_build_realm_too_long);
+  RUN_TEST(test_message_build_nonce);
+  RUN_TEST(test_message_build_nonce_max_fits);
+  RUN_TEST(test_message_build_nonce_too_long);
   RUN_TEST(test_message_build_error_code);
   RUN_TEST(test_message_build_error_code_without_phrase);
   RUN_TEST(test_message_build_error_code_rejects_out_of_range);
@@ -853,6 +1044,7 @@ void message_tests() {
   RUN_TEST(test_message_build_caps_a_large_buffer);
   RUN_TEST(test_message_parse);
   RUN_TEST(test_message_parse_class_and_method);
+  RUN_TEST(test_message_parse_long_term_sample);
   RUN_TEST(test_message_rejects_other_protocols);
   RUN_TEST(test_message_rejects_bad_lengths);
   RUN_TEST(test_message_attributes);

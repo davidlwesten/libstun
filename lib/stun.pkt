@@ -56,6 +56,8 @@ enum AttributeType : u16 {
   MESSAGE_INTEGRITY = 0x0008,
   ERROR_CODE = 0x0009,
   UNKNOWN_ATTRIBUTES = 0x000A,
+  REALM = 0x0014,
+  NONCE = 0x0015,
   XOR_MAPPED_ADDRESS = 0x0020,
   SOFTWARE = 0x8022,
   FINGERPRINT = 0x8028,
@@ -111,6 +113,18 @@ message Software max 763 {
 // fewer than 509 bytes, prepared with the OpaqueString profile
 message Username max 508 {
   name: u8[..];
+}
+
+// The value of REALM: UTF-8 naming the realm, which RFC 8489 allows to be
+// fewer than 128 characters, at most 763 bytes, prepared with OpaqueString
+message Realm max 763 {
+  name: u8[..];
+}
+
+// The value of NONCE: opaque to the client, which RFC 8489 allows to be fewer
+// than 128 characters, at most 763 bytes
+message Nonce max 763 {
+  value: u8[..];
 }
 
 // The value of UNKNOWN-ATTRIBUTES: comprehension-required types the server

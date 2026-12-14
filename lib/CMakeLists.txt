@@ -13,6 +13,8 @@ function(stun_add_library target)
       attributes/fingerprint.c
       attributes/mapped_address.c
       attributes/message_integrity.c
+      attributes/nonce.c
+      attributes/realm.c
       attributes/software.c
       attributes/username.c
       attributes/unknown_attributes.c

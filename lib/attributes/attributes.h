@@ -120,6 +120,44 @@ stun_attribute_write_result_t
 stun_attribute_build_username(stun_const_view_t value, view_t out);
 
 /**
+ * @brief Parse a REALM
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_realm(stun_wire_attribute_t const *attribute,
+                           stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a REALM's value, without its attribute header or padding
+ *
+ * @param[in]  value The realm bytes
+ * @param[out] out   Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_realm(stun_const_view_t value, view_t out);
+
+/**
+ * @brief Parse a NONCE
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_nonce(stun_wire_attribute_t const *attribute,
+                           stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a NONCE's value, without its attribute header or padding
+ *
+ * @param[in]  value The nonce bytes
+ * @param[out] out   Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_nonce(stun_const_view_t value, view_t out);
+
+/**
  * @brief Parse a UNKNOWN-ATTRIBUTES
  *
  * A longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX types;

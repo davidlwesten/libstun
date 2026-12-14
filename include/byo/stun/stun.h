@@ -68,8 +68,8 @@ typedef struct stun_socket_address {
  * @brief The types of attribute we know
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
- * type. So far the agent can send SOFTWARE, USERNAME, XOR-MAPPED-ADDRESS,
- * ERROR-CODE and UNKNOWN-ATTRIBUTES.
+ * type. So far the agent can send SOFTWARE, USERNAME, REALM, NONCE,
+ * XOR-MAPPED-ADDRESS, ERROR-CODE and UNKNOWN-ATTRIBUTES.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
@@ -80,6 +80,8 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_MAPPED_ADDRESS,
   STUN_ATTRIBUTE_MESSAGE_INTEGRITY,
   STUN_ATTRIBUTE_USERNAME,
+  STUN_ATTRIBUTE_REALM,
+  STUN_ATTRIBUTE_NONCE,
   STUN_ATTRIBUTE_FINGERPRINT,
 } stun_attribute_type_t;
 
@@ -125,6 +127,16 @@ typedef struct stun_attribute {
     stun_const_view_t software;
     /// Points into the message. Up to 508 bytes, not checked to be UTF-8.
     stun_const_view_t username;
+    /// Points into the message. Up to 763 bytes, not checked to be UTF-8. A
+    /// server making its own values should keep them to 509 bytes, as RFC
+    /// 8489 asks; values received are accepted, and can be sent back, up to
+    /// 763.
+    stun_const_view_t realm;
+    /// Points into the message. Up to 763 bytes, opaque to the client. A
+    /// server making its own values should keep them to 509 bytes, as RFC
+    /// 8489 asks; values received are accepted, and can be sent back, up to
+    /// 763.
+    stun_const_view_t nonce;
     /// Comprehension-required types the agent answering 420 didn't
     /// understand; a longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX
     stun_unknown_attributes_t unknown_attributes;

@@ -31,6 +31,8 @@ enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY  = 8,
     STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE         = 9,
     STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES = 10,
+    STUN_WIRE_ATTRIBUTE_TYPE_REALM              = 20,
+    STUN_WIRE_ATTRIBUTE_TYPE_NONCE              = 21,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS = 32,
     STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE           = 32802,
     STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT        = 32808,
@@ -190,6 +192,26 @@ struct stun_wire_username {
 constexpr size_t STUN_WIRE_USERNAME_MIN_SIZE = 0;
 constexpr size_t STUN_WIRE_USERNAME_MAX_SIZE = 508;
 
+/* message Realm max 763 { name: u8[..]; } */
+struct stun_wire_realm {
+    struct stun_wire_bytes name;
+};
+
+/* Size limits of an encoded Realm, in bytes. Decode and encode
+ * reject a Realm larger than STUN_WIRE_REALM_MAX_SIZE. */
+constexpr size_t STUN_WIRE_REALM_MIN_SIZE = 0;
+constexpr size_t STUN_WIRE_REALM_MAX_SIZE = 763;
+
+/* message Nonce max 763 { value: u8[..]; } */
+struct stun_wire_nonce {
+    struct stun_wire_bytes value;
+};
+
+/* Size limits of an encoded Nonce, in bytes. Decode and encode
+ * reject a Nonce larger than STUN_WIRE_NONCE_MAX_SIZE. */
+constexpr size_t STUN_WIRE_NONCE_MIN_SIZE = 0;
+constexpr size_t STUN_WIRE_NONCE_MAX_SIZE = 763;
+
 /* message UnknownAttributes { types: u16[..]; } */
 struct stun_wire_unknown_attributes {
     struct stun_wire_bytes types;
@@ -299,6 +321,32 @@ stun_wire_status stun_wire_username_encode(const struct stun_wire_username *in,
 
 /* Exact number of bytes stun_wire_username_encode will write, if it succeeds. */
 size_t stun_wire_username_encoded_size(const struct stun_wire_username *in);
+
+/* Decode one Realm. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_realm_decode(struct stun_wire_realm *out,
+                                        const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_realm_encode(const struct stun_wire_realm *in,
+                                        uint8_t *buf, size_t cap,
+                                        size_t *written);
+
+/* Exact number of bytes stun_wire_realm_encode will write, if it succeeds. */
+size_t stun_wire_realm_encoded_size(const struct stun_wire_realm *in);
+
+/* Decode one Nonce. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_nonce_decode(struct stun_wire_nonce *out,
+                                        const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_nonce_encode(const struct stun_wire_nonce *in,
+                                        uint8_t *buf, size_t cap,
+                                        size_t *written);
+
+/* Exact number of bytes stun_wire_nonce_encode will write, if it succeeds. */
+size_t stun_wire_nonce_encoded_size(const struct stun_wire_nonce *in);
 
 /* Decode one UnknownAttributes. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */

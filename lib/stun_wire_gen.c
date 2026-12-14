@@ -695,6 +695,90 @@ size_t stun_wire_username_encoded_size(const struct stun_wire_username *in) {
     return stun_wire_username_size(in);
 }
 
+/* ---- message Realm ------------------------------------------------------ */
+
+static bool stun_wire_realm_read(struct stun_wire_rd *r,
+                                 struct stun_wire_realm *out) {
+    return stun_wire_rd_rest(r, &out->name);
+}
+
+static stun_wire_status stun_wire_realm_write(
+    struct stun_wire_wr *w, const struct stun_wire_realm *in) {
+    return stun_wire_wr_raw(w, in->name.ptr, in->name.len);
+}
+
+static size_t stun_wire_realm_size(const struct stun_wire_realm *in) {
+    return in->name.len;
+}
+
+stun_wire_status stun_wire_realm_decode(struct stun_wire_realm *out,
+                                        const uint8_t *buf, size_t len) {
+    if (len > STUN_WIRE_REALM_MAX_SIZE)
+        return STUN_WIRE_INVALID;
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_realm_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_realm_encode(const struct stun_wire_realm *in,
+                                        uint8_t *buf, size_t cap,
+                                        size_t *written) {
+    if (stun_wire_realm_size(in) > STUN_WIRE_REALM_MAX_SIZE)
+        return STUN_WIRE_INVALID;
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_realm_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_realm_encoded_size(const struct stun_wire_realm *in) {
+    return stun_wire_realm_size(in);
+}
+
+/* ---- message Nonce ------------------------------------------------------ */
+
+static bool stun_wire_nonce_read(struct stun_wire_rd *r,
+                                 struct stun_wire_nonce *out) {
+    return stun_wire_rd_rest(r, &out->value);
+}
+
+static stun_wire_status stun_wire_nonce_write(
+    struct stun_wire_wr *w, const struct stun_wire_nonce *in) {
+    return stun_wire_wr_raw(w, in->value.ptr, in->value.len);
+}
+
+static size_t stun_wire_nonce_size(const struct stun_wire_nonce *in) {
+    return in->value.len;
+}
+
+stun_wire_status stun_wire_nonce_decode(struct stun_wire_nonce *out,
+                                        const uint8_t *buf, size_t len) {
+    if (len > STUN_WIRE_NONCE_MAX_SIZE)
+        return STUN_WIRE_INVALID;
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_nonce_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_nonce_encode(const struct stun_wire_nonce *in,
+                                        uint8_t *buf, size_t cap,
+                                        size_t *written) {
+    if (stun_wire_nonce_size(in) > STUN_WIRE_NONCE_MAX_SIZE)
+        return STUN_WIRE_INVALID;
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_nonce_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_nonce_encoded_size(const struct stun_wire_nonce *in) {
+    return stun_wire_nonce_size(in);
+}
+
 /* ---- message UnknownAttributes ------------------------------------------ */
 
 static bool stun_wire_unknown_attributes_read(
