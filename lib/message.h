@@ -97,10 +97,9 @@ typedef enum stun_message_builder_write_status {
 /**
  * @brief Append an attribute to the message
  *
- * The attribute goes in the order it's written, before a MESSAGE-INTEGRITY
- * appended by stun_message_builder_sign and the FINGERPRINT that `end`
- * appends. Its value is borrowed for the call, and must not point into the
- * builder's buffer, since writing copies it there.
+ * The attribute goes in the order it's written, before the MESSAGE-INTEGRITY
+ * and FINGERPRINT that `end` appends. Its value is borrowed for the call, and
+ * must not point into the builder's buffer, since writing copies it there.
  *
  * @param[in,out] builder   The message being written
  * @param[in]     attribute The attribute to write
@@ -115,26 +114,18 @@ stun_message_builder_write(stun_message_builder_t *builder,
                            stun_attribute_t const *attribute);
 
 /**
- * @brief Append MESSAGE-INTEGRITY to the message
+ * @brief End a message: append its trailing attributes and set its length
  *
- * The attribute goes after the attributes written so far and before the
- * FINGERPRINT that `end` appends, making it the last attribute but one.
- * The key is borrowed for the call.
+ * With a key, MESSAGE-INTEGRITY goes after the attributes written so far,
+ * then FINGERPRINT last. The key is borrowed for the call. The builder is
+ * done once this is called.
  *
- * @param[in,out] builder The message being written
- * @param[in]     key     The key to sign with
+ * @param[in,out] builder       The message being written
+ * @param[in]     integrity_key The key to sign with, empty for no
+ *                              MESSAGE-INTEGRITY
  *
- * @returns True if it fit; if not the builder's size is unchanged
+ * @returns True if they fit, in which case `builder->size` is the message's
+ *          size; if not the builder's size is unchanged
  */
-bool stun_message_builder_sign(stun_message_builder_t *builder,
-                               stun_const_view_t key);
-
-/**
- * @brief End a message: append its FINGERPRINT and set its length
- *
- * The builder is done once this is called.
- *
- * @returns True if the FINGERPRINT fit, in which case `builder->size` is
- *          the message's size
- */
-bool stun_message_builder_end(stun_message_builder_t *builder);
+bool stun_message_builder_end(stun_message_builder_t *builder,
+                              stun_const_view_t integrity_key);

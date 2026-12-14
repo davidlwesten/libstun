@@ -140,12 +140,7 @@ static stun_result_t send_message(stun_agent_t *agent,
     }
   }
 
-  if (integrity_key.size > 0 &&
-      !stun_message_builder_sign(&builder, integrity_key)) {
-    return STUN_RESULT_NO_SPACE;
-  }
-
-  if (!stun_message_builder_end(&builder)) {
+  if (!stun_message_builder_end(&builder, integrity_key)) {
     return STUN_RESULT_NO_SPACE;
   }
 

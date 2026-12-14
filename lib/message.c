@@ -243,16 +243,10 @@ stun_message_builder_write(stun_message_builder_t *builder,
   return STUN_MESSAGE_BUILDER_WRITTEN;
 }
 
-bool stun_message_builder_sign(stun_message_builder_t *builder,
-                               stun_const_view_t key) {
-  assert(builder);
-
+// append MESSAGE-INTEGRITY, which the caller has made room for
+static void sign(stun_message_builder_t *builder, stun_const_view_t key) {
   auto const buffer = builder->buffer;
   auto const size = builder->size;
-  if (size + ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE > buffer.size) {
-    return false;
-  }
-
   uint8_t hmac[STUN_HMAC_SHA1_SIZE];
   stun_integrity_hmac((const_view_t){.size = size, .data = buffer.data}, key,
                       hmac);
@@ -263,18 +257,26 @@ bool stun_message_builder_sign(stun_message_builder_t *builder,
                          (uint16_t)STUN_HMAC_SHA1_SIZE);
   memcpy(buffer.data + size + ATTRIBUTE_HEADER_SIZE, hmac, sizeof(hmac));
   builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE;
-  return true;
 }
 
-bool stun_message_builder_end(stun_message_builder_t *builder) {
+bool stun_message_builder_end(stun_message_builder_t *builder,
+                              stun_const_view_t integrity_key) {
   assert(builder);
 
   auto const buffer = builder->buffer;
-  auto const size = builder->size;
-  if (size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE >
+  size_t const integrity_size =
+      integrity_key.size > 0 ? ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE : 0;
+  if (builder->size + integrity_size + ATTRIBUTE_HEADER_SIZE +
+          STUN_WIRE_FINGERPRINT_MIN_SIZE >
       buffer.size) {
     return false;
   }
+
+  if (integrity_key.size > 0) {
+    sign(builder, integrity_key);
+  }
+
+  auto const size = builder->size;
 
   // the length counts the FINGERPRINT, and the CRC covers the message as it
   // will be sent, so it's set before the CRC is computed
