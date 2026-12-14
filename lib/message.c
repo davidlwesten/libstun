@@ -156,12 +156,13 @@ stun_message_builder_write(stun_message_builder_t *builder,
 
   auto const buffer = builder->buffer;
   auto const size = builder->size;
-  if (size + ATTRIBUTE_HEADER_SIZE > buffer.size) {
+  if (size + ATTRIBUTE_HEADER_SIZE >= buffer.size) {
     return STUN_MESSAGE_BUILDER_NO_SPACE;
   }
 
-  uint8_t *const value = buffer.data + size + ATTRIBUTE_HEADER_SIZE;
-  size_t const room = buffer.size - size - ATTRIBUTE_HEADER_SIZE;
+  view_t out = view_subview(buffer, size + ATTRIBUTE_HEADER_SIZE,
+                            buffer.size - size - ATTRIBUTE_HEADER_SIZE);
+
   // a type outside the enum leaves these unset, and INVALID makes such an
   // attribute fail below rather than append as an empty value
   stun_wire_status status = STUN_WIRE_INVALID;
@@ -171,15 +172,14 @@ stun_message_builder_write(stun_message_builder_t *builder,
   switch (attribute->type) {
   case STUN_ATTRIBUTE_SOFTWARE:
     type = STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE;
-    auto const built =
-        stun_attribute_build_software(attribute->software, room, value);
+    auto const built = stun_attribute_build_software(attribute->software, out);
     status = built.status;
     written = built.written;
     break;
   case STUN_ATTRIBUTE_USERNAME: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_USERNAME;
     auto const username_built =
-        stun_attribute_build_username(attribute->username, room, value);
+        stun_attribute_build_username(attribute->username, out);
     status = username_built.status;
     written = username_built.written;
     break;
@@ -194,7 +194,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
     }
 
     auto const xor_built = stun_attribute_build_xor_mapped_address(
-        &attribute->xor_mapped_address, &message.transaction_id, room, value);
+        &attribute->xor_mapped_address, &message.transaction_id, out);
     status = xor_built.status;
     written = xor_built.written;
     break;
@@ -202,7 +202,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
   case STUN_ATTRIBUTE_ERROR_CODE: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE;
     auto const error_built =
-        stun_attribute_build_error_code(attribute->error_code, room, value);
+        stun_attribute_build_error_code(attribute->error_code, out);
     status = error_built.status;
     written = error_built.written;
     break;
@@ -210,7 +210,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
   case STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES;
     auto const unknown_built = stun_attribute_build_unknown_attributes(
-        &attribute->unknown_attributes, room, value);
+        &attribute->unknown_attributes, out);
     status = unknown_built.status;
     written = unknown_built.written;
     break;
@@ -233,7 +233,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
   // the padding counts toward the attribute but not its length
   auto const padding =
       (ATTRIBUTE_PAD - (written % ATTRIBUTE_PAD)) % ATTRIBUTE_PAD;
-  if (written + padding > room) {
+  if (written + padding > out.size) {
     return STUN_MESSAGE_BUILDER_NO_SPACE;
   }
 

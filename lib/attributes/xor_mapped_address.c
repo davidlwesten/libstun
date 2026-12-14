@@ -86,8 +86,7 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
 stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
     stun_socket_address_t const *address,
     stun_transaction_id_t const *transaction_id,
-    size_t cap,
-    uint8_t buf[]) {
+    view_t out) {
   uint8_t key[XOR_KEY_SIZE];
   fill_xor_key(transaction_id, key);
 
@@ -107,6 +106,7 @@ stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
   }
 
   size_t written = 0;
-  auto const status = stun_wire_address_encode(&wire, buf, cap, &written);
+  auto const status =
+      stun_wire_address_encode(&wire, out.data, out.size, &written);
   return (stun_attribute_write_result_t){.status = status, .written = written};
 }

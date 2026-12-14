@@ -24,13 +24,12 @@ stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
 }
 
 stun_attribute_write_result_t
-stun_attribute_build_software(stun_const_view_t value,
-                              size_t cap,
-                              uint8_t buf[]) {
+stun_attribute_build_software(stun_const_view_t value, view_t out) {
   size_t written = 0;
   struct stun_wire_software const software = {
       .description = {.ptr = value.data, .len = value.size},
   };
-  auto const status = stun_wire_software_encode(&software, buf, cap, &written);
+  auto const status =
+      stun_wire_software_encode(&software, out.data, out.size, &written);
   return (stun_attribute_write_result_t){.status = status, .written = written};
 }

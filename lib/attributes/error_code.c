@@ -60,8 +60,8 @@ static char const *reason_for(uint16_t code) {
   return nullptr;
 }
 
-stun_attribute_write_result_t
-stun_attribute_build_error_code(uint16_t code, size_t cap, uint8_t buf[]) {
+stun_attribute_write_result_t stun_attribute_build_error_code(uint16_t code,
+                                                              view_t out) {
   if (code < CLASS_MIN * NUMBERS_PER_CLASS ||
       code > CLASS_MAX * NUMBERS_PER_CLASS + NUMBERS_PER_CLASS - 1) {
     return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};
@@ -77,6 +77,7 @@ stun_attribute_build_error_code(uint16_t code, size_t cap, uint8_t buf[]) {
   };
 
   size_t written = 0;
-  auto const status = stun_wire_error_code_encode(&wire, buf, cap, &written);
+  auto const status =
+      stun_wire_error_code_encode(&wire, out.data, out.size, &written);
   return (stun_attribute_write_result_t){.status = status, .written = written};
 }

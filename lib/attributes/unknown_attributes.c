@@ -38,8 +38,7 @@ stun_attribute_parse_unknown_attributes(stun_wire_attribute_t const *attribute,
 
 stun_attribute_write_result_t
 stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
-                                        size_t cap,
-                                        uint8_t buf[]) {
+                                        view_t out) {
   if (types->count > STUN_UNKNOWN_ATTRIBUTES_MAX) {
     return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};
   }
@@ -57,6 +56,6 @@ stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
 
   size_t written = 0;
   auto const status =
-      stun_wire_unknown_attributes_encode(&wire, buf, cap, &written);
+      stun_wire_unknown_attributes_encode(&wire, out.data, out.size, &written);
   return (stun_attribute_write_result_t){.status = status, .written = written};
 }

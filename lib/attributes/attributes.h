@@ -2,6 +2,7 @@
 
 #include "attribute.h"
 #include "stun_wire_gen.h"
+#include "view.h"
 
 typedef struct stun_wire_attribute stun_wire_attribute_t;
 
@@ -40,14 +41,13 @@ stun_attribute_parse_error_code(stun_wire_attribute_t const *attribute,
  * none for others.
  *
  * @param[in]  code The error code
- * @param[in]  cap  The size of `buf`
- * @param[out] buf  Where the value goes
+ * @param[out] out  Where the value goes
  *
  * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the code is outside 300 to 699,
- *          or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ *          or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
-stun_attribute_write_result_t
-stun_attribute_build_error_code(uint16_t code, size_t cap, uint8_t buf[]);
+stun_attribute_write_result_t stun_attribute_build_error_code(uint16_t code,
+                                                              view_t out);
 
 /**
  * @brief Parse a MAPPED-ADDRESS
@@ -72,16 +72,14 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
  *
  * @param[in]  address        The mapped address and port
  * @param[in]  transaction_id The transaction ID of the message it goes into
- * @param[in]  cap            The size of `buf`
- * @param[out] buf            Where the value goes
+ * @param[out] out            Where the value goes
  *
- * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
     stun_socket_address_t const *address,
     stun_transaction_id_t const *transaction_id,
-    size_t cap,
-    uint8_t buf[]);
+    view_t out);
 
 /**
  * @brief Parse a SOFTWARE
@@ -94,16 +92,13 @@ stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
  * @brief Build a SOFTWARE's value, without its attribute header or padding
  *
  * @param[in]  value The description bytes
- * @param[in]  cap   The size of `buf`
- * @param[out] buf   Where the value goes
+ * @param[out] out   Where the value goes
  *
  * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
- *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t
-stun_attribute_build_software(stun_const_view_t value,
-                              size_t cap,
-                              uint8_t buf[]);
+stun_attribute_build_software(stun_const_view_t value, view_t out);
 
 /**
  * @brief Parse a USERNAME
@@ -116,16 +111,13 @@ stun_attribute_parse_username(stun_wire_attribute_t const *attribute,
  * @brief Build a USERNAME's value, without its attribute header or padding
  *
  * @param[in]  value The name bytes
- * @param[in]  cap   The size of `buf`
- * @param[out] buf   Where the value goes
+ * @param[out] out   Where the value goes
  *
  * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
- *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `buf`
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t
-stun_attribute_build_username(stun_const_view_t value,
-                              size_t cap,
-                              uint8_t buf[]);
+stun_attribute_build_username(stun_const_view_t value, view_t out);
 
 /**
  * @brief Parse a UNKNOWN-ATTRIBUTES
@@ -142,17 +134,15 @@ stun_attribute_parse_unknown_attributes(stun_wire_attribute_t const *attribute,
  *        padding
  *
  * @param[in]  types The types to list
- * @param[in]  cap   The size of `buf`
- * @param[out] buf   Where the value goes
+ * @param[out] out   Where the value goes
  *
  * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if `types` has more than
  *          STUN_UNKNOWN_ATTRIBUTES_MAX types, or STUN_WIRE_NOSPACE if it
- *          doesn't fit in `buf`
+ *          doesn't fit in `out`
  */
 stun_attribute_write_result_t
 stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
-                                        size_t cap,
-                                        uint8_t buf[]);
+                                        view_t out);
 
 /**
  * @brief Parse a MESSAGE-INTEGRITY, which covers the message up to it
