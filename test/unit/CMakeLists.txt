@@ -4,6 +4,7 @@ stun_add_test_executable(unit_tests
   crc32.c
   hmac_sha1.c
   integrity.c
+  long_term_key.c
   main.c
   md5.c
   message.c

@@ -110,3 +110,7 @@
 #define RFC5769_LONG_TERM_REALM                                                \
   0x00, 0x14, 0, 11,                                                           \
       0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x6F, 0x72, 0x67, 0x00
+
+// The password for RFC5769_LONG_TERM_REQUEST after SASLprep processing. The
+// RFC's raw form has characters OpaqueString removes.
+#define RFC5769_LONG_TERM_PASSWORD "TheMatrIX"
