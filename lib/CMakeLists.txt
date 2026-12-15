@@ -19,6 +19,8 @@ function(stun_add_library target)
       attributes/username.c
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
+      # built only on the public API, so it never sees lib/'s headers
+      auth/md5.c
       crc32.c
       hmac_sha1.c
       integrity.c

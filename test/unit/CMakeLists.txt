@@ -5,7 +5,9 @@ stun_add_test_executable(unit_tests
   hmac_sha1.c
   integrity.c
   main.c
+  md5.c
   message.c
   retransmit.c)
 
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/lib)
+target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/lib/auth)
