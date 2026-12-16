@@ -287,6 +287,22 @@ stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
   return STUN_RESULT_OK;
 }
 
+stun_result_t
+stun_message_builder_write_all(stun_message_builder_t *builder,
+                               size_t count,
+                               stun_attribute_t const attributes[]) {
+  assert(count == 0 || attributes);
+
+  for (size_t i = 0; i < count; ++i) {
+    auto const result = stun_message_builder_write(builder, &attributes[i]);
+    if (result != STUN_RESULT_OK) {
+      return result;
+    }
+  }
+
+  return STUN_RESULT_OK;
+}
+
 // append MESSAGE-INTEGRITY, which the caller has made room for
 static void sign(stun_message_builder_t *builder, stun_const_view_t key) {
   auto const buffer = builder->buffer;

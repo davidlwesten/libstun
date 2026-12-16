@@ -1,5 +1,6 @@
 #include <byo/stun/stun.h>
 
+#include "agent.h"
 #include "message.h"
 #include "retransmit.h"
 
@@ -97,18 +98,13 @@ static void link_transaction(stun_agent_t *agent,
   *link = transaction;
 }
 
-static stun_result_t send_message(stun_agent_t *agent,
-                                  stun_transaction_t *transaction,
-                                  stun_method_type_t method,
-                                  stun_class_t message_class,
-                                  stun_transaction_id_t const *id,
-                                  stun_const_view_t integrity_key,
-                                  size_t count,
-                                  stun_attribute_t const attributes[]) {
+// what every send checks before its buffer is written
+static stun_result_t prepare(stun_agent_t *agent,
+                             stun_transaction_t *transaction,
+                             stun_method_type_t method) {
   assert(agent);
   assert(transaction);
   assert(transaction->message.data);
-  assert(count == 0 || attributes);
 
   if (method > STUN_MESSAGE_METHOD_MAX) {
     return STUN_RESULT_INVALID;
@@ -124,46 +120,86 @@ static stun_result_t send_message(stun_agent_t *agent,
     return STUN_RESULT_NO_SPACE;
   }
 
-  auto builder =
-      stun_message_builder_begin((view_t){.size = transaction->message.size,
-                                          .data = transaction->message.data},
-                                 message_class, method, id);
-
-  for (size_t i = 0; i < count; ++i) {
-    auto const written = stun_message_builder_write(&builder, &attributes[i]);
-    if (written != STUN_RESULT_OK) {
-      return written;
-    }
-  }
-
-  auto const ended = stun_message_builder_end(&builder, integrity_key);
-  if (ended != STUN_RESULT_OK) {
-    return ended;
-  }
-
-  transaction->message.size = builder.size;
-  transaction->retransmit = (stun_retransmit_t){};
-  link_transaction(agent, transaction);
-
   return STUN_RESULT_OK;
 }
 
 // requests and indications draw their transaction ID from the RNG
-static stun_result_t send_with_new_id(stun_agent_t *agent,
-                                      stun_transaction_t *transaction,
-                                      stun_method_type_t method,
-                                      stun_class_t message_class,
-                                      stun_const_view_t integrity_key,
-                                      size_t count,
-                                      stun_attribute_t const attributes[]) {
-  stun_transaction_id_t id;
-  if (!agent->config.rng.fill(agent->config.rng.ctx, sizeof(id.bytes),
-                              id.bytes)) {
+static stun_result_t new_id(stun_agent_t *agent, stun_transaction_id_t *id) {
+  assert(agent);
+  assert(id);
+
+  if (!agent->config.rng.fill(agent->config.rng.ctx, sizeof(id->bytes),
+                              id->bytes)) {
     return STUN_RESULT_CALLBACK;
   }
 
-  return send_message(agent, transaction, method, message_class, &id,
-                      integrity_key, count, attributes);
+  return STUN_RESULT_OK;
+}
+
+// the transaction takes the builder's size and starts retransmitting fresh
+static void link(stun_agent_t *agent,
+                 stun_transaction_t *transaction,
+                 stun_message_builder_t const *builder) {
+  assert(agent);
+  assert(transaction);
+  assert(builder);
+
+  transaction->message.size = builder->size;
+  transaction->retransmit = (stun_retransmit_t){};
+  link_transaction(agent, transaction);
+}
+
+stun_result_t stun_agent_send_start(stun_agent_t *agent,
+                                    stun_transaction_t *transaction,
+                                    stun_class_t message_class,
+                                    stun_method_type_t method,
+                                    stun_transaction_id_t const *id,
+                                    stun_message_builder_t *builder) {
+  assert(builder);
+
+  auto result = prepare(agent, transaction, method);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  // a null id is a request's or indication's, a response's is its request's
+  stun_transaction_id_t drawn;
+  if (!id) {
+    result = new_id(agent, &drawn);
+    if (result != STUN_RESULT_OK) {
+      return result;
+    }
+    id = &drawn;
+  }
+
+  *builder =
+      stun_message_builder_begin((view_t){.size = transaction->message.size,
+                                          .data = transaction->message.data},
+                                 message_class, method, id);
+
+  return STUN_RESULT_OK;
+}
+
+stun_result_t stun_agent_send_finish(stun_agent_t *agent,
+                                     stun_transaction_t *transaction,
+                                     stun_message_builder_t *builder,
+                                     stun_const_view_t integrity_key,
+                                     size_t count,
+                                     stun_attribute_t const attributes[]) {
+  assert(builder);
+
+  auto result = stun_message_builder_write_all(builder, count, attributes);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  result = stun_message_builder_end(builder, integrity_key);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  link(agent, transaction, builder);
+  return STUN_RESULT_OK;
 }
 
 stun_result_t stun_agent_request(stun_agent_t *agent,
@@ -172,8 +208,15 @@ stun_result_t stun_agent_request(stun_agent_t *agent,
                                  stun_const_view_t integrity_key,
                                  size_t count,
                                  stun_attribute_t const attributes[]) {
-  return send_with_new_id(agent, transaction, method, STUN_CLASS_REQUEST,
-                          integrity_key, count, attributes);
+  stun_message_builder_t builder;
+  auto result = stun_agent_send_start(agent, transaction, STUN_CLASS_REQUEST,
+                                      method, nullptr, &builder);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
+                                count, attributes);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,
@@ -182,26 +225,15 @@ stun_result_t stun_agent_indication(stun_agent_t *agent,
                                     stun_const_view_t integrity_key,
                                     size_t count,
                                     stun_attribute_t const attributes[]) {
-  return send_with_new_id(agent, transaction, method, STUN_CLASS_INDICATION,
-                          integrity_key, count, attributes);
-}
-
-static stun_result_t answer_request(stun_agent_t *agent,
-                                    stun_transaction_t *transaction,
-                                    stun_class_t message_class,
-                                    stun_message_t const *request,
-                                    stun_const_view_t integrity_key,
-                                    size_t count,
-                                    stun_attribute_t const attributes[]) {
-  assert(request);
-
-  if (request->message_class != STUN_CLASS_REQUEST) {
-    return STUN_RESULT_INVALID;
+  stun_message_builder_t builder;
+  auto result = stun_agent_send_start(agent, transaction, STUN_CLASS_INDICATION,
+                                      method, nullptr, &builder);
+  if (result != STUN_RESULT_OK) {
+    return result;
   }
 
-  return send_message(agent, transaction, request->method, message_class,
-                      &request->transaction_id, integrity_key, count,
-                      attributes);
+  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
+                                count, attributes);
 }
 
 stun_result_t stun_agent_success_response(stun_agent_t *agent,
@@ -210,8 +242,23 @@ stun_result_t stun_agent_success_response(stun_agent_t *agent,
                                           stun_const_view_t integrity_key,
                                           size_t count,
                                           stun_attribute_t const attributes[]) {
-  return answer_request(agent, transaction, STUN_CLASS_SUCCESS, request,
-                        integrity_key, count, attributes);
+  assert(request);
+
+  if (request->message_class != STUN_CLASS_REQUEST) {
+    return STUN_RESULT_INVALID;
+  }
+
+  // a response answers its request's transaction, so it takes the request's ID
+  stun_message_builder_t builder;
+  auto result = stun_agent_send_start(agent, transaction, STUN_CLASS_SUCCESS,
+                                      request->method, &request->transaction_id,
+                                      &builder);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
+                                count, attributes);
 }
 
 stun_result_t stun_agent_error_response(stun_agent_t *agent,
@@ -220,14 +267,36 @@ stun_result_t stun_agent_error_response(stun_agent_t *agent,
                                         stun_const_view_t integrity_key,
                                         size_t count,
                                         stun_attribute_t const attributes[]) {
-  return answer_request(agent, transaction, STUN_CLASS_ERROR, request,
-                        integrity_key, count, attributes);
+  assert(request);
+
+  if (request->message_class != STUN_CLASS_REQUEST) {
+    return STUN_RESULT_INVALID;
+  }
+
+  // a response answers its request's transaction, so it takes the request's ID
+  stun_message_builder_t builder;
+  auto result = stun_agent_send_start(agent, transaction, STUN_CLASS_ERROR,
+                                      request->method, &request->transaction_id,
+                                      &builder);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
+                                count, attributes);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {
   assert(agent);
   assert(transaction);
   unlink_transaction(agent, transaction);
+}
+
+void stun_agent_relink(stun_agent_t *agent, stun_transaction_t *transaction) {
+  assert(agent);
+  assert(transaction);
+
+  link_transaction(agent, transaction);
 }
 
 // the event for a transaction that ended without a response
