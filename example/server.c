@@ -1,10 +1,12 @@
-// Answers every Binding request with the address it came from, checking
-// MESSAGE-INTEGRITY when given credentials:
+// Answers every Binding request with the address it came from. With
+// credentials, a request only gets an answer once its MESSAGE-INTEGRITY
+// checks:
 //
 //   stun-server
 //   stun-server 34780
 //   stun-server -u user -p password
 
+#include <byo/stun/auth.h>
 #include <byo/stun/stun.h>
 
 #include <arpa/inet.h>
@@ -57,7 +59,7 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 }
 
 typedef struct app {
-  stun_agent_t *agent;
+  stun_auth_agent_t auth;
   int socket;
   /// the peer a received datagram came from, for its answer's ctx
   struct sockaddr_in6 peer;
@@ -65,8 +67,10 @@ typedef struct app {
   /// before the next datagram is received
   stun_transaction_t transaction;
   uint8_t buffer[256];
-  /// the credentials requests have to carry, both null without them
+  /// the username requests have to carry, null without credentials
   char const *username;
+  /// the password requests are checked with and answers signed by, null
+  /// without credentials
   char const *password;
 } app_t;
 
@@ -77,26 +81,26 @@ static void usage(char const *program) {
           "       OpaqueString-prepared, which ASCII passwords are\n");
 }
 
+// the server role: requests have to carry the username given on the
+// command line, checked and answered with that password; any other
+// username gets an empty key, which means none
+static stun_const_view_t server_key(void *ctx, stun_const_view_t name) {
+  app_t const *app = ctx;
+  if (name.size == strlen(app->username) &&
+      memcmp(name.data, app->username, name.size) == 0) {
+    return (stun_const_view_t){.size = strlen(app->password),
+                               .data = (uint8_t const *)app->password};
+  }
+
+  return (stun_const_view_t){};
+}
+
 // handle an event from either poll or receive
-static void handle_event(stun_event_t const *event, app_t *app) {
+static void handle_event(stun_auth_event_t const *event, app_t *app) {
   switch (event->type) {
-  case STUN_EVENT_REQUEST: {
+  case STUN_AUTH_EVENT_REQUEST: {
     if (event->request.message.method != STUN_METHOD_BINDING) {
       break;
-    }
-
-    // the credentials the request carries: their views stay valid until the
-    // next receive, which is after this answer is built
-    stun_const_view_t username = {};
-    stun_message_integrity_t integrity = {};
-    for (auto next = stun_attribute_next(event->request.attributes);
-         next.has_value;
-         next = stun_attribute_next(event->request.attributes)) {
-      if (next.value.type == STUN_ATTRIBUTE_USERNAME) {
-        username = next.value.username;
-      } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
-        integrity = next.value.message_integrity;
-      }
     }
 
     stun_transaction_init(
@@ -104,53 +108,20 @@ static void handle_event(stun_event_t const *event, app_t *app) {
         (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
         &app->peer);
 
-    // with credentials, nothing from the request is used until its integrity
-    // checks out: a request without USERNAME or MESSAGE-INTEGRITY is a bad
-    // request, and one that doesn't match is unauthenticated. Neither answer
-    // is signed.
-    stun_const_view_t const key =
-        app->password == nullptr
-            ? (stun_const_view_t){}
-            : (stun_const_view_t){.size = strlen(app->password),
-                                  .data = (uint8_t const *)app->password};
-    uint16_t error = 0;
-    if (app->password != nullptr) {
-      if (!stun_message_has(&event->request.message,
-                            STUN_ATTRIBUTE_USERNAME) ||
-          !stun_message_has(&event->request.message,
-                            STUN_ATTRIBUTE_MESSAGE_INTEGRITY)) {
-        error = STUN_ERROR_CODE_BAD_REQUEST;
-      } else if (username.size != strlen(app->username) ||
-                 memcmp(username.data, app->username, username.size) != 0 ||
-                 !stun_integrity_check(&integrity, key)) {
-        error = STUN_ERROR_CODE_UNAUTHENTICATED;
-      }
-    }
-
     stun_result_t result;
-    if (error != 0) {
+    if (event->request.message.unknown.count > 0) {
       stun_attribute_t const attrs[] = {
           {
               .type = STUN_ATTRIBUTE_ERROR_CODE,
-              .error_code = error,
+              .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
+          },
+          {
+              .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
+              .unknown_attributes = event->request.message.unknown,
           },
       };
-      result = stun_agent_error_response(app->agent, &app->transaction,
-                                         &event->request.message,
-                                         (stun_const_view_t){}, 1, attrs);
-    } else if (event->request.message.unknown.count > 0) {
-      stun_attribute_t error_attr = {
-          .type = STUN_ATTRIBUTE_ERROR_CODE,
-          .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
-      };
-      stun_attribute_t unknown_attr = {
-          .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
-          .unknown_attributes = event->request.message.unknown,
-      };
-      stun_attribute_t const attrs[] = {error_attr, unknown_attr};
-      result =
-          stun_agent_error_response(app->agent, &app->transaction,
-                                    &event->request.message, key, 2, attrs);
+      result = stun_auth_agent_error_response(&app->auth, &app->transaction,
+                                              &event->request, 2, attrs);
     } else {
       stun_attribute_t attribute = {
           .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
@@ -158,21 +129,40 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       };
       memcpy(attribute.xor_mapped_address.ip.addr, app->peer.sin6_addr.s6_addr,
              sizeof(attribute.xor_mapped_address.ip.addr));
-      result = stun_agent_success_response(app->agent, &app->transaction,
-                                           &event->request.message, key, 1,
-                                           &attribute);
+      result = stun_auth_agent_success_response(&app->auth, &app->transaction,
+                                                &event->request, 1, &attribute);
     }
 
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "%s: %s\n",
-              error != 0 || event->request.message.unknown.count > 0
-                  ? "stun_agent_error_response"
-                  : "stun_agent_success_response",
+              event->request.message.unknown.count > 0
+                  ? "stun_auth_agent_error_response"
+                  : "stun_auth_agent_success_response",
               result_name(result));
     }
     break;
   }
-  case STUN_EVENT_SEND: {
+  case STUN_AUTH_EVENT_REJECT: {
+    // a request the checks turned down: answer it with the error it was
+    // rejected for, unsigned, save for a method this server doesn't do:
+    // RFC 8489 drops that unanswered, rejected or not
+    if (event->reject.message.method != STUN_METHOD_BINDING) {
+      break;
+    }
+
+    stun_transaction_init(
+        &app->transaction,
+        (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
+        &app->peer);
+
+    auto const result =
+        stun_auth_agent_reject(&app->auth, &app->transaction, &event->reject);
+    if (result != STUN_RESULT_OK) {
+      fprintf(stderr, "stun_auth_agent_reject: %s\n", result_name(result));
+    }
+    break;
+  }
+  case STUN_AUTH_EVENT_SEND: {
     struct sockaddr_in6 const *peer = event->send.transaction->ctx;
     if (sendto(app->socket, event->send.transaction->message.data,
                event->send.transaction->message.size, 0,
@@ -273,11 +263,19 @@ int main(int argc, char *argv[]) {
   }
 
   app_t app = {
-      .agent = agent,
       .socket = fd,
       .username = user,
       .password = password,
   };
+
+  // without a password there's no server role, and requests come as they
+  // are
+  stun_auth_lookup_t lookup = {};
+  if (password != nullptr) {
+    lookup.server = server_key;
+    lookup.ctx = &app;
+  }
+  stun_auth_agent_init(&app.auth, agent, lookup);
 
   for (;;) {
     socklen_t peer_length = sizeof(app.peer);
@@ -294,13 +292,14 @@ int main(int argc, char *argv[]) {
       return EXIT_FAILURE;
     }
 
-    auto const received = stun_agent_receive(agent, (size_t)size, data);
+    auto const received =
+        stun_auth_agent_receive(&app.auth, (size_t)size, data);
     if (received.has_value) {
       handle_event(&received.value, &app);
     }
 
-    stun_optional_event_t event;
-    while ((event = stun_agent_poll(agent, now())).has_value) {
+    stun_optional_auth_event_t event;
+    while ((event = stun_auth_agent_poll(&app.auth, now())).has_value) {
       handle_event(&event.value, &app);
     }
   }

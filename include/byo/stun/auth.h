@@ -29,12 +29,8 @@ void stun_long_term_key(stun_const_view_t username,
                         stun_const_view_t password,
                         uint8_t key[STUN_LONG_TERM_KEY_SIZE]);
 
-/**
- * @brief The username and password of short-term credentials
- */
 typedef struct stun_auth_credentials {
   stun_const_view_t username;
-  /// The password, prepared with OpaqueString
   stun_const_view_t password;
 } stun_auth_credentials_t;
 

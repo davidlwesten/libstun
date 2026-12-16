@@ -2,6 +2,7 @@
 
 #include "server.h"
 
+#include <byo/stun/auth.h>
 #include <byo/stun/stun.h>
 
 #include <arpa/inet.h>
@@ -96,29 +97,8 @@ static void print_address(stun_socket_address_t const *address) {
   }
 }
 
-// the reason phrases RFC 8489 recommends for the codes stun.h lists
-static char const *error_reason(uint16_t code) {
-  switch (code) {
-  case STUN_ERROR_CODE_TRY_ALTERNATE:
-    return "Try Alternate";
-  case STUN_ERROR_CODE_BAD_REQUEST:
-    return "Bad Request";
-  case STUN_ERROR_CODE_UNAUTHENTICATED:
-    return "Unauthenticated";
-  case STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE:
-    return "Unknown Attribute";
-  case STUN_ERROR_CODE_STALE_NONCE:
-    return "Stale Nonce";
-  case STUN_ERROR_CODE_SERVER_ERROR:
-    return "Server Error";
-  default:
-    return "";
-  }
-}
-
 static int print_response(stun_message_t const *message,
-                          stun_attribute_iterator_t *attributes,
-                          char const *password) {
+                          stun_attribute_iterator_t *attributes) {
   struct {
     bool has_value;
     /// an ERROR-CODE came, whatever its code
@@ -128,8 +108,6 @@ static int print_response(stun_message_t const *message,
       uint16_t error;
     };
   } mapped_or_error = {};
-  stun_message_integrity_t integrity = {};
-  bool has_integrity = false;
 
   // read every attribute; a later XOR-MAPPED-ADDRESS or ERROR-CODE replaces
   // an earlier one
@@ -143,28 +121,6 @@ static int print_response(stun_message_t const *message,
       mapped_or_error.has_value = false;
       mapped_or_error.has_error = true;
       mapped_or_error.error = next.value.error_code;
-    } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
-      integrity = next.value.message_integrity;
-      has_integrity = true;
-    }
-  }
-
-  // with credentials, nothing from the answer is used until its HMAC checks
-  if (password != nullptr) {
-    stun_const_view_t const key = {.size = strlen(password),
-                                   .data = (uint8_t const *)password};
-    if (!has_integrity || !stun_integrity_check(&integrity, key)) {
-      if (mapped_or_error.has_error) {
-        char const *const reason = error_reason(mapped_or_error.error);
-        if (reason[0] != '\0') {
-          fprintf(stderr, "error %u: %s\n", mapped_or_error.error, reason);
-        } else {
-          fprintf(stderr, "error %u\n", mapped_or_error.error);
-        }
-      } else {
-        fprintf(stderr, "the server's answer isn't authenticated\n");
-      }
-      return EXIT_FAILURE;
     }
   }
 
@@ -190,14 +146,22 @@ typedef struct app {
   int socket;
   int exit_status;
   bool running;
-  /// the password to check the answer with, null without credentials
-  char const *password;
 } app_t;
 
+// the credentials, which the request is sent with and its answer checked
+// with
+static stun_auth_credentials_t credentials;
+
+// the client role: the one transaction was signed with the password
+static stun_const_view_t
+client_key(void * /*ctx*/, stun_transaction_t const * /*transaction*/) {
+  return credentials.password;
+}
+
 // handle an event from either poll or receive
-static void handle_event(stun_event_t const *event, app_t *app) {
+static void handle_event(stun_auth_event_t const *event, app_t *app) {
   switch (event->type) {
-  case STUN_EVENT_SEND: {
+  case STUN_AUTH_EVENT_SEND: {
     auto const message = event->send.transaction->message;
     if (send(app->socket, message.data, message.size, 0) == -1) {
       // the retransmission is already scheduled
@@ -205,14 +169,18 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     }
     break;
   }
-  case STUN_EVENT_RESPONSE:
-    app->exit_status = print_response(&event->response.message,
-                                      event->response.attributes,
-                                      app->password);
+  case STUN_AUTH_EVENT_RESPONSE:
+    app->exit_status =
+        print_response(&event->response.message, event->response.attributes);
     app->running = false;
     break;
-  case STUN_EVENT_FAILURE:
-    fprintf(stderr, "no usable answer from the server\n");
+  case STUN_AUTH_EVENT_FAILURE:
+    if (event->failure.reason == STUN_AUTH_FAILURE_INTEGRITY) {
+      // a client that withstands forged answers would stun_auth_agent_resume
+      fprintf(stderr, "the answer failed the credential check\n");
+    } else {
+      fprintf(stderr, "no usable answer from the server\n");
+    }
     app->running = false;
     break;
   default:
@@ -291,6 +259,26 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
+  // with credentials the request is signed with them, and the answer is
+  // checked against them
+  stun_auth_credentials_t const *auth_credentials = nullptr;
+  if (password != nullptr) {
+    credentials = (stun_auth_credentials_t){
+        .username = {.size = strlen(user), .data = (uint8_t const *)user},
+        .password = {.size = strlen(password),
+                     .data = (uint8_t const *)password},
+    };
+    auth_credentials = &credentials;
+  }
+
+  stun_auth_lookup_t lookup = {};
+  if (password != nullptr) {
+    lookup.client = client_key;
+  }
+
+  stun_auth_agent_t auth;
+  stun_auth_agent_init(&auth, agent, lookup);
+
   // the transaction and its buffer must outlive the loop until its last event
   stun_transaction_t transaction;
   uint8_t buffer_bytes[256];
@@ -299,26 +287,10 @@ int main(int argc, char *argv[]) {
       (stun_view_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       nullptr);
 
-  // with credentials the request carries USERNAME and is signed with the
-  // password
-  stun_attribute_t attributes[1] = {};
-  if (password != nullptr) {
-    attributes[0] = (stun_attribute_t){
-        .type = STUN_ATTRIBUTE_USERNAME,
-        .username = {.size = strlen(user), .data = (uint8_t const *)user},
-    };
-  }
-
-  stun_const_view_t const key =
-      password == nullptr
-          ? (stun_const_view_t){}
-          : (stun_const_view_t){.size = strlen(password),
-                                .data = (uint8_t const *)password};
-  auto const result = stun_agent_request(
-      agent, &transaction, STUN_METHOD_BINDING, key,
-      password == nullptr ? 0 : 1, password == nullptr ? nullptr : attributes);
+  auto const result = stun_auth_agent_request(
+      &auth, &transaction, auth_credentials, STUN_METHOD_BINDING, 0, nullptr);
   if (result != STUN_RESULT_OK) {
-    fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
+    fprintf(stderr, "stun_auth_agent_request: %s\n", result_name(result));
     return EXIT_FAILURE;
   }
 
@@ -326,7 +298,6 @@ int main(int argc, char *argv[]) {
       .socket = fd,
       .exit_status = EXIT_FAILURE,
       .running = true,
-      .password = password,
   };
   while (app.running) {
     wait_readable(fd, stun_agent_deadline(agent));
@@ -334,7 +305,7 @@ int main(int argc, char *argv[]) {
     static uint8_t data[1500];
     ssize_t size;
     while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
-      auto const event = stun_agent_receive(agent, (size_t)size, data);
+      auto const event = stun_auth_agent_receive(&auth, (size_t)size, data);
       if (event.has_value) {
         handle_event(&event.value, &app);
       }
@@ -345,8 +316,8 @@ int main(int argc, char *argv[]) {
       perror("recv");
     }
 
-    stun_optional_event_t event;
-    while ((event = stun_agent_poll(agent, now())).has_value) {
+    stun_optional_auth_event_t event;
+    while ((event = stun_auth_agent_poll(&auth, now())).has_value) {
       handle_event(&event.value, &app);
     }
   }

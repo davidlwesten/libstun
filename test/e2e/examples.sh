@@ -93,11 +93,12 @@ case $output in
 *) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
 esac
 
-# the wrong password is rejected with 401
+# a wrong password can't check the answer: the server's unsigned 401
+# fails the request, and the client says the credential check did it
 if "$CLIENT" -u user -p wrong "127.0.0.1:$port" > /dev/null 2> "$err"; then
-  fail "stun-client with the wrong password succeeded"
+  fail "stun-client with a wrong password succeeded"
 fi
-grep -q 401 "$err" || fail "stun-client with the wrong password didn't mention 401: $(cat "$err")"
+grep -q "credential check" "$err" || fail "stun-client with a wrong password didn't mention the credential check: $(cat "$err")"
 
 # no credentials at all is rejected with 400
 if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
