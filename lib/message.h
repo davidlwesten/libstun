@@ -88,14 +88,6 @@ stun_message_builder_begin(view_t buffer,
                            stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id);
 
-typedef enum stun_message_builder_write_status {
-  STUN_MESSAGE_BUILDER_WRITTEN,
-  /// The type has no build function, or its value can't be built
-  STUN_MESSAGE_BUILDER_UNSUPPORTED,
-  /// The attribute doesn't fit in the buffer
-  STUN_MESSAGE_BUILDER_NO_SPACE,
-} stun_message_builder_write_status_t;
-
 /**
  * @brief Append an attribute to the message
  *
@@ -106,14 +98,14 @@ typedef enum stun_message_builder_write_status {
  * @param[in,out] builder   The message being written
  * @param[in]     attribute The attribute to write
  *
- * @returns Whether the attribute was written, and if not why: its type has
- *          no build function or its value can't be built, or it doesn't fit
- *          in the buffer. If it wasn't written the builder's size is
- *          unchanged, but bytes past the message may have been written.
+ * @returns STUN_RESULT_OK if the attribute was written; STUN_RESULT_INVALID
+ *          if its type has no build function or its value can't be built, or
+ *          STUN_RESULT_NO_SPACE if it doesn't fit in the buffer. If it
+ *          wasn't written the builder's size is unchanged, but bytes past
+ *          the message may have been written.
  */
-stun_message_builder_write_status_t
-stun_message_builder_write(stun_message_builder_t *builder,
-                           stun_attribute_t const *attribute);
+stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
+                                         stun_attribute_t const *attribute);
 
 /**
  * @brief End a message: append its trailing attributes and set its length
@@ -126,8 +118,9 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * @param[in]     integrity_key The key to sign with, empty for no
  *                              MESSAGE-INTEGRITY
  *
- * @returns True if they fit, in which case `builder->size` is the message's
- *          size; if not the builder's size is unchanged
+ * @returns STUN_RESULT_OK if they fit, in which case `builder->size` is the
+ *          message's size; STUN_RESULT_NO_SPACE if not, the builder's size
+ *          unchanged
  */
-bool stun_message_builder_end(stun_message_builder_t *builder,
-                              stun_const_view_t integrity_key);
+stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
+                                       stun_const_view_t integrity_key);

@@ -130,18 +130,15 @@ static stun_result_t send_message(stun_agent_t *agent,
                                  message_class, method, id);
 
   for (size_t i = 0; i < count; ++i) {
-    switch (stun_message_builder_write(&builder, &attributes[i])) {
-    case STUN_MESSAGE_BUILDER_WRITTEN:
-      break;
-    case STUN_MESSAGE_BUILDER_UNSUPPORTED:
-      return STUN_RESULT_INVALID;
-    case STUN_MESSAGE_BUILDER_NO_SPACE:
-      return STUN_RESULT_NO_SPACE;
+    auto const written = stun_message_builder_write(&builder, &attributes[i]);
+    if (written != STUN_RESULT_OK) {
+      return written;
     }
   }
 
-  if (!stun_message_builder_end(&builder, integrity_key)) {
-    return STUN_RESULT_NO_SPACE;
+  auto const ended = stun_message_builder_end(&builder, integrity_key);
+  if (ended != STUN_RESULT_OK) {
+    return ended;
   }
 
   transaction->message.size = builder.size;

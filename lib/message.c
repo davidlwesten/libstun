@@ -179,16 +179,15 @@ stun_message_builder_begin(view_t buffer,
   };
 }
 
-stun_message_builder_write_status_t
-stun_message_builder_write(stun_message_builder_t *builder,
-                           stun_attribute_t const *attribute) {
+stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
+                                         stun_attribute_t const *attribute) {
   assert(builder);
   assert(attribute);
 
   auto const buffer = builder->buffer;
   auto const size = builder->size;
   if (size + ATTRIBUTE_HEADER_SIZE >= buffer.size) {
-    return STUN_MESSAGE_BUILDER_NO_SPACE;
+    return STUN_RESULT_NO_SPACE;
   }
 
   view_t out = view_subview(buffer, size + ATTRIBUTE_HEADER_SIZE,
@@ -217,16 +216,14 @@ stun_message_builder_write(stun_message_builder_t *builder,
   }
   case STUN_ATTRIBUTE_REALM: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_REALM;
-    auto const realm_built =
-        stun_attribute_build_realm(attribute->realm, out);
+    auto const realm_built = stun_attribute_build_realm(attribute->realm, out);
     status = realm_built.status;
     written = realm_built.written;
     break;
   }
   case STUN_ATTRIBUTE_NONCE: {
     type = STUN_WIRE_ATTRIBUTE_TYPE_NONCE;
-    auto const nonce_built =
-        stun_attribute_build_nonce(attribute->nonce, out);
+    auto const nonce_built = stun_attribute_build_nonce(attribute->nonce, out);
     status = nonce_built.status;
     written = nonce_built.written;
     break;
@@ -237,7 +234,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
     // message being built, which is already in the buffer's header
     stun_message_t message;
     if (!stun_message_read_header(buffer.data, &message)) {
-      return STUN_MESSAGE_BUILDER_UNSUPPORTED;
+      return STUN_RESULT_INVALID;
     }
 
     auto const xor_built = stun_attribute_build_xor_mapped_address(
@@ -266,28 +263,28 @@ stun_message_builder_write(stun_message_builder_t *builder,
   case STUN_ATTRIBUTE_MAPPED_ADDRESS:
   case STUN_ATTRIBUTE_MESSAGE_INTEGRITY:
   case STUN_ATTRIBUTE_FINGERPRINT:
-    return STUN_MESSAGE_BUILDER_UNSUPPORTED;
+    return STUN_RESULT_INVALID;
   }
 
   if (status == STUN_WIRE_INVALID) {
-    return STUN_MESSAGE_BUILDER_UNSUPPORTED;
+    return STUN_RESULT_INVALID;
   }
 
   if (status == STUN_WIRE_NOSPACE) {
-    return STUN_MESSAGE_BUILDER_NO_SPACE;
+    return STUN_RESULT_NO_SPACE;
   }
 
   // the padding counts toward the attribute but not its length
   auto const padding =
       (ATTRIBUTE_PAD - (written % ATTRIBUTE_PAD)) % ATTRIBUTE_PAD;
   if (written + padding > out.size) {
-    return STUN_MESSAGE_BUILDER_NO_SPACE;
+    return STUN_RESULT_NO_SPACE;
   }
 
   // the length counts the value only; the padding after it is already zero
   write_attribute_header(buffer.data + size, type, (uint16_t)written);
   builder->size = size + ATTRIBUTE_HEADER_SIZE + written + padding;
-  return STUN_MESSAGE_BUILDER_WRITTEN;
+  return STUN_RESULT_OK;
 }
 
 // append MESSAGE-INTEGRITY, which the caller has made room for
@@ -306,8 +303,8 @@ static void sign(stun_message_builder_t *builder, stun_const_view_t key) {
   builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE;
 }
 
-bool stun_message_builder_end(stun_message_builder_t *builder,
-                              stun_const_view_t integrity_key) {
+stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
+                                       stun_const_view_t integrity_key) {
   assert(builder);
 
   auto const buffer = builder->buffer;
@@ -316,7 +313,7 @@ bool stun_message_builder_end(stun_message_builder_t *builder,
   if (builder->size + integrity_size + ATTRIBUTE_HEADER_SIZE +
           STUN_WIRE_FINGERPRINT_MIN_SIZE >
       buffer.size) {
-    return false;
+    return STUN_RESULT_NO_SPACE;
   }
 
   if (integrity_key.size > 0) {
@@ -350,7 +347,7 @@ bool stun_message_builder_end(stun_message_builder_t *builder,
   assert(status == STUN_WIRE_OK);
 
   builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE;
-  return true;
+  return STUN_RESULT_OK;
 }
 
 stun_optional_attribute_t
