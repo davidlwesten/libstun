@@ -622,8 +622,7 @@ STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
  * @returns The datagram's event, or nothing if it's ignored
  */
 STUN_NODISCARD stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
-                                                        size_t size,
-                                                        uint8_t const data[]);
+                                                        stun_const_view_t data);
 
 /**
  * @brief When stun_agent_poll next has something to return

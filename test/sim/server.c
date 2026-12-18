@@ -47,7 +47,7 @@ static void build_response(uint8_t const transaction_id[12],
       stun_wire_message_encode(&msg, out, SIM_RESPONSE_MAX_SIZE, &written));
 
   auto const crc =
-      stun_crc32((const_view_t){.size = written - 8, .data = out}) ^
+      stun_crc32((stun_const_view_t){.size = written - 8, .data = out}) ^
       STUN_FINGERPRINT_XOR;
   struct stun_wire_fingerprint fp = {.crc = crc};
   size_t fp_written = 0;
@@ -68,7 +68,7 @@ static void check_fingerprint(size_t size, uint8_t const data[size]) {
       "a request that doesn't end in a FINGERPRINT");
 
   auto const expected =
-      stun_crc32((const_view_t){.size = size - 8, .data = data}) ^
+      stun_crc32((stun_const_view_t){.size = size - 8, .data = data}) ^
       STUN_FINGERPRINT_XOR;
   auto const actual =
       ((uint32_t)data[size - 4] << 24) | ((uint32_t)data[size - 3] << 16) |

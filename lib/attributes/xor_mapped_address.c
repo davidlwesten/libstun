@@ -86,7 +86,7 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
 stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
     stun_socket_address_t const *address,
     stun_transaction_id_t const *transaction_id,
-    view_t out) {
+    stun_view_t out) {
   uint8_t key[XOR_KEY_SIZE];
   fill_xor_key(transaction_id, key);
 

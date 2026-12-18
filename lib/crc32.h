@@ -1,13 +1,13 @@
 #pragma once
 
-#include <stdint.h>
+#include <byo/stun/stun.h>
 
-#include "view.h"
+#include <stdint.h>
 
 /**
  * @brief The CRC-32 of `data`, as ITU V.42 defines it
  */
-uint32_t stun_crc32(const_view_t data);
+uint32_t stun_crc32(stun_const_view_t data);
 
 /**
  * @brief What a FINGERPRINT's CRC-32 is XORed with

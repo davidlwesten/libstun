@@ -1,4 +1,5 @@
 #include "client.h"
+#include "byo/stun/stun.h"
 
 #include <string.h>
 
@@ -166,7 +167,8 @@ stun_optional_time_ms_t sim_client_run(sim_client_t *client,
 void sim_client_receive(sim_client_t *client,
                         size_t size,
                         uint8_t const data[size]) {
-  auto const result = stun_agent_receive(client->agent, size, data);
+  auto const result =
+      stun_agent_receive(client->agent, (stun_const_view_t){size, data});
   if (result.has_value) {
     handle_event(client, &result.value);
   }

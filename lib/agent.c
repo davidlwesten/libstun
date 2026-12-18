@@ -172,10 +172,10 @@ stun_result_t stun_agent_send_start(stun_agent_t *agent,
     id = &drawn;
   }
 
-  *builder =
-      stun_message_builder_begin((view_t){.size = transaction->message.size,
-                                          .data = transaction->message.data},
-                                 message_class, method, id);
+  *builder = stun_message_builder_begin(
+      (stun_view_t){.size = transaction->message.size,
+                    .data = transaction->message.data},
+      message_class, method, id);
 
   return STUN_RESULT_OK;
 }
@@ -364,36 +364,32 @@ stun_optional_time_ms_t stun_agent_deadline(stun_agent_t const *agent) {
                                    .value = first->retransmit.next};
 }
 
-stun_optional_event_t
-stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
+stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
+                                         stun_const_view_t data) {
   assert(agent);
-  assert(data);
 
-  auto const parsed = stun_message_parse(
-      (const_view_t){.size = size, .data = data}, &agent->attributes);
+  auto const parsed = stun_message_parse(data, &agent->attributes);
   if (parsed.status != STUN_MESSAGE_PARSE_VALID) {
     return (stun_optional_event_t){};
   }
 
-  auto const header = &parsed.header;
-
-  if (header->message_class == STUN_CLASS_INDICATION ||
-      header->message_class == STUN_CLASS_REQUEST) {
+  if (parsed.header.message_class == STUN_CLASS_INDICATION ||
+      parsed.header.message_class == STUN_CLASS_REQUEST) {
     return (stun_optional_event_t){
         .has_value = true,
         .value =
-            header->message_class == STUN_CLASS_REQUEST
+            parsed.header.message_class == STUN_CLASS_REQUEST
                 ? (stun_event_t){.type = STUN_EVENT_REQUEST,
-                                 .request = {.message = *header,
+                                 .request = {.message = parsed.header,
                                              .attributes = &agent->attributes}}
                 : (stun_event_t){
                       .type = STUN_EVENT_INDICATION,
-                      .indication = {.message = *header,
+                      .indication = {.message = parsed.header,
                                      .attributes = &agent->attributes}}};
   }
 
   // a late answer to a retransmission finds its transaction done or gone
-  auto const transaction = find_transaction(agent, header);
+  auto const transaction = find_transaction(agent, &parsed.header);
   if (!transaction) {
     return (stun_optional_event_t){};
   }
@@ -405,7 +401,7 @@ stun_agent_receive(stun_agent_t *agent, size_t size, uint8_t const data[]) {
           (stun_event_t){
               .type = STUN_EVENT_RESPONSE,
               .response = {.transaction = transaction,
-                           .message = *header,
+                           .message = parsed.header,
                            .attributes = &agent->attributes},
           },
   };

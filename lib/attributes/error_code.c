@@ -61,7 +61,7 @@ static char const *reason_for(uint16_t code) {
 }
 
 stun_attribute_write_result_t stun_attribute_build_error_code(uint16_t code,
-                                                              view_t out) {
+                                                              stun_view_t out) {
   if (code < CLASS_MIN * NUMBERS_PER_CLASS ||
       code > CLASS_MAX * NUMBERS_PER_CLASS + NUMBERS_PER_CLASS - 1) {
     return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};

@@ -8,7 +8,7 @@
 // the attribute's type, length and value
 static constexpr size_t ATTRIBUTE_SIZE = 4 + STUN_HMAC_SHA1_SIZE;
 
-void stun_integrity_hmac(const_view_t covered,
+void stun_integrity_hmac(stun_const_view_t covered,
                          stun_const_view_t key,
                          uint8_t out[static STUN_HMAC_SHA1_SIZE]) {
   assert(covered.size >= STUN_WIRE_HEADER_MIN_SIZE);
@@ -28,13 +28,13 @@ void stun_integrity_hmac(const_view_t covered,
       stun_wire_header_encode(&header, adjusted, sizeof(adjusted), &written);
   assert(encoded == STUN_WIRE_OK);
 
-  const_view_t const pieces[] = {
+  stun_const_view_t const pieces[] = {
       {.size = sizeof(adjusted), .data = adjusted},
       {.size = covered.size - STUN_WIRE_HEADER_MIN_SIZE,
        .data = covered.data + STUN_WIRE_HEADER_MIN_SIZE},
   };
-  stun_hmac_sha1((const_view_t){.size = key.size, .data = key.data}, 2, pieces,
-                 out);
+  stun_hmac_sha1((stun_const_view_t){.size = key.size, .data = key.data}, 2,
+                 pieces, out);
 }
 
 bool stun_integrity_check(stun_message_integrity_t const *integrity,
@@ -43,8 +43,8 @@ bool stun_integrity_check(stun_message_integrity_t const *integrity,
   assert(integrity->hmac.size == STUN_HMAC_SHA1_SIZE);
 
   uint8_t computed[STUN_HMAC_SHA1_SIZE];
-  stun_integrity_hmac((const_view_t){.size = integrity->covered.size,
-                                     .data = integrity->covered.data},
+  stun_integrity_hmac((stun_const_view_t){.size = integrity->covered.size,
+                                          .data = integrity->covered.data},
                       key, computed);
 
   // not memcmp, which may return at the first byte that differs: how long the

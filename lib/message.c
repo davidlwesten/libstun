@@ -77,7 +77,7 @@ static void record_unknown(stun_unknown_attributes_t *unknown,
 }
 
 stun_message_parse_result_t
-stun_message_parse(const_view_t datagram,
+stun_message_parse(stun_const_view_t datagram,
                    stun_attribute_iterator_t *attributes) {
   assert(datagram.data);
   assert(attributes);
@@ -137,7 +137,7 @@ stun_message_parse(const_view_t datagram,
 }
 
 stun_message_builder_t
-stun_message_builder_begin(view_t buffer,
+stun_message_builder_begin(stun_view_t buffer,
                            stun_class_t message_class,
                            stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id) {
@@ -190,8 +190,8 @@ stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
     return STUN_RESULT_NO_SPACE;
   }
 
-  view_t out = view_subview(buffer, size + ATTRIBUTE_HEADER_SIZE,
-                            buffer.size - size - ATTRIBUTE_HEADER_SIZE);
+  stun_view_t out = view_subview(buffer, size + ATTRIBUTE_HEADER_SIZE,
+                                 buffer.size - size - ATTRIBUTE_HEADER_SIZE);
 
   // a type outside the enum leaves these unset, and INVALID makes such an
   // attribute fail below rather than append as an empty value
@@ -308,8 +308,8 @@ static void sign(stun_message_builder_t *builder, stun_const_view_t key) {
   auto const buffer = builder->buffer;
   auto const size = builder->size;
   uint8_t hmac[STUN_HMAC_SHA1_SIZE];
-  stun_integrity_hmac((const_view_t){.size = size, .data = buffer.data}, key,
-                      hmac);
+  stun_integrity_hmac((stun_const_view_t){.size = size, .data = buffer.data},
+                      key, hmac);
 
   // the length counts the value only, and MESSAGE-INTEGRITY needs no padding
   write_attribute_header(buffer.data + size,
@@ -351,7 +351,7 @@ stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
                          STUN_WIRE_FINGERPRINT_MIN_SIZE);
 
   auto const crc =
-      stun_crc32((const_view_t){.data = buffer.data, .size = size});
+      stun_crc32((stun_const_view_t){.data = buffer.data, .size = size});
   struct stun_wire_fingerprint const fingerprint = {
       .crc = crc ^ STUN_FINGERPRINT_XOR,
   };

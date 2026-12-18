@@ -160,7 +160,8 @@ static void send_request(stun_auth_credentials_t const *with) {
 
 static stun_optional_auth_event_t server_receive_from(size_t size,
                                                       uint8_t const wire[]) {
-  auto const event = stun_auth_agent_receive(&server_auth, size, wire);
+  auto const event = stun_auth_agent_receive(
+      &server_auth, (stun_const_view_t){.size = size, .data = wire});
   TEST_ASSERT_TRUE(event.has_value);
   if (event.value.type == STUN_AUTH_EVENT_REQUEST) {
     forged_request = event.value.request.message;
@@ -268,8 +269,9 @@ static void answer_forged() {
 }
 
 static stun_optional_auth_event_t client_receive() {
-  auto const event =
-      stun_auth_agent_receive(&client_auth, answer_size, answer_wire);
+  auto const event = stun_auth_agent_receive(
+      &client_auth,
+      (stun_const_view_t){.size = answer_size, .data = answer_wire});
   TEST_ASSERT_TRUE(event.has_value);
   return event;
 }
@@ -526,8 +528,9 @@ static void test_resume_until_timeout(void) {
 
     if (next.value.type == STUN_AUTH_EVENT_SEND) {
       answer_forged();
-      auto const received =
-          stun_auth_agent_receive(&client_auth, answer_size, answer_wire);
+      auto const received = stun_auth_agent_receive(
+          &client_auth,
+          (stun_const_view_t){.size = answer_size, .data = answer_wire});
       TEST_ASSERT_TRUE(received.has_value);
       TEST_ASSERT_EQUAL(STUN_AUTH_EVENT_FAILURE, received.value.type);
       TEST_ASSERT_EQUAL(STUN_AUTH_FAILURE_INTEGRITY,
@@ -605,7 +608,7 @@ static void test_first_username_used(void) {
 
   stun_attribute_iterator_t walk;
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = answer_size, .data = answer_wire}, &walk);
+      (stun_const_view_t){.size = answer_size, .data = answer_wire}, &walk);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   auto const error = next_attribute(&walk);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, error.type);

@@ -99,7 +99,8 @@ static transaction_id_t expect_send(stun_time_ms_t now) {
 
   // its FINGERPRINT checks the message up to it
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+      (stun_const_view_t){.size = message.size, .data = message.data},
+      &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   auto const fingerprint = stun_attribute_next(&attributes);
   TEST_ASSERT_TRUE(fingerprint.has_value);
@@ -127,7 +128,8 @@ static void receive(uint8_t const type[2],
   if (size > 0) {
     memcpy(datagram + 20, attributes, size);
   }
-  last_received = stun_agent_receive(agent, 20 + size, datagram);
+  last_received = stun_agent_receive(
+      agent, (stun_const_view_t){.size = 20 + size, .data = datagram});
 }
 
 static uint8_t const binding_success[] = {0x01, 0x01};
@@ -585,7 +587,8 @@ static void test_agent_ignores_garbage() {
   request();
   expect_send(0);
   uint8_t const data[] = {1, 2, 3};
-  auto const event = stun_agent_receive(agent, sizeof(data), data);
+  auto const event = stun_agent_receive(
+      agent, (stun_const_view_t){.size = sizeof(data), .data = data});
   TEST_ASSERT_FALSE(event.has_value);
 
   expect_waiting(10, 500);
@@ -661,7 +664,8 @@ static void test_agent_sends_attributes() {
 
   // it parses back with the same SOFTWARE value
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+      (stun_const_view_t){.size = message.size, .data = message.data},
+      &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   auto const next = stun_attribute_next(&attributes);
   TEST_ASSERT_TRUE(next.has_value);
@@ -1092,7 +1096,7 @@ static void test_agent_error_response_with_error_code() {
 
   // it parses back as an error response with code 400
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = t->message.size, .data = t->message.data},
+      (stun_const_view_t){.size = t->message.size, .data = t->message.data},
       &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_ERROR, parsed.header.message_class);
@@ -1492,7 +1496,8 @@ static void test_agent_sends_indication() {
 
   // it parses back as an indication with the same SOFTWARE value
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+      (stun_const_view_t){.size = message.size, .data = message.data},
+      &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   TEST_ASSERT_EQUAL(STUN_CLASS_INDICATION, parsed.header.message_class);
   TEST_ASSERT_EQUAL_INT(STUN_METHOD_BINDING, parsed.header.method);
@@ -1985,7 +1990,8 @@ static void test_agent_receives_request_of_other_method() {
 static void test_agent_passes_on_signed_request() {
   begin();
   uint8_t const data[] = {RFC5769_REQUEST};
-  last_received = stun_agent_receive(agent, sizeof(data), data);
+  last_received = stun_agent_receive(
+      agent, (stun_const_view_t){.size = sizeof(data), .data = data});
   TEST_ASSERT_TRUE(last_received.has_value);
   TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, last_received.value.type);
 
@@ -2037,7 +2043,8 @@ static stun_const_view_t const other_key = {
 static void expect_signed_send(stun_transaction_t *t) {
   auto const message = t->message;
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+      (stun_const_view_t){.size = message.size, .data = message.data},
+      &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
   stun_attribute_type_t second_last = (stun_attribute_type_t)-1;
@@ -2065,7 +2072,8 @@ static void expect_signed_send(stun_transaction_t *t) {
 static void expect_unsigned_send(stun_transaction_t *t) {
   auto const message = t->message;
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = message.size, .data = message.data}, &attributes);
+      (stun_const_view_t){.size = message.size, .data = message.data},
+      &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
   for (auto next = stun_attribute_next(&attributes); next.has_value;

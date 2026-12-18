@@ -23,7 +23,7 @@
 // the generator polynomial, with its bits reversed
 static constexpr uint32_t POLYNOMIAL = 0xEDB88320;
 
-uint32_t stun_crc32(const_view_t data) {
+uint32_t stun_crc32(stun_const_view_t data) {
   assert(data.data);
 
   uint32_t c = 0xFFFFFFFF;

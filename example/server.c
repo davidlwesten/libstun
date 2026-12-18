@@ -292,8 +292,8 @@ int main(int argc, char *argv[]) {
       return EXIT_FAILURE;
     }
 
-    auto const received =
-        stun_auth_agent_receive(&app.auth, (size_t)size, data);
+    auto const received = stun_auth_agent_receive(
+        &app.auth, (stun_const_view_t){.size = (size_t)size, .data = data});
     if (received.has_value) {
       handle_event(&received.value, &app);
     }

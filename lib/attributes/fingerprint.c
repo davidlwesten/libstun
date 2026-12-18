@@ -13,8 +13,8 @@ stun_attribute_parse_fingerprint(stun_wire_attribute_t const *attribute,
   }
 
   // everything before this attribute, header included
-  const_view_t const preceding = {.size = reader->offset,
-                                  .data = reader->message.data};
+  stun_const_view_t const preceding = {.size = reader->offset,
+                                       .data = reader->message.data};
   if ((stun_crc32(preceding) ^ STUN_FINGERPRINT_XOR) != fingerprint.crc) {
     return (stun_attribute_read_result_t){
         .status = STUN_ATTRIBUTE_READ_INVALID,

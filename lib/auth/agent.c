@@ -1,6 +1,7 @@
 #include <byo/stun/auth.h>
 
 #include "agent.h"
+#include "byo/stun/stun.h"
 #include "message.h"
 
 #include <assert.h>
@@ -102,8 +103,8 @@ as_integrity_failure(stun_event_t const *event) {
 static bool request_was_signed(stun_transaction_t const *transaction) {
   stun_attribute_iterator_t attributes;
   auto const parsed =
-      stun_message_parse((const_view_t){.size = transaction->message.size,
-                                        .data = transaction->message.data},
+      stun_message_parse((stun_const_view_t){.size = transaction->message.size,
+                                             .data = transaction->message.data},
                          &attributes);
 
   // bytes that don't read fail closed, like anything else untrusted
@@ -232,11 +233,10 @@ stun_optional_auth_event_t stun_auth_agent_poll(stun_auth_agent_t *auth,
 }
 
 stun_optional_auth_event_t stun_auth_agent_receive(stun_auth_agent_t *auth,
-                                                   size_t size,
-                                                   uint8_t const data[]) {
+                                                   stun_const_view_t data) {
   assert(auth);
 
-  auto const event = stun_agent_receive(auth->agent, size, data);
+  auto const event = stun_agent_receive(auth->agent, data);
   if (!event.has_value) {
     return (stun_optional_auth_event_t){};
   }

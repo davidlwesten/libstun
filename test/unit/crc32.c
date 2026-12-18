@@ -4,7 +4,7 @@
 #include "runner.h"
 
 static uint32_t crc32_of(size_t size, uint8_t const data[]) {
-  return stun_crc32((const_view_t){.size = size, .data = data});
+  return stun_crc32((stun_const_view_t){.size = size, .data = data});
 }
 
 static void test_crc32_check_value() {

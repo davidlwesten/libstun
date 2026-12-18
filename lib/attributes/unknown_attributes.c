@@ -38,7 +38,7 @@ stun_attribute_parse_unknown_attributes(stun_wire_attribute_t const *attribute,
 
 stun_attribute_write_result_t
 stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
-                                        view_t out) {
+                                        stun_view_t out) {
   if (types->count > STUN_UNKNOWN_ATTRIBUTES_MAX) {
     return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};
   }

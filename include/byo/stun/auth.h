@@ -244,9 +244,7 @@ stun_auth_agent_poll(stun_auth_agent_t *auth, stun_time_ms_t now);
  *          stun_agent_receive
  */
 STUN_NODISCARD stun_optional_auth_event_t
-stun_auth_agent_receive(stun_auth_agent_t *auth,
-                        size_t size,
-                        uint8_t const data[]);
+stun_auth_agent_receive(stun_auth_agent_t *auth, stun_const_view_t data);
 
 /**
  * @brief Send a request, signed with `credentials` when there are any

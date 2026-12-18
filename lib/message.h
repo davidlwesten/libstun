@@ -45,7 +45,7 @@ typedef struct stun_message_parse_result {
  * required unknown types.
  */
 stun_message_parse_result_t
-stun_message_parse(const_view_t datagram,
+stun_message_parse(stun_const_view_t datagram,
                    stun_attribute_iterator_t *attributes);
 
 /**
@@ -63,7 +63,7 @@ bool stun_message_read_header(
  */
 typedef struct stun_message_builder {
   /// Where the message is written
-  view_t buffer;
+  stun_view_t buffer;
   /// How far into `buffer`, header included
   size_t size;
 } stun_message_builder_t;
@@ -83,7 +83,7 @@ static constexpr uint16_t STUN_MESSAGE_METHOD_MAX = 0xFFF;
  * @param[in] transaction_id The message's transaction ID
  */
 stun_message_builder_t
-stun_message_builder_begin(view_t buffer,
+stun_message_builder_begin(stun_view_t buffer,
                            stun_class_t message_class,
                            stun_method_type_t method,
                            stun_transaction_id_t const *transaction_id);

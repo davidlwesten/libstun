@@ -97,7 +97,7 @@ static bool is_comprehension_required(uint16_t wire_type) {
 }
 
 stun_attribute_reader_t stun_attribute_reader_init(stun_message_t const *header,
-                                                   const_view_t message) {
+                                                   stun_const_view_t message) {
   assert(header);
   assert(message.data);
   assert(message.size >= STUN_WIRE_HEADER_MIN_SIZE);

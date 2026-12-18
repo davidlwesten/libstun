@@ -120,7 +120,7 @@ static void sha1_process_block(sha1_t *sha1) {
   sha1->used = 0;
 }
 
-static void sha1_input(sha1_t *sha1, const_view_t bytes) {
+static void sha1_input(sha1_t *sha1, stun_const_view_t bytes) {
   assert(bytes.data || bytes.size == 0);
 
   for (size_t i = 0; i < bytes.size; i++) {
@@ -160,9 +160,9 @@ static void sha1_end(sha1_t *sha1, uint8_t out[static STUN_HMAC_SHA1_SIZE]) {
   }
 }
 
-void stun_hmac_sha1(const_view_t key,
+void stun_hmac_sha1(stun_const_view_t key,
                     size_t count,
-                    const_view_t const pieces[count],
+                    stun_const_view_t const pieces[count],
                     uint8_t out[static STUN_HMAC_SHA1_SIZE]) {
   assert(pieces || count == 0);
 
@@ -172,7 +172,7 @@ void stun_hmac_sha1(const_view_t key,
     auto sha1 = sha1_begin();
     sha1_input(&sha1, key);
     sha1_end(&sha1, hashed_key);
-    key = (const_view_t){.size = sizeof(hashed_key), .data = hashed_key};
+    key = (stun_const_view_t){.size = sizeof(hashed_key), .data = hashed_key};
   }
 
   // the key, padded with zeros to a block, XORed with the pads
@@ -186,7 +186,8 @@ void stun_hmac_sha1(const_view_t key,
 
   // SHA-1(key ^ outer pad, SHA-1(key ^ inner pad, message))
   auto inner = sha1_begin();
-  sha1_input(&inner, (const_view_t){.size = BLOCK_SIZE, .data = inner_pad});
+  sha1_input(&inner,
+             (stun_const_view_t){.size = BLOCK_SIZE, .data = inner_pad});
   for (size_t i = 0; i < count; i++) {
     sha1_input(&inner, pieces[i]);
   }
@@ -195,8 +196,9 @@ void stun_hmac_sha1(const_view_t key,
   sha1_end(&inner, inner_hash);
 
   auto outer = sha1_begin();
-  sha1_input(&outer, (const_view_t){.size = BLOCK_SIZE, .data = outer_pad});
   sha1_input(&outer,
-             (const_view_t){.size = sizeof(inner_hash), .data = inner_hash});
+             (stun_const_view_t){.size = BLOCK_SIZE, .data = outer_pad});
+  sha1_input(&outer, (stun_const_view_t){.size = sizeof(inner_hash),
+                                         .data = inner_hash});
   sha1_end(&outer, out);
 }

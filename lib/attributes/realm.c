@@ -23,7 +23,7 @@ stun_attribute_parse_realm(stun_wire_attribute_t const *attribute,
 }
 
 stun_attribute_write_result_t
-stun_attribute_build_realm(stun_const_view_t value, view_t out) {
+stun_attribute_build_realm(stun_const_view_t value, stun_view_t out) {
   size_t written = 0;
   struct stun_wire_realm const realm = {
       .name = {.ptr = value.data, .len = value.size},

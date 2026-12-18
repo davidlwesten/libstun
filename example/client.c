@@ -305,7 +305,8 @@ int main(int argc, char *argv[]) {
     static uint8_t data[1500];
     ssize_t size;
     while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
-      auto const event = stun_auth_agent_receive(&auth, (size_t)size, data);
+      auto const event = stun_auth_agent_receive(
+          &auth, (stun_const_view_t){.size = (size_t)size, .data = data});
       if (event.has_value) {
         handle_event(&event.value, &app);
       }

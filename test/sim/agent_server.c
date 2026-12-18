@@ -89,7 +89,8 @@ void sim_agent_server_receive(sim_agent_server_t *server,
                               size_t size,
                               uint8_t const data[size],
                               stun_time_ms_t now) {
-  auto const received = stun_agent_receive(server->agent, size, data);
+  auto const received = stun_agent_receive(
+      server->agent, (stun_const_view_t){.size = size, .data = data});
   if (!received.has_value) {
     return;
   }

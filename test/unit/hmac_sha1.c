@@ -12,9 +12,10 @@ static void expect_hmac(size_t key_size,
                         size_t size,
                         uint8_t const data[],
                         uint8_t const expected[STUN_HMAC_SHA1_SIZE]) {
-  const_view_t const piece = {.size = size, .data = data};
+  stun_const_view_t const piece = {.size = size, .data = data};
   uint8_t out[STUN_HMAC_SHA1_SIZE];
-  stun_hmac_sha1((const_view_t){.size = key_size, .data = key}, 1, &piece, out);
+  stun_hmac_sha1((stun_const_view_t){.size = key_size, .data = key}, 1, &piece,
+                 out);
   TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, STUN_HMAC_SHA1_SIZE);
 }
 
@@ -73,14 +74,14 @@ static void test_hmac_sha1_in_pieces() {
                               0x78, 0x08, 0xBB, 0xFF, 0x1A, 0x91};
   expect_hmac(sizeof(key), key, sizeof(data) - 1, data, expected);
 
-  const_view_t const pieces[] = {
+  stun_const_view_t const pieces[] = {
       {.size = 5, .data = data},
       {.size = 0, .data = nullptr},
       {.size = 60, .data = data + 5},
       {.size = sizeof(data) - 1 - 65, .data = data + 65},
   };
   uint8_t out[STUN_HMAC_SHA1_SIZE];
-  stun_hmac_sha1((const_view_t){.size = sizeof(key), .data = key},
+  stun_hmac_sha1((stun_const_view_t){.size = sizeof(key), .data = key},
                  sizeof(pieces) / sizeof(pieces[0]), pieces, out);
   TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, STUN_HMAC_SHA1_SIZE);
 }

@@ -47,7 +47,7 @@ stun_attribute_parse_error_code(stun_wire_attribute_t const *attribute,
  *          or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t stun_attribute_build_error_code(uint16_t code,
-                                                              view_t out);
+                                                              stun_view_t out);
 
 /**
  * @brief Parse a MAPPED-ADDRESS
@@ -79,7 +79,7 @@ stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
 stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
     stun_socket_address_t const *address,
     stun_transaction_id_t const *transaction_id,
-    view_t out);
+    stun_view_t out);
 
 /**
  * @brief Parse a SOFTWARE
@@ -98,7 +98,7 @@ stun_attribute_parse_software(stun_wire_attribute_t const *attribute,
  *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t
-stun_attribute_build_software(stun_const_view_t value, view_t out);
+stun_attribute_build_software(stun_const_view_t value, stun_view_t out);
 
 /**
  * @brief Parse a USERNAME
@@ -117,7 +117,7 @@ stun_attribute_parse_username(stun_wire_attribute_t const *attribute,
  *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t
-stun_attribute_build_username(stun_const_view_t value, view_t out);
+stun_attribute_build_username(stun_const_view_t value, stun_view_t out);
 
 /**
  * @brief Parse a REALM
@@ -136,7 +136,7 @@ stun_attribute_parse_realm(stun_wire_attribute_t const *attribute,
  *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t
-stun_attribute_build_realm(stun_const_view_t value, view_t out);
+stun_attribute_build_realm(stun_const_view_t value, stun_view_t out);
 
 /**
  * @brief Parse a NONCE
@@ -155,7 +155,7 @@ stun_attribute_parse_nonce(stun_wire_attribute_t const *attribute,
  *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
 stun_attribute_write_result_t
-stun_attribute_build_nonce(stun_const_view_t value, view_t out);
+stun_attribute_build_nonce(stun_const_view_t value, stun_view_t out);
 
 /**
  * @brief Parse a UNKNOWN-ATTRIBUTES
@@ -180,7 +180,7 @@ stun_attribute_parse_unknown_attributes(stun_wire_attribute_t const *attribute,
  */
 stun_attribute_write_result_t
 stun_attribute_build_unknown_attributes(stun_unknown_attributes_t const *types,
-                                        view_t out);
+                                        stun_view_t out);
 
 /**
  * @brief Parse a MESSAGE-INTEGRITY, which covers the message up to it

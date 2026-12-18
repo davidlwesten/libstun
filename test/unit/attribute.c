@@ -26,8 +26,8 @@ static stun_attribute_reader_t reader(stun_class_t message_class,
       .transaction_id = {{TRANSACTION_ID}},
   };
   return stun_attribute_reader_init(
-      &header, (const_view_t){.size = STUN_WIRE_HEADER_MIN_SIZE + size,
-                              .data = message});
+      &header, (stun_const_view_t){.size = STUN_WIRE_HEADER_MIN_SIZE + size,
+                                   .data = message});
 }
 
 // the next attribute, which has to be there

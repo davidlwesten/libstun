@@ -42,7 +42,7 @@ static stun_attribute_iterator_t attributes;
 static stun_message_integrity_t integrity_of(size_t size,
                                              uint8_t const data[]) {
   auto const parsed = stun_message_parse(
-      (const_view_t){.size = size, .data = data}, &attributes);
+      (stun_const_view_t){.size = size, .data = data}, &attributes);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
   for (auto next = stun_attribute_next(&attributes); next.has_value;
