@@ -99,21 +99,13 @@ static void link_transaction(stun_agent_t *agent,
 }
 
 // what every send checks before its buffer is written
-static stun_result_t prepare(stun_agent_t *agent,
-                             stun_transaction_t *transaction,
+static stun_result_t prepare(stun_transaction_t *transaction,
                              stun_method_type_t method) {
-  assert(agent);
   assert(transaction);
   assert(transaction->message.data);
 
   if (method > STUN_MESSAGE_METHOD_MAX) {
     return STUN_RESULT_INVALID;
-  }
-
-  for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
-    if (t == transaction) {
-      return STUN_RESULT_INVALID;
-    }
   }
 
   if (transaction->message.size < STUN_WIRE_HEADER_MIN_SIZE) {
@@ -157,7 +149,7 @@ stun_result_t stun_agent_send_start(stun_agent_t *agent,
                                     stun_message_builder_t *builder) {
   assert(builder);
 
-  auto result = prepare(agent, transaction, method);
+  auto result = prepare(transaction, method);
   if (result != STUN_RESULT_OK) {
     return result;
   }

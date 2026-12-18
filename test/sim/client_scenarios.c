@@ -28,9 +28,6 @@ SIM_SCENARIO(test_sim_ebusy) {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, sim_client_request(&sim->client, t));
   sim_run_for(sim, 0);
 
-  // requesting again on the same requested slot passes through to the library
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, sim_client_request(&sim->client, t));
-
   // misuse comes back as an error for the caller to catch
   stun_transaction_t stranger = {};
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,

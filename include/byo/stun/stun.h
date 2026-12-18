@@ -404,9 +404,8 @@ void stun_transaction_init(stun_transaction_t *transaction,
  * @param[in]     attributes    The attributes to send
  *
  * @returns STUN_RESULT_OK, or
- *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, `method` doesn't fit in 12 bits, or an attribute is one
- *            the agent can't build
+ *          - STUN_RESULT_INVALID: `method` doesn't fit in 12 bits, or an
+ *            attribute is one the agent can't build
  *          - STUN_RESULT_NO_SPACE: the request doesn't fit in the transaction's
  *            buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
@@ -465,9 +464,9 @@ stun_agent_indication(stun_agent_t *agent,
  * @param[in]     attributes    The attributes to send
  *
  * @returns STUN_RESULT_OK, or
- *          - STUN_RESULT_INVALID: `transaction` is already in flight on this
- *            agent, `request`'s method doesn't fit in 12 bits, `request`
- *            isn't a request, or an attribute is one the agent can't build
+ *          - STUN_RESULT_INVALID: `request`'s method doesn't fit in 12 bits,
+ *            `request` isn't a request, or an attribute is one the agent
+ *            can't build
  *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the transaction's
  *            buffer
  */

@@ -595,43 +595,6 @@ static void test_agent_ignores_garbage() {
   stun_agent_end(agent);
 }
 
-static void test_request_rejects_in_flight_transaction() {
-  begin();
-  stun_transaction_t *const t1 = init_transaction();
-  auto const r1 = stun_agent_request(agent, t1, STUN_METHOD_BINDING,
-                                     (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
-
-  stun_transaction_t *const t2 = init_transaction();
-  auto const r2 = stun_agent_request(agent, t2, STUN_METHOD_BINDING,
-                                     (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
-
-  stun_transaction_t saved_t1;
-  memcpy(&saved_t1, t1, sizeof(saved_t1));
-  uint8_t const *const buf1 = t1->message.data;
-  uint8_t saved_buffer[sizeof(buffers[0])];
-  memcpy(saved_buffer, buf1, sizeof(saved_buffer));
-
-  auto const result = stun_agent_request(agent, t1, STUN_METHOD_BINDING,
-                                         (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, result);
-
-  TEST_ASSERT_EQUAL_MEMORY(&saved_t1, t1, sizeof(saved_t1));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(saved_buffer, buf1, sizeof(saved_buffer));
-
-  auto const t1_id = expect_send(0);
-  auto const t2_id = expect_send(0);
-
-  respond(t1_id);
-  expect_bound(t1);
-
-  respond(t2_id);
-  expect_bound(t2);
-
-  stun_agent_end(agent);
-}
-
 // a Binding request carrying SOFTWARE "abc", transaction ID 0 to 11
 static uint8_t const software_request[] = {
     0x00, 0x01, 0,    0x10, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x01, 0x02, 0x03,
@@ -1244,30 +1207,17 @@ static void test_agent_error_response_with_unknown_attributes() {
   stun_agent_end(agent);
 }
 
-static void test_answer_rejects_indication_and_in_flight_transaction() {
+static void test_answer_rejects_indication() {
   begin();
-  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
-  auto const request = receive_request(id);
-
-  stun_transaction_t *const t1 = init_transaction();
-  auto const r1 = stun_agent_success_response(
-      agent, t1, &request, (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
-  auto const r2 = stun_agent_success_response(
-      agent, t1, &request, (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r2);
-
   uint8_t const ind_software[] = {SOFTWARE};
   receive(binding_indication, (transaction_id_t){}, sizeof(ind_software),
           ind_software);
   auto const indication = expect_indication(STUN_METHOD_BINDING);
-  stun_transaction_t *const t2 = init_transaction();
-  auto const r3 = stun_agent_success_response(
-      agent, t2, &indication, (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, r3);
+  stun_transaction_t *const t = init_transaction();
+  auto const result = stun_agent_success_response(
+      agent, t, &indication, (stun_const_view_t){}, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, result);
 
-  stun_agent_cancel(agent, t1);
-  expect_idle(0);
   stun_agent_end(agent);
 }
 
@@ -2287,7 +2237,6 @@ void agent_tests() {
   RUN_TEST(test_agent_ignores_other_method_responses);
   RUN_TEST(test_request_with_own_transaction_id_keeps_our_request);
   RUN_TEST(test_agent_ignores_garbage);
-  RUN_TEST(test_request_rejects_in_flight_transaction);
   RUN_TEST(test_agent_sends_attributes);
   RUN_TEST(test_agent_retransmits_attributes_unchanged);
   RUN_TEST(test_agent_rejects_attributes_it_cant_build);
@@ -2310,7 +2259,7 @@ void agent_tests() {
   RUN_TEST(test_agent_error_response_with_unlisted_code);
   RUN_TEST(test_agent_error_response_rejects_codes_outside_range);
   RUN_TEST(test_agent_error_response_with_unknown_attributes);
-  RUN_TEST(test_answer_rejects_indication_and_in_flight_transaction);
+  RUN_TEST(test_answer_rejects_indication);
   RUN_TEST(test_answer_transaction_reusable);
   RUN_TEST(test_answer_from_copy_after_datagram_overwritten);
   RUN_TEST(test_two_answers_in_reverse_order);
