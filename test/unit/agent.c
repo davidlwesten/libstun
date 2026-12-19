@@ -854,6 +854,60 @@ static void test_transaction_cancelled_after_completion() {
   stun_agent_end(agent);
 }
 
+static void test_resume_after_response_retransmits_and_matches() {
+  begin();
+  stun_transaction_t *const t = request();
+  auto const id = expect_send(0);
+  size_t const sent_size = t->message.size;
+  uint8_t sent[sizeof(buffers[0])];
+  memcpy(sent, t->message.data, sent_size);
+
+  respond(id);
+  expect_bound(t);
+  expect_idle(10);
+
+  stun_agent_resume(agent, t);
+
+  // its schedule was kept: the next retransmission comes when the
+  // request was due to send again, with the same bytes
+  expect_waiting(10, 500);
+  auto const again = poll_event(500);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, again.type);
+  TEST_ASSERT_EQUAL_PTR(t, again.send.transaction);
+  TEST_ASSERT_EQUAL_size_t(sent_size, t->message.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(sent, t->message.data, t->message.size);
+
+  // a later answer matches it again
+  respond(id);
+  expect_bound(t);
+  expect_idle(610);
+  stun_agent_end(agent);
+}
+
+static void test_resume_with_no_answer_fails_on_timeout() {
+  begin();
+  stun_transaction_t *const t = request();
+  auto const id = expect_send(0);
+
+  respond(id);
+  expect_bound(t);
+
+  stun_agent_resume(agent, t);
+
+  // the rest of the schedule runs out: the request's seven sends, then
+  // the failure every unanswered request ends with
+  stun_time_ms_t const sends[] = {500, 1500, 3500, 7500, 15500, 31500};
+  for (size_t i = 0; i < sizeof(sends) / sizeof(sends[0]); ++i) {
+    auto const event = poll_event(sends[i]);
+    TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
+    TEST_ASSERT_EQUAL_PTR(t, event.send.transaction);
+  }
+
+  expect_timeout_failure(39500, t);
+  expect_idle(39500);
+  stun_agent_end(agent);
+}
+
 // the request event's message
 static stun_message_t expect_request(stun_method_type_t method) {
   TEST_ASSERT_TRUE(last_received.has_value);
@@ -2248,6 +2302,8 @@ void agent_tests() {
   RUN_TEST(test_transaction_reused_without_reinit_fits_same_size);
   RUN_TEST(test_transaction_cancelled_gets_no_events);
   RUN_TEST(test_transaction_cancelled_after_completion);
+  RUN_TEST(test_resume_after_response_retransmits_and_matches);
+  RUN_TEST(test_resume_with_no_answer_fails_on_timeout);
   RUN_TEST(test_agent_indication);
   RUN_TEST(test_agent_ignores_invalid_indications);
   RUN_TEST(test_agent_receives_request);

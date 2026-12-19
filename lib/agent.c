@@ -284,7 +284,7 @@ void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {
   unlink_transaction(agent, transaction);
 }
 
-void stun_agent_relink(stun_agent_t *agent, stun_transaction_t *transaction) {
+void stun_agent_resume(stun_agent_t *agent, stun_transaction_t *transaction) {
   assert(agent);
   assert(transaction);
 

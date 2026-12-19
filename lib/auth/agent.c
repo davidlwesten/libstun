@@ -345,5 +345,5 @@ void stun_auth_agent_resume(stun_auth_agent_t *auth,
   assert(auth);
   assert(transaction);
 
-  stun_agent_relink(auth->agent, transaction);
+  stun_agent_resume(auth->agent, transaction);
 }

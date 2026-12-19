@@ -513,6 +513,22 @@ stun_agent_error_response(stun_agent_t *agent,
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
 
 /**
+ * @brief Put a request that a RESPONSE ended back in flight
+ *
+ * The receive unlinks the transaction its response matched; this lands it
+ * back where it was: same message, transaction ID and schedule, so
+ * retransmission carries on and a later answer matches it again.
+ *
+ * Only for a transaction whose RESPONSE was the last event it gave, before
+ * it is stun_transaction_init'd again or used for anything else. The agent
+ * can't tell, so nothing checks it.
+ *
+ * @param[in]     agent       The agent the request was lent to
+ * @param[in,out] transaction The request to put back in flight
+ */
+void stun_agent_resume(stun_agent_t *agent, stun_transaction_t *transaction);
+
+/**
  * @brief Why a request ended without a response, see STUN_EVENT_FAILURE
  */
 typedef enum stun_failure {
