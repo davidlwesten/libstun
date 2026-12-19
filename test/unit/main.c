@@ -10,6 +10,7 @@ extern void message_tests();
 extern void retransmit_tests();
 extern void agent_tests();
 extern void auth_agent_tests();
+extern void auth_filter_tests();
 extern void integrity_tests();
 extern void long_term_key_tests();
 extern void md5_tests();
@@ -28,6 +29,7 @@ int main(int argc, char *argv[]) {
   retransmit_tests();
   agent_tests();
   auth_agent_tests();
+  auth_filter_tests();
   integrity_tests();
   long_term_key_tests();
   md5_tests();
