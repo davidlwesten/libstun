@@ -59,7 +59,12 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 }
 
 typedef struct app {
-  stun_auth_agent_t auth;
+  stun_agent_t *agent;
+  /// the server role, once its key function is set: without credentials
+  /// there is none, and requests come and are answered unsigned
+  stun_auth_server_t server;
+  /// the last checked request, kept to answer it from
+  stun_auth_check_t check;
   int socket;
   /// the peer a received datagram came from, for its answer's ctx
   struct sockaddr_in6 peer;
@@ -96,11 +101,40 @@ static stun_const_view_t server_key(void *ctx, stun_const_view_t name) {
 }
 
 // handle an event from either poll or receive
-static void handle_event(stun_auth_event_t const *event, app_t *app) {
+static void handle_event(stun_event_t const *event, app_t *app) {
   switch (event->type) {
-  case STUN_AUTH_EVENT_REQUEST: {
+  case STUN_EVENT_REQUEST: {
+    // RFC 8489 drops a request for a method this server doesn't do,
+    // rejected or not
     if (event->request.message.method != STUN_METHOD_BINDING) {
       break;
+    }
+
+    // with credentials the request has to pass the checks: the filter's
+    // answer needs the key that checked it, and a rejected request gets
+    // the error it was rejected for, unsigned
+    stun_auth_request_t request = {
+        .message = event->request.message,
+        .attributes = event->request.attributes,
+    };
+    if (app->server.key) {
+      app->check = stun_auth_server_check(&app->server, &event->request.message,
+                                          event->request.attributes);
+      if (!app->check.accepted) {
+        stun_transaction_init(
+            &app->transaction,
+            (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
+            &app->peer);
+
+        auto const result = stun_auth_server_reject(
+            app->agent, &app->transaction, &app->check.reject);
+        if (result != STUN_RESULT_OK) {
+          fprintf(stderr, "stun_auth_server_reject: %s\n", result_name(result));
+        }
+        break;
+      }
+
+      request = app->check.request;
     }
 
     stun_transaction_init(
@@ -109,6 +143,7 @@ static void handle_event(stun_auth_event_t const *event, app_t *app) {
         &app->peer);
 
     stun_result_t result;
+    char const *call;
     if (event->request.message.unknown.count > 0) {
       stun_attribute_t const attrs[] = {
           {
@@ -120,8 +155,9 @@ static void handle_event(stun_auth_event_t const *event, app_t *app) {
               .unknown_attributes = event->request.message.unknown,
           },
       };
-      result = stun_auth_agent_error_response(&app->auth, &app->transaction,
-                                              &event->request, 2, attrs);
+      call = "stun_auth_server_error_response";
+      result = stun_auth_server_error_response(app->agent, &app->transaction,
+                                               &request, 2, attrs);
     } else {
       stun_attribute_t attribute = {
           .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
@@ -129,40 +165,17 @@ static void handle_event(stun_auth_event_t const *event, app_t *app) {
       };
       memcpy(attribute.xor_mapped_address.ip.addr, app->peer.sin6_addr.s6_addr,
              sizeof(attribute.xor_mapped_address.ip.addr));
-      result = stun_auth_agent_success_response(&app->auth, &app->transaction,
-                                                &event->request, 1, &attribute);
+      call = "stun_auth_server_success_response";
+      result = stun_auth_server_success_response(app->agent, &app->transaction,
+                                                 &request, 1, &attribute);
     }
 
     if (result != STUN_RESULT_OK) {
-      fprintf(stderr, "%s: %s\n",
-              event->request.message.unknown.count > 0
-                  ? "stun_auth_agent_error_response"
-                  : "stun_auth_agent_success_response",
-              result_name(result));
+      fprintf(stderr, "%s: %s\n", call, result_name(result));
     }
     break;
   }
-  case STUN_AUTH_EVENT_REJECT: {
-    // a request the checks turned down: answer it with the error it was
-    // rejected for, unsigned, save for a method this server doesn't do:
-    // RFC 8489 drops that unanswered, rejected or not
-    if (event->reject.message.method != STUN_METHOD_BINDING) {
-      break;
-    }
-
-    stun_transaction_init(
-        &app->transaction,
-        (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
-        &app->peer);
-
-    auto const result =
-        stun_auth_agent_reject(&app->auth, &app->transaction, &event->reject);
-    if (result != STUN_RESULT_OK) {
-      fprintf(stderr, "stun_auth_agent_reject: %s\n", result_name(result));
-    }
-    break;
-  }
-  case STUN_AUTH_EVENT_SEND: {
+  case STUN_EVENT_SEND: {
     struct sockaddr_in6 const *peer = event->send.transaction->ctx;
     if (sendto(app->socket, event->send.transaction->message.data,
                event->send.transaction->message.size, 0,
@@ -263,19 +276,17 @@ int main(int argc, char *argv[]) {
   }
 
   app_t app = {
+      .agent = agent,
       .socket = fd,
       .username = user,
       .password = password,
   };
 
-  // without a password there's no server role, and requests come as they
-  // are
-  stun_auth_lookup_t lookup = {};
+  // without a password there's no server role, and requests are answered
+  // as they come
   if (password != nullptr) {
-    lookup.server = server_key;
-    lookup.ctx = &app;
+    app.server = (stun_auth_server_t){.ctx = &app, .key = server_key};
   }
-  app.auth = (stun_auth_agent_t){.agent = agent, .lookup = lookup};
 
   for (;;) {
     socklen_t peer_length = sizeof(app.peer);
@@ -292,14 +303,14 @@ int main(int argc, char *argv[]) {
       return EXIT_FAILURE;
     }
 
-    auto const received = stun_auth_agent_receive(
-        &app.auth, (stun_const_view_t){.size = (size_t)size, .data = data});
+    auto const received = stun_agent_receive(
+        agent, (stun_const_view_t){.size = (size_t)size, .data = data});
     if (received.has_value) {
       handle_event(&received.value, &app);
     }
 
-    stun_optional_auth_event_t event;
-    while ((event = stun_auth_agent_poll(&app.auth, now())).has_value) {
+    stun_optional_event_t event;
+    while ((event = stun_agent_poll(agent, now())).has_value) {
       handle_event(&event.value, &app);
     }
   }
