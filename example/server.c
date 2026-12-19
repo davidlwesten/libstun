@@ -275,7 +275,7 @@ int main(int argc, char *argv[]) {
     lookup.server = server_key;
     lookup.ctx = &app;
   }
-  stun_auth_agent_init(&app.auth, agent, lookup);
+  app.auth = (stun_auth_agent_t){.agent = agent, .lookup = lookup};
 
   for (;;) {
     socklen_t peer_length = sizeof(app.peer);

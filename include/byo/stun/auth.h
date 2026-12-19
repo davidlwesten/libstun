@@ -65,7 +65,7 @@ typedef struct stun_auth_reject {
 
 /**
  * @brief How the auth agent asks the application for credentials, see
- *        stun_auth_agent_init
+ *        stun_auth_agent_t
  *
  * An empty key means there is none, as an empty integrity_key does on the
  * stun_agent_t send calls. A null function leaves the agent without that
@@ -166,31 +166,24 @@ typedef struct stun_optional_auth_event {
 
 /**
  * @brief An agent that adds and checks short-term credentials; caller-
- *        owned, members private
+ *        owned
  *
- * Like stun_agent_t, it has no locks: calls that use the same auth agent,
- * or read its events' attributes, must not overlap.
- */
-typedef struct stun_auth_agent {
-  stun_agent_t *agent;
-  stun_auth_lookup_t lookup;
-} stun_auth_agent_t;
-
-/**
- * @brief Prepare `auth` to drive `agent` with credentials
+ * The application sets both members itself and doesn't change them while
+ * the auth agent is in use; `agent` outlives it. Like stun_agent_t, it
+ * has no locks: calls that use the same auth agent, or read its events'
+ * attributes, must not overlap.
  *
  * While an application has credentials it uses these calls instead of
  * stun_agent_request, stun_agent_receive, stun_agent_poll and the answer
  * calls, so the checks happen instead of being advised. `agent` stays
- * reachable for indications, and takes no other use.
- *
- * @param[out] auth   The auth agent to prepare
- * @param[in]  agent  The agent to wrap, which outlives `auth`
- * @param[in]  lookup How to find credentials, copied in
+ * reachable for indications only, and takes no other use.
  */
-void stun_auth_agent_init(stun_auth_agent_t *auth,
-                          stun_agent_t *agent,
-                          stun_auth_lookup_t lookup);
+typedef struct stun_auth_agent {
+  /// The agent to wrap, which outlives this one
+  stun_agent_t *agent;
+  /// How to find credentials
+  stun_auth_lookup_t lookup;
+} stun_auth_agent_t;
 
 /**
  * @brief Advance the wrapped agent and get the next event

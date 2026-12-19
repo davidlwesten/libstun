@@ -276,8 +276,7 @@ int main(int argc, char *argv[]) {
     lookup.client = client_key;
   }
 
-  stun_auth_agent_t auth;
-  stun_auth_agent_init(&auth, agent, lookup);
+  stun_auth_agent_t auth = {.agent = agent, .lookup = lookup};
 
   // the transaction and its buffer must outlive the loop until its last event
   stun_transaction_t transaction;

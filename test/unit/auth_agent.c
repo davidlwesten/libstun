@@ -112,8 +112,8 @@ static void begin(bool client_role, bool server_role) {
   stun_auth_lookup_t server_lookup = {};
   server_lookup.server = server_role ? server_key : nullptr;
 
-  stun_auth_agent_init(&client_auth, client, client_lookup);
-  stun_auth_agent_init(&server_auth, server, server_lookup);
+  client_auth = (stun_auth_agent_t){.agent = client, .lookup = client_lookup};
+  server_auth = (stun_auth_agent_t){.agent = server, .lookup = server_lookup};
 }
 
 static void end() {

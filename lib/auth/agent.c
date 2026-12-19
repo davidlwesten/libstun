@@ -199,15 +199,6 @@ static stun_optional_auth_event_t check_request(stun_auth_agent_t *auth,
   return as_request(request);
 }
 
-void stun_auth_agent_init(stun_auth_agent_t *auth,
-                          stun_agent_t *agent,
-                          stun_auth_lookup_t lookup) {
-  assert(auth);
-  assert(agent);
-
-  *auth = (stun_auth_agent_t){.agent = agent, .lookup = lookup};
-}
-
 stun_optional_auth_event_t stun_auth_agent_poll(stun_auth_agent_t *auth,
                                                 stun_time_ms_t now) {
   assert(auth);
