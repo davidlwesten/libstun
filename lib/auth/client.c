@@ -35,7 +35,7 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
     return result;
   }
 
-  result = stun_message_builder_write_all(&builder, 1, &username);
+  result = stun_message_builder_write(&builder, &username);
   if (result != STUN_RESULT_OK) {
     return result;
   }

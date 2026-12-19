@@ -1,6 +1,5 @@
 stun_add_test_executable(unit_tests
   agent.c
-  auth_agent.c
   auth_filters.c
   attribute.c
   crc32.c

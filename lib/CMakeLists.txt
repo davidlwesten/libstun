@@ -19,10 +19,8 @@ function(stun_add_library target)
       attributes/username.c
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
-      # the auth agent and the client filter build on agent.c's internals,
-      # so they may see lib/'s headers; the rest of auth/ is built only on
-      # the public API
-      auth/agent.c
+      # the client filter builds on agent.c's internals, so it may see
+      # lib/'s headers; the rest of auth/ is built only on the public API
       auth/client.c
       auth/collect.c
       auth/long_term_key.c
