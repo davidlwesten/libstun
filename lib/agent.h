@@ -31,11 +31,3 @@ stun_result_t stun_agent_send_finish(stun_agent_t *agent,
                                      stun_const_view_t integrity_key,
                                      size_t count,
                                      stun_attribute_t const attributes[]);
-
-/** @brief Put a transaction a response ended back in the agent's schedule
- *
- * The receive unlinks the transaction its response matched, touching only
- * `next`, so this lands it back where it was: its message, transaction ID
- * and schedule are as they were, and retransmission carries on.
- */
-void stun_agent_relink(stun_agent_t *agent, stun_transaction_t *transaction);
