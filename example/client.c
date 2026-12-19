@@ -148,20 +148,15 @@ typedef struct app {
   bool running;
 } app_t;
 
-// the credentials, which the request is sent with and its answer checked
+// the credential, which the request is sent under and its answer checked
 // with
-static stun_auth_credentials_t credentials;
-
-// the client role: the one transaction was signed with the password
-static stun_const_view_t
-client_key(void * /*ctx*/, stun_transaction_t const * /*transaction*/) {
-  return credentials.password;
-}
+static stun_auth_client_t client;
+static bool signed_request;
 
 // handle an event from either poll or receive
-static void handle_event(stun_auth_event_t const *event, app_t *app) {
+static void handle_event(stun_event_t const *event, app_t *app) {
   switch (event->type) {
-  case STUN_AUTH_EVENT_SEND: {
+  case STUN_EVENT_SEND: {
     auto const message = event->send.transaction->message;
     if (send(app->socket, message.data, message.size, 0) == -1) {
       // the retransmission is already scheduled
@@ -169,18 +164,23 @@ static void handle_event(stun_auth_event_t const *event, app_t *app) {
     }
     break;
   }
-  case STUN_AUTH_EVENT_RESPONSE:
-    app->exit_status =
-        print_response(&event->response.message, event->response.attributes);
+  case STUN_EVENT_RESPONSE:
+    // the credentials authenticate the answer too: one forged wholesale
+    // would look entirely normal until the check is made
+    if (signed_request &&
+        stun_auth_client_response(&client, event->response.message,
+                                  event->response.attributes) !=
+            STUN_AUTH_VERIFIED) {
+      fprintf(stderr, "the answer failed the credential check\n");
+      app->exit_status = EXIT_FAILURE;
+    } else {
+      app->exit_status =
+          print_response(&event->response.message, event->response.attributes);
+    }
     app->running = false;
     break;
-  case STUN_AUTH_EVENT_FAILURE:
-    if (event->failure.reason == STUN_AUTH_FAILURE_INTEGRITY) {
-      // a client that withstands forged answers would stun_auth_agent_resume
-      fprintf(stderr, "the answer failed the credential check\n");
-    } else {
-      fprintf(stderr, "no usable answer from the server\n");
-    }
+  case STUN_EVENT_FAILURE:
+    fprintf(stderr, "no usable answer from the server\n");
     app->running = false;
     break;
   default:
@@ -261,22 +261,14 @@ int main(int argc, char *argv[]) {
 
   // with credentials the request is signed with them, and the answer is
   // checked against them
-  stun_auth_credentials_t const *auth_credentials = nullptr;
   if (password != nullptr) {
-    credentials = (stun_auth_credentials_t){
+    client = (stun_auth_client_t){
         .username = {.size = strlen(user), .data = (uint8_t const *)user},
         .password = {.size = strlen(password),
                      .data = (uint8_t const *)password},
     };
-    auth_credentials = &credentials;
+    signed_request = true;
   }
-
-  stun_auth_lookup_t lookup = {};
-  if (password != nullptr) {
-    lookup.client = client_key;
-  }
-
-  stun_auth_agent_t auth = {.agent = agent, .lookup = lookup};
 
   // the transaction and its buffer must outlive the loop until its last event
   stun_transaction_t transaction;
@@ -286,10 +278,14 @@ int main(int argc, char *argv[]) {
       (stun_view_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       nullptr);
 
-  auto const result = stun_auth_agent_request(
-      &auth, &transaction, auth_credentials, STUN_METHOD_BINDING, 0, nullptr);
+  auto const result =
+      signed_request
+          ? stun_auth_client_request(&client, agent, &transaction,
+                                     STUN_METHOD_BINDING, 0, nullptr)
+          : stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,
+                               (stun_const_view_t){}, 0, nullptr);
   if (result != STUN_RESULT_OK) {
-    fprintf(stderr, "stun_auth_agent_request: %s\n", result_name(result));
+    fprintf(stderr, "request: %s\n", result_name(result));
     return EXIT_FAILURE;
   }
 
@@ -304,8 +300,8 @@ int main(int argc, char *argv[]) {
     static uint8_t data[1500];
     ssize_t size;
     while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
-      auto const event = stun_auth_agent_receive(
-          &auth, (stun_const_view_t){.size = (size_t)size, .data = data});
+      auto const event = stun_agent_receive(
+          agent, (stun_const_view_t){.size = (size_t)size, .data = data});
       if (event.has_value) {
         handle_event(&event.value, &app);
       }
@@ -316,8 +312,8 @@ int main(int argc, char *argv[]) {
       perror("recv");
     }
 
-    stun_optional_auth_event_t event;
-    while ((event = stun_auth_agent_poll(&auth, now())).has_value) {
+    stun_optional_event_t event;
+    while ((event = stun_agent_poll(agent, now())).has_value) {
       handle_event(&event.value, &app);
     }
   }
