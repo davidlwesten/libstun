@@ -1,0 +1,27 @@
+#include "internal.h"
+
+#include "../message.h"
+
+#include <assert.h>
+
+stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator) {
+  assert(iterator);
+
+  stun_attribute_iterator_t copy = *iterator;
+  stun_auth_found_t found = {};
+
+  for (auto next = stun_attribute_next(&copy); next.has_value;
+       next = stun_attribute_next(&copy)) {
+    if (next.value.type == STUN_ATTRIBUTE_USERNAME) {
+      if (!found.has_username) {
+        // of a repeated attribute, RFC 8489 processes the first
+        found.username = next.value.username;
+        found.has_username = true;
+      }
+    } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
+      found.integrity = next.value.message_integrity;
+    }
+  }
+
+  return found;
+}

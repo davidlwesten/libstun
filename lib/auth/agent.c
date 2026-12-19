@@ -1,38 +1,11 @@
 #include <byo/stun/auth.h>
 
-#include "agent.h"
+#include "../agent.h"
 #include "byo/stun/stun.h"
+#include "internal.h"
 #include "message.h"
 
 #include <assert.h>
-
-// What the checks read of a message, collected from a copy of the event's
-// iterator so the application's still starts at the first attribute
-typedef struct found {
-  stun_const_view_t username;
-  bool has_username;
-  stun_message_integrity_t integrity;
-} found_t;
-
-static found_t collect(stun_attribute_iterator_t const *iterator) {
-  stun_attribute_iterator_t copy = *iterator;
-  found_t found = {};
-
-  for (auto next = stun_attribute_next(&copy); next.has_value;
-       next = stun_attribute_next(&copy)) {
-    if (next.value.type == STUN_ATTRIBUTE_USERNAME) {
-      if (!found.has_username) {
-        // of a repeated attribute, RFC 8489 processes the first
-        found.username = next.value.username;
-        found.has_username = true;
-      }
-    } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
-      found.integrity = next.value.message_integrity;
-    }
-  }
-
-  return found;
-}
 
 // The events that need no checking, with their fields moved over
 
@@ -123,7 +96,8 @@ static stun_optional_auth_event_t check_response(stun_auth_agent_t *auth,
           : (stun_const_view_t){};
 
   if (key.size > 0) {
-    found_t const found = collect(event->response.attributes);
+    stun_auth_found_t const found =
+        stun_auth_collect(event->response.attributes);
 
     if (stun_message_has(&event->response.message,
                          STUN_ATTRIBUTE_MESSAGE_INTEGRITY) &&
@@ -178,7 +152,7 @@ static stun_optional_auth_event_t check_request(stun_auth_agent_t *auth,
     return as_request(request);
   }
 
-  found_t const found = collect(event->request.attributes);
+  stun_auth_found_t const found = stun_auth_collect(event->request.attributes);
 
   // a username to look up, and something to check
   if (!found.has_username ||
