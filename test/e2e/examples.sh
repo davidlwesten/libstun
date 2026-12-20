@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the example programs against each other: starts stun-server on free
 # ports and checks that stun-client and stun-nat can talk to it, with and
-# without short-term credentials.
+# without short-term and long-term credentials.
 #
 # Usage: examples.sh <stun-server> <stun-client> <stun-nat>
 
@@ -105,5 +105,39 @@ if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
   fail "stun-client without credentials succeeded"
 fi
 grep -q 400 "$err" || fail "stun-client without credentials didn't mention 400: $(cat "$err")"
+
+# a server that requires long-term credentials: the client's bare first
+# request is challenged, and the retry under the learned realm and nonce
+# is accepted
+start_server -u user -p secret -r example.org 0
+
+output=$("$CLIENT" -u user -p secret -r example.org "127.0.0.1:$port") || fail "stun-client with the right long-term credentials failed"
+case $output in
+"127.0.0.1:"*) ;;
+*) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
+esac
+
+# a wrong password: the challenge is learned and the retry signed under
+# it, but the same realm comes back refused, which is the end of the
+# road, and the client says so rather than retrying forever
+if "$CLIENT" -u user -p wrong -r example.org "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client with a wrong long-term password succeeded"
+fi
+grep -q refused "$err" || fail "stun-client with a wrong long-term password didn't report the refusal: $(cat "$err")"
+
+# credentials for another realm: the challenge names example.org, which
+# isn't the realm the client was told its credentials are for, and it
+# fails there rather than signing under a stranger's realm
+if "$CLIENT" -u user -p secret -r other.org "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client with the wrong realm succeeded"
+fi
+grep -q "isn't the" "$err" || fail "stun-client with the wrong realm didn't say the realms differed: $(cat "$err")"
+
+# without credentials a long-term server just keeps challenging: the
+# unsigned answer to the bare request comes back as a 401
+if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client without credentials succeeded against a long-term server"
+fi
+grep -q 401 "$err" || fail "stun-client without credentials didn't mention 401: $(cat "$err")"
 
 exit 0

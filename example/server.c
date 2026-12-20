@@ -5,6 +5,7 @@
 //   stun-server
 //   stun-server 34780
 //   stun-server -u user -p password
+//   stun-server -u user -p password -r example.org
 
 #include <byo/stun/auth.h>
 #include <byo/stun/stun.h>
@@ -58,6 +59,13 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
   return true;
 }
 
+static stun_const_view_t view_of(char const *text) {
+  return (stun_const_view_t){
+      .size = strlen(text),
+      .data = (uint8_t const *)text,
+  };
+}
+
 typedef struct app {
   stun_agent_t *agent;
   int socket;
@@ -72,13 +80,26 @@ typedef struct app {
   /// the password requests are checked with and answers signed by, null
   /// without credentials
   char const *password;
+  /// the REALM to challenge under, which switches the credentials from
+  /// short-term to long-term; null without
+  char const *realm;
+  /// the random bytes the challenge nonces are keyed with, drawn at
+  /// startup, unused without a realm
+  uint8_t nonce_secret[32];
+  /// the long-term key derived for the username, kept while its answer
+  /// is built
+  uint8_t long_term_key[STUN_LONG_TERM_KEY_SIZE];
 } app_t;
 
 static void usage(char const *program) {
-  fprintf(stderr, "usage: %s [-u user -p password] [port]\n", program);
+  fprintf(stderr, "usage: %s [-u user -p password [-r realm]] [port]\n",
+          program);
   fprintf(stderr,
           "       the password is used as given, so it must already be\n"
-          "       OpaqueString-prepared, which ASCII passwords are\n");
+          "       OpaqueString-prepared, which ASCII passwords are\n"
+          "       with a realm, credentials are long-term: requests get\n"
+          "       challenged until they carry the realm, a nonce of\n"
+          "       this server's, and a signature under all three\n");
 }
 
 // the key for a username: the password given on the command line, for
@@ -106,11 +127,46 @@ static void handle_event(stun_event_t const *event, app_t *app) {
         (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
         &app->peer);
 
-    // with a password this is the server role: a request answers only
-    // once its MESSAGE-INTEGRITY checks under its own USERNAME, and one
-    // that doesn't gets an unsigned 400 or 401
+    // with credentials this is the server role, long-term under a realm
+    // and short-term without: a request answers only once it checks, and
+    // one that doesn't gets an unsigned answer of its own
     stun_const_view_t key = {};
-    if (app->password != nullptr) {
+    if (app->password != nullptr && app->realm != nullptr) {
+      stun_auth_long_term_server_t const long_term = {
+          .realm = view_of(app->realm),
+          .secret = (stun_const_view_t){.size = sizeof(app->nonce_secret),
+                                        .data = app->nonce_secret},
+          .lifetime = 60000,
+      };
+
+      stun_time_ms_t const current = now();
+      stun_const_view_t name = {};
+      if (stun_auth_long_term_username(event->request.attributes, &name) &&
+          name.size == strlen(app->username) &&
+          memcmp(name.data, app->username, name.size) == 0) {
+        // an empty password gives no key: leaving it empty lets the
+        // check answer for one that matches nothing
+        if (stun_long_term_key(name, long_term.realm, view_of(app->password),
+                               app->long_term_key) == STUN_RESULT_OK) {
+          key = (stun_const_view_t){.size = sizeof(app->long_term_key),
+                                    .data = app->long_term_key};
+        }
+      }
+
+      stun_auth_verdict_t const verdict =
+          stun_auth_long_term_check(&long_term, event->request.message,
+                                    event->request.attributes, key, current);
+      if (verdict != STUN_AUTH_ACCEPTED) {
+        auto const result = stun_auth_long_term_reject(
+            &long_term, app->agent, &app->transaction, &event->request.message,
+            verdict, current);
+        if (result != STUN_RESULT_OK) {
+          fprintf(stderr, "stun_auth_long_term_reject: %s\n",
+                  result_name(result));
+        }
+        break;
+      }
+    } else if (app->password != nullptr) {
       stun_const_view_t name = {};
       bool known = stun_auth_request_username(event->request.message,
                                               event->request.attributes, &name);
@@ -187,8 +243,9 @@ static void handle_event(stun_event_t const *event, app_t *app) {
 int main(int argc, char *argv[]) {
   char const *user = nullptr;
   char const *password = nullptr;
+  char const *realm = nullptr;
   int opt;
-  while ((opt = getopt(argc, argv, "u:p:")) != -1) {
+  while ((opt = getopt(argc, argv, "u:p:r:")) != -1) {
     switch (opt) {
     case 'u':
       user = optarg;
@@ -196,13 +253,17 @@ int main(int argc, char *argv[]) {
     case 'p':
       password = optarg;
       break;
+    case 'r':
+      realm = optarg;
+      break;
     default:
       usage(argv[0]);
       return EXIT_FAILURE;
     }
   }
 
-  if ((user == nullptr) != (password == nullptr)) {
+  if ((user == nullptr) != (password == nullptr) ||
+      (realm != nullptr && password == nullptr)) {
     usage(argv[0]);
     return EXIT_FAILURE;
   }
@@ -275,7 +336,18 @@ int main(int argc, char *argv[]) {
       .socket = fd,
       .username = user,
       .password = password,
+      .realm = realm,
   };
+
+  // the challenge nonces are keyed with random bytes of their own, never
+  // with the password: every 401 hands out an HMAC under the secret to
+  // anyone who asks. Drawing them fresh each start costs the nonces the
+  // old process handed out, and their bearers just get challenged again
+  if (realm != nullptr &&
+      !fill(nullptr, sizeof(app.nonce_secret), app.nonce_secret)) {
+    fprintf(stderr, "getrandom: %s\n", strerror(errno));
+    return EXIT_FAILURE;
+  }
 
   for (;;) {
     socklen_t peer_length = sizeof(app.peer);

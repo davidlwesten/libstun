@@ -146,12 +146,37 @@ typedef struct app {
   int socket;
   int exit_status;
   bool running;
+  stun_agent_t *agent;
+  /// the transaction and its buffer, re-sent from when a challenge
+  /// teaches the client to try again
+  stun_transaction_t *transaction;
+  uint8_t *buffer;
+  size_t buffer_size;
+  /// the realm the credentials are for, null without long-term mode
+  char const *realm;
+  /// challenges answered with a retry so far
+  int retries;
 } app_t;
 
 // the credential, which the request is sent under and its answer checked
 // with
 static stun_auth_client_t client;
 static bool signed_request;
+
+// the long-term credential under a realm, when one was given: the realm
+// and nonce start unknown and come from the first 401
+static stun_auth_long_term_client_t long_term_client;
+static bool long_term_mode;
+static uint8_t realm_buffer[763];
+static uint8_t nonce_buffer[763];
+
+// a challenged request comes back: the challenge is stored, and the
+// retry is what it asked for. The library ends a refused exchange on
+// its own — the same realm twice says no more — but a server that
+// keeps handing out fresh stale nonces keeps teaching forever, so the
+// example counts the retries itself: a handful is a server that won't
+// stop
+static constexpr int MAX_RETRIES = 5;
 
 // handle an event from either poll or receive
 static void handle_event(stun_event_t const *event, app_t *app) {
@@ -165,6 +190,75 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_RESPONSE:
+    if (long_term_mode) {
+      auto const verdict = stun_auth_long_term_client_response(
+          &long_term_client, app->transaction, event->response.message,
+          event->response.attributes);
+
+      if (verdict == STUN_AUTH_RETRY) {
+        // -r names the realm these credentials are for: a challenge
+        // under another realm is none to answer, and signing under it
+        // would spend the password on a stranger
+        size_t const wanted = strlen(app->realm);
+        if (long_term_client.realm_size != wanted ||
+            memcmp(realm_buffer, app->realm, wanted) != 0) {
+          fprintf(stderr,
+                  "the server challenged under realm %.*s, which isn't the\n"
+                  "realm these credentials are for\n",
+                  (int)long_term_client.realm_size, (char const *)realm_buffer);
+          app->exit_status = EXIT_FAILURE;
+          app->running = false;
+          break;
+        }
+
+        if (app->retries >= MAX_RETRIES) {
+          fprintf(stderr, "the server kept sending challenges\n");
+          app->exit_status = EXIT_FAILURE;
+          app->running = false;
+          break;
+        }
+
+        app->retries += 1;
+        stun_transaction_init(
+            app->transaction,
+            (stun_view_t){.size = app->buffer_size, .data = app->buffer},
+            nullptr);
+        auto const result = stun_auth_long_term_client_request(
+            &long_term_client, app->agent, app->transaction,
+            STUN_METHOD_BINDING, 0, nullptr);
+        if (result != STUN_RESULT_OK) {
+          fprintf(stderr, "request: %s\n", result_name(result));
+          app->exit_status = EXIT_FAILURE;
+          app->running = false;
+        }
+        break;
+      }
+
+      switch (verdict) {
+      case STUN_AUTH_VERIFIED:
+        app->exit_status = print_response(&event->response.message,
+                                          event->response.attributes);
+        break;
+      case STUN_AUTH_BAD_REQUEST:
+        fprintf(stderr, "the server called our request malformed (400)\n");
+        app->exit_status = EXIT_FAILURE;
+        break;
+      case STUN_AUTH_UNAUTHENTICATED:
+        fprintf(stderr, "the server refused our credentials\n");
+        app->exit_status = EXIT_FAILURE;
+        break;
+      case STUN_AUTH_NO_SPACE:
+        fprintf(stderr, "the server's realm or nonce is too big to store\n");
+        app->exit_status = EXIT_FAILURE;
+        break;
+      default:
+        fprintf(stderr, "the answer failed the credential check\n");
+        app->exit_status = EXIT_FAILURE;
+        break;
+      }
+      app->running = false;
+      break;
+    }
     // the credentials authenticate the answer too: one forged wholesale
     // would look entirely normal until the check is made
     if (signed_request &&
@@ -209,21 +303,28 @@ static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
 //   stun-client 192.0.2.1:3478
 //   stun-client '[2001:db8::1]:3478'
 //   stun-client -u user -p password stun.example.org
+//   stun-client -u user -p password -r example.org stun.example.org
 
 static void usage(char const *program) {
-  fprintf(stderr, "usage: %s [-u user -p password] <server>\n", program);
+  fprintf(stderr, "usage: %s [-u user -p password [-r realm]] <server>\n",
+          program);
   fprintf(stderr,
           "       server is host[:port] or [host][:port], port 3478 by "
           "default\n"
           "       the password is used as given, so it must already be\n"
-          "       OpaqueString-prepared, which ASCII passwords are\n");
+          "       OpaqueString-prepared, which ASCII passwords are\n"
+          "       with a realm, credentials are long-term: the first\n"
+          "       request goes out bare and the server's 401 says what\n"
+          "       to authenticate under; the credentials are for that\n"
+          "       realm, and a challenge naming another fails\n");
 }
 
 int main(int argc, char *argv[]) {
   char const *user = nullptr;
   char const *password = nullptr;
+  char const *realm = nullptr;
   int opt;
-  while ((opt = getopt(argc, argv, "u:p:")) != -1) {
+  while ((opt = getopt(argc, argv, "u:p:r:")) != -1) {
     switch (opt) {
     case 'u':
       user = optarg;
@@ -231,13 +332,17 @@ int main(int argc, char *argv[]) {
     case 'p':
       password = optarg;
       break;
+    case 'r':
+      realm = optarg;
+      break;
     default:
       usage(argv[0]);
       return EXIT_FAILURE;
     }
   }
 
-  if ((user == nullptr) != (password == nullptr)) {
+  if ((user == nullptr) != (password == nullptr) ||
+      (realm != nullptr && password == nullptr)) {
     usage(argv[0]);
     return EXIT_FAILURE;
   }
@@ -260,7 +365,8 @@ int main(int argc, char *argv[]) {
   }
 
   // with credentials the request is signed with them, and the answer is
-  // checked against them
+  // checked against them; under a realm they're long-term instead, and
+  // the first request goes out bare to learn the realm and nonce
   if (password != nullptr) {
     client = (stun_auth_client_t){
         .username = {.size = strlen(user), .data = (uint8_t const *)user},
@@ -268,6 +374,18 @@ int main(int argc, char *argv[]) {
                      .data = (uint8_t const *)password},
     };
     signed_request = true;
+  }
+
+  if (realm != nullptr) {
+    long_term_client = (stun_auth_long_term_client_t){
+        .username = {.size = strlen(user), .data = (uint8_t const *)user},
+        .password = {.size = strlen(password),
+                     .data = (uint8_t const *)password},
+        .realm = {.size = sizeof(realm_buffer), .data = realm_buffer},
+        .nonce = {.size = sizeof(nonce_buffer), .data = nonce_buffer},
+    };
+    long_term_mode = true;
+    signed_request = false;
   }
 
   // the transaction and its buffer must outlive the loop until its last event
@@ -278,8 +396,12 @@ int main(int argc, char *argv[]) {
       (stun_view_t){.size = sizeof(buffer_bytes), .data = buffer_bytes},
       nullptr);
 
-  auto const result =
-      signed_request
+  stun_result_t const result =
+      long_term_mode
+          ? stun_auth_long_term_client_request(&long_term_client, agent,
+                                               &transaction,
+                                               STUN_METHOD_BINDING, 0, nullptr)
+      : signed_request
           ? stun_auth_client_request(&client, agent, &transaction,
                                      STUN_METHOD_BINDING, 0, nullptr)
           : stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,
@@ -293,6 +415,11 @@ int main(int argc, char *argv[]) {
       .socket = fd,
       .exit_status = EXIT_FAILURE,
       .running = true,
+      .agent = agent,
+      .transaction = &transaction,
+      .buffer = buffer_bytes,
+      .buffer_size = sizeof(buffer_bytes),
+      .realm = realm,
   };
   while (app.running) {
     wait_readable(fd, stun_agent_deadline(agent));
