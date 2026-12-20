@@ -4,7 +4,9 @@
 
 #include <assert.h>
 
-bool stun_auth_request_username(stun_message_t message,
+// the checks read the walk of `attributes`, never the message's header
+// bit: the walk is what was actually parsed, and all of it
+bool stun_auth_request_username([[maybe_unused]] stun_message_t message,
                                 stun_attribute_iterator_t const *attributes,
                                 stun_const_view_t *username) {
   assert(attributes);
@@ -13,8 +15,7 @@ bool stun_auth_request_username(stun_message_t message,
   stun_auth_found_t const found = stun_auth_collect(attributes);
 
   // a username to look a key up under, and something to check with it
-  if (!found.has_username ||
-      !stun_message_has(&message, STUN_ATTRIBUTE_MESSAGE_INTEGRITY)) {
+  if (!found.has_username || !found.has_integrity) {
     return false;
   }
 
@@ -22,7 +23,7 @@ bool stun_auth_request_username(stun_message_t message,
   return true;
 }
 
-bool stun_auth_request_check(stun_message_t message,
+bool stun_auth_request_check([[maybe_unused]] stun_message_t message,
                              stun_attribute_iterator_t const *attributes,
                              stun_const_view_t key) {
   assert(attributes);
@@ -34,8 +35,7 @@ bool stun_auth_request_check(stun_message_t message,
 
   stun_auth_found_t const found = stun_auth_collect(attributes);
 
-  return stun_message_has(&message, STUN_ATTRIBUTE_MESSAGE_INTEGRITY) &&
-         stun_integrity_check(&found.integrity, key);
+  return found.has_integrity && stun_integrity_check(&found.integrity, key);
 }
 
 stun_result_t stun_auth_server_reject(stun_agent_t *agent,

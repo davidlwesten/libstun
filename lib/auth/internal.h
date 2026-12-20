@@ -2,15 +2,16 @@
 
 #include <byo/stun/stun.h>
 
-// What the credential checks read of a message, collected from a copy of
-// the caller's iterator so the caller's own walk still starts at the
-// first attribute
+// What the credential checks read of a message. The iterator must not
+// have been walked yet; the collection walks its own copy and leaves
+// the caller's where it was
 typedef struct stun_auth_found {
   /// The first USERNAME, when there was one
   stun_const_view_t username;
   bool has_username;
   /// The MESSAGE-INTEGRITY, when there was one
   stun_message_integrity_t integrity;
+  bool has_integrity;
 } stun_auth_found_t;
 
 /** @brief Read USERNAME and MESSAGE-INTEGRITY off an attribute walk */

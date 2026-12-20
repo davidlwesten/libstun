@@ -687,6 +687,54 @@ static void test_client_request_limits() {
   end();
 }
 
+// an iterator walked to the end has nothing left to collect, and what
+// the message carries on its own says nothing about what the checks
+// were given to read
+static void test_walked_request_checks_nothing() {
+  begin();
+
+  send_user_request();
+
+  auto const request = server_receive_request(request_size, request_wire);
+  stun_attribute_iterator_t walked = *request.request.attributes;
+  while (stun_attribute_next(&walked).has_value) {
+  }
+
+  stun_const_view_t name;
+  TEST_ASSERT_FALSE(
+      stun_auth_request_username(request.request.message, &walked, &name));
+  TEST_ASSERT_FALSE(
+      stun_auth_request_check(request.request.message, &walked, PASSWORD));
+
+  end();
+}
+
+static void test_walked_response_checks_nothing() {
+  begin();
+
+  send_user_request();
+
+  auto const request = server_receive_request(request_size, request_wire);
+  stun_const_view_t const key = accept(request);
+
+  answer_success(&request.request.message, key);
+
+  auto const response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+
+  stun_attribute_iterator_t walked = *response.response.attributes;
+  while (stun_attribute_next(&walked).has_value) {
+  }
+
+  // the answer was signed and came back, but with nothing collected
+  // there is no HMAC to check, and that is INTEGRITY rather than a crash
+  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+                    stun_auth_client_response(
+                        &user_client, response.response.message, &walked));
+
+  end();
+}
+
 void auth_filter_tests() {
   RUN_TEST(test_signed_request_verified);
   RUN_TEST(test_wrong_password_not_verified);
@@ -702,4 +750,6 @@ void auth_filter_tests() {
   RUN_TEST(test_reject_unsigned_error);
   RUN_TEST(test_client_and_server_one_agent);
   RUN_TEST(test_client_request_limits);
+  RUN_TEST(test_walked_request_checks_nothing);
+  RUN_TEST(test_walked_response_checks_nothing);
 }

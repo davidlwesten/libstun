@@ -46,7 +46,7 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
 
 stun_auth_verdict_t
 stun_auth_client_response(stun_auth_client_t const *client,
-                          stun_message_t message,
+                          [[maybe_unused]] stun_message_t message,
                           stun_attribute_iterator_t const *attributes) {
   assert(client);
   assert(attributes);
@@ -59,7 +59,7 @@ stun_auth_client_response(stun_auth_client_t const *client,
 
   stun_auth_found_t const found = stun_auth_collect(attributes);
 
-  if (!stun_message_has(&message, STUN_ATTRIBUTE_MESSAGE_INTEGRITY) ||
+  if (!found.has_integrity ||
       !stun_integrity_check(&found.integrity, client->password)) {
     return STUN_AUTH_INTEGRITY;
   }

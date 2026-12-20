@@ -100,8 +100,7 @@ typedef enum stun_auth_verdict {
  *
  * @param[in] client     The client whose request this answers
  * @param[in] message    The response, from its event
- * @param[in] attributes Its attributes, from its event; this walks a copy,
- *                       so the caller's walk still starts at the first
+ * @param[in] attributes Its attributes, from its event, not walked yet
  *
  * @returns STUN_AUTH_VERIFIED or STUN_AUTH_INTEGRITY
  */
@@ -119,8 +118,7 @@ stun_auth_client_response(stun_auth_client_t const *client,
  * 400, through stun_auth_server_reject.
  *
  * @param[in]  message    The request, from its event
- * @param[in]  attributes Its attributes, from its event; this walks a copy,
- *                        so the caller's walk still starts at the first
+ * @param[in]  attributes Its attributes, from its event, not walked yet
  * @param[out] username   The first USERNAME, borrowed from the datagram
  *                        for as long as the event's attributes are
  *
@@ -142,8 +140,7 @@ stun_auth_request_username(stun_message_t message,
  * stun_agent_error_response.
  *
  * @param[in] message    The request, from its event
- * @param[in] attributes Its attributes, from its event; this walks a copy,
- *                       so the caller's walk still starts at the first
+ * @param[in] attributes Its attributes, from its event, not walked yet
  * @param[in] key        The looked-up key, empty when the username has none
  *
  * @returns Whether the request is authenticated

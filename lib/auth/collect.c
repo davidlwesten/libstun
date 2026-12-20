@@ -20,6 +20,7 @@ stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator) {
       }
     } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
       found.integrity = next.value.message_integrity;
+      found.has_integrity = true;
     }
   }
 
