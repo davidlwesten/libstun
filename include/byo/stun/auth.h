@@ -92,11 +92,18 @@ typedef enum stun_auth_verdict {
   /// with it: answer it 400
   STUN_AUTH_BAD_REQUEST,
   /// Nothing authenticated it: the request a long-term server answers
-  /// with a 401 challenge
+  /// with a 401 challenge; a client's 401 that taught it nothing new,
+  /// realm and nonce unchanged, or one with neither to retry under
   STUN_AUTH_UNAUTHENTICATED,
   /// Its NONCE isn't one made for the server's secret, or has expired:
   /// answer it 438
   STUN_AUTH_STALE_NONCE,
+  /// A challenge taught the client something it didn't have: send again,
+  /// with the attributes the first request would have carried
+  STUN_AUTH_RETRY,
+  /// A learned realm or nonce didn't fit the buffer lent for it, and
+  /// nothing was learned
+  STUN_AUTH_NO_SPACE,
 } stun_auth_verdict_t;
 
 /**
@@ -306,6 +313,130 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
                            stun_message_t const *message,
                            stun_auth_verdict_t outcome,
                            stun_time_ms_t now);
+
+/**
+ * @brief One set of long-term client credentials, and what the server's
+ *        challenges have taught it
+ *
+ * The application fills in the username and password and lends the two
+ * buffers, capacity and all; the stored lengths say how much of each a
+ * challenge has filled, and zero of both means nothing has been learned
+ * yet: the first request goes out bare until a 401 says what to
+ * authenticate under. Nothing else is kept: every signed request
+ * derives its key again, so a password the user fixes mid-retry is in
+ * the next request, and every answer is checked against the key its own
+ * request's credentials and the password give — not against whatever
+ * other requests have taught the client since.
+ */
+typedef struct stun_auth_long_term_client {
+  /// Who it authenticates as
+  stun_const_view_t username;
+  /// The password the key is derived from, with the learned realm
+  stun_const_view_t password;
+  /// The buffer for the learned REALM, its capacity; the contents are
+  /// the library's while the client lives
+  stun_view_t realm;
+  /// The buffer for the learned NONCE, same terms
+  stun_view_t nonce;
+  /// How much of each buffer a challenge filled; 0 is nothing learned
+  size_t realm_size;
+  size_t nonce_size;
+} stun_auth_long_term_client_t;
+
+/**
+ * @brief Send a request with long-term credentials, or bare until the
+ *        server has said what they're under
+ *
+ * With nothing learned the request goes out unsigned, so its 401 can
+ * teach the realm and nonce. With them the request carries USERNAME,
+ * the learned REALM and NONCE, then the caller's attributes, signed
+ * with stun_long_term_key(username, realm, password) — of each of the
+ * three attributes the first is what a server processes, so the
+ * caller's own are along for the ride.
+ *
+ * @param[in]     client      The credentials and what's been learned
+ * @param[in]     agent       The agent to send through
+ * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in]     method      The request's method
+ * @param[in]     count       How many attributes, 0 with `attributes` null
+ * @param[in]     attributes  The caller's attributes, after the credentials
+ *
+ * @returns STUN_RESULT_OK, or
+ *          - STUN_RESULT_INVALID: the password is empty, which could sign
+ *            nothing worth checking; the request goes nowhere, bare
+ *            included
+ *          - as stun_agent_request otherwise
+ */
+STUN_NODISCARD stun_result_t
+stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
+                                   stun_agent_t *agent,
+                                   stun_transaction_t *transaction,
+                                   stun_method_type_t method,
+                                   size_t count,
+                                   stun_attribute_t const attributes[]);
+
+/**
+ * @brief What a response means to a long-term client
+ *
+ * A 401 or 438 is a challenge: its REALM and NONCE are stored, for the
+ * application to send again — on a fresh transaction, with the
+ * attributes the first request would have carried. A 401 retries only
+ * when what the request authenticated under changed, and the realm is
+ * all of it a 401 can show: one to a bare request always retries, and
+ * one whose REALM differs from the REALM the request carried does; one
+ * answering a signed request with the very realm it already named is
+ * that request refused, whatever its nonce says — the nonce is salted,
+ * so a fresh one proves nothing — and UNAUTHENTICATED, not a second
+ * try. A 438 retries unless its NONCE is the one the request in the
+ * transaction's buffer carried: the same nonce, answered again, earns
+ * the same refusal, UNAUTHENTICATED with nothing stored. A challenge
+ * whose REALM or NONCE is missing, empty included, has nothing to learn
+ * and says UNAUTHENTICATED, storing nothing.
+ *
+ * Any other response is checked against the credentials its own request
+ * carried, read from the transaction's buffer rather than from what the
+ * client has learned since: a request that went out without
+ * MESSAGE-INTEGRITY has nothing to check the answer with, INTEGRITY;
+ * one that was signed checks with stun_long_term_key over its USERNAME,
+ * its REALM and the client's password, VERIFIED or INTEGRITY. A 400 is
+ * the server calling the request malformed: BAD_REQUEST, nothing to
+ * learn from it.
+ *
+ * RETRYs are not counted or capped here: a server that keeps handing
+ * out fresh stale nonces keeps the exchange going, and an application
+ * that wants a bound counts the RETRYs itself.
+ *
+ * A challenge's realm is taken as sent: an application that knows the
+ * realm it expects compares it with the client's realm before sending
+ * again.
+ *
+ * UNAUTHENTICATED, BAD_REQUEST and INTEGRITY come from answers that
+ * aren't authenticated, so a forged one can end a working request; as
+ * with stun_auth_client_response, the application may put it back in
+ * flight with stun_agent_resume over an unreliable transport.
+ *
+ * @param[in]     client      The credentials and what's been learned;
+ *                            this stores what a challenge teaches
+ * @param[in]     transaction The transaction the request went out on; its
+ *                            buffer says what that request carried, so the
+ *                            transaction hasn't been reused yet
+ * @param[in]     message     The response, from its event
+ * @param[in]     attributes  The response's attributes, from its event,
+ *                            not walked yet
+ *
+ * @returns STUN_AUTH_RETRY, having stored the challenge's realm and
+ *          nonce, STUN_AUTH_NO_SPACE when one of them doesn't fit the
+ *          buffer lent for it and nothing was stored,
+ *          STUN_AUTH_BAD_REQUEST for a 400, STUN_AUTH_UNAUTHENTICATED
+ *          for a challenge with nothing new or nothing to learn, or
+ *          STUN_AUTH_VERIFIED / STUN_AUTH_INTEGRITY for a response
+ *          that checks or doesn't
+ */
+STUN_NODISCARD stun_auth_verdict_t stun_auth_long_term_client_response(
+    stun_auth_long_term_client_t *client,
+    stun_transaction_t const *transaction,
+    stun_message_t message,
+    stun_attribute_iterator_t const *attributes);
 
 #ifdef __cplusplus
 }

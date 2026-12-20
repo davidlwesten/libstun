@@ -1,0 +1,886 @@
+// The long-term client: a bare first request, what challenges teach it,
+// and which answers it takes as proof
+
+#include <unity.h>
+
+#include <byo/stun/auth.h>
+
+#include <string.h>
+
+#include "message.h"
+#include "nonce.h"
+#include "runner.h"
+
+static stun_agent_t *client_agent;
+static stun_agent_t *server_agent;
+
+// the client's transactions, and the buffers each request is built in
+static stun_transaction_t first;
+static uint8_t first_bytes[256];
+static stun_transaction_t second;
+static uint8_t second_bytes[256];
+
+// the server's answer transactions
+static stun_transaction_t answer;
+static uint8_t answer_bytes[256];
+
+// the datagrams "on the wire": events borrow from them until the next
+// receive on their agent
+static uint8_t request_wire[512];
+static size_t request_size;
+static uint8_t answer_wire[512];
+static size_t answer_size;
+
+static stun_message_t last_request;
+
+static stun_const_view_t const REALM = {
+    .size = 11,
+    .data = (uint8_t const *)"example.org",
+};
+
+static stun_const_view_t const SECRET = {
+    .size = 12,
+    .data = (uint8_t const *)"nonce secret",
+};
+
+static stun_time_ms_t const NOW = 1000;
+static stun_time_ms_t const LIFETIME = 60000;
+
+static stun_auth_long_term_server_t const LONG_TERM = {
+    .realm = REALM,
+    .secret = SECRET,
+    .lifetime = LIFETIME,
+};
+
+static stun_const_view_t const USER = {.size = 4,
+                                       .data = (uint8_t const *)"user"};
+static stun_const_view_t const PASSWORD = {
+    .size = 8,
+    .data = (uint8_t const *)"password",
+};
+
+static stun_const_view_t const WRONG = {
+    .size = 5,
+    .data = (uint8_t const *)"wrong",
+};
+
+static stun_const_view_t const OTHER = {
+    .size = 17,
+    .data = (uint8_t const *)"other.example.org",
+};
+
+static stun_const_view_t const SOFTWARE = {
+    .size = 9,
+    .data = (uint8_t const *)"byo-stun1",
+};
+
+// a counter, so every transaction ID and every salt differs
+static uint8_t next_random;
+
+static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
+  for (size_t i = 0; i < size; ++i) {
+    data[i] = next_random++;
+  }
+
+  return true;
+}
+
+static stun_rng_t const RNG = {.fill = fill};
+
+static void begin() {
+  next_random = 0;
+  client_agent = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
+  server_agent = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
+  TEST_ASSERT_NOT_NULL(client_agent);
+  TEST_ASSERT_NOT_NULL(server_agent);
+}
+
+static void end() {
+  stun_agent_end(client_agent);
+  stun_agent_end(server_agent);
+}
+
+static void init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
+  stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes}, nullptr);
+}
+
+// the first SEND of `transaction` on `from`, copied onto a wire
+static void send_to_wire(stun_agent_t *from,
+                         stun_transaction_t *transaction,
+                         uint8_t wire[],
+                         size_t *size) {
+  auto const event = stun_agent_poll(from, NOW);
+  TEST_ASSERT_TRUE(event.has_value);
+  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.value.type);
+  TEST_ASSERT_EQUAL_PTR(transaction, event.value.send.transaction);
+
+  memcpy(wire, transaction->message.data, transaction->message.size);
+  *size = transaction->message.size;
+}
+
+static stun_event_t server_receive_from(uint8_t const wire[], size_t size) {
+  auto const received = stun_agent_receive(
+      server_agent, (stun_const_view_t){.size = size, .data = wire});
+  TEST_ASSERT_TRUE(received.has_value);
+  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, received.value.type);
+  last_request = received.value.request.message;
+  return received.value;
+}
+
+static stun_event_t server_receive() {
+  return server_receive_from(request_wire, request_size);
+}
+
+// whatever the server has queued as an answer, received back on the
+// client as a response to what it sent
+static stun_event_t client_receive_from(uint8_t const wire[], size_t size) {
+  auto const received = stun_agent_receive(
+      client_agent, (stun_const_view_t){.size = size, .data = wire});
+  TEST_ASSERT_TRUE(received.has_value);
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, received.value.type);
+  return received.value;
+}
+
+static stun_event_t client_receive() {
+  send_to_wire(server_agent, &answer, answer_wire, &answer_size);
+  return client_receive_from(answer_wire, answer_size);
+}
+
+static stun_const_view_t const EMPTY = {.size = 0, .data = nullptr};
+
+static uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
+
+static stun_const_view_t key_for(stun_const_view_t name,
+                                 stun_const_view_t realm,
+                                 stun_const_view_t password) {
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_long_term_key(name, realm, password, key_bytes));
+  return (stun_const_view_t){.size = sizeof(key_bytes), .data = key_bytes};
+}
+
+static stun_const_view_t make_nonce(uint8_t bytes[STUN_AUTH_NONCE_SIZE],
+                                    stun_const_view_t secret,
+                                    stun_time_ms_t expiry) {
+  stun_view_t out = {.size = STUN_AUTH_NONCE_SIZE, .data = bytes};
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_nonce_make(secret, expiry, RNG, out));
+  return (stun_const_view_t){.size = STUN_AUTH_NONCE_SIZE, .data = bytes};
+}
+
+// the server's side of a request it was answered with an error: the
+// check's verdict turned into the reject
+static void server_reject(stun_auth_verdict_t outcome) {
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_reject(
+                                        &LONG_TERM, server_agent, &answer,
+                                        &last_request, outcome, NOW));
+}
+
+// the server's side of a request it accepts: a signed success
+static void server_succeed() {
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_agent_success_response(server_agent, &answer, &last_request,
+                                  key_for(USER, REALM, PASSWORD), 0, nullptr));
+}
+
+// the first exchange over which the client learns the realm and nonce
+static void learn(stun_auth_long_term_client_t *client,
+                  stun_transaction_t *transaction) {
+  init(transaction, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        client, client_agent, transaction,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, transaction, request_wire, &request_size);
+
+  server_receive();
+  server_reject(STUN_AUTH_UNAUTHENTICATED);
+
+  auto const challenge = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        client, transaction, challenge.response.message,
+                        challenge.response.attributes));
+}
+
+static uint8_t realm_buf[64];
+static uint8_t nonce_buf[STUN_AUTH_NONCE_SIZE];
+
+static stun_auth_long_term_client_t make_client() {
+  stun_auth_long_term_client_t client = {
+      .username = USER,
+      .password = PASSWORD,
+      .realm = {.size = sizeof(realm_buf), .data = realm_buf},
+      .nonce = {.size = sizeof(nonce_buf), .data = nonce_buf},
+  };
+  memset(realm_buf, 0, sizeof(realm_buf));
+  memset(nonce_buf, 0, sizeof(nonce_buf));
+  return client;
+}
+
+static void test_long_term_handshake() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+
+  // the first request goes out bare, so the 401 has something to teach
+  init(&first, first_bytes, sizeof(first_bytes));
+  stun_attribute_t const software = {
+      .type = STUN_ATTRIBUTE_SOFTWARE,
+      .software = SOFTWARE,
+  };
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 1, &software));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+
+  auto const bare = server_receive();
+  TEST_ASSERT_FALSE(stun_message_has(&bare.request.message,
+                                     STUN_ATTRIBUTE_MESSAGE_INTEGRITY));
+  TEST_ASSERT_FALSE(
+      stun_message_has(&bare.request.message, STUN_ATTRIBUTE_USERNAME));
+  TEST_ASSERT_TRUE(
+      stun_message_has(&bare.request.message, STUN_ATTRIBUTE_SOFTWARE));
+
+  server_reject(STUN_AUTH_UNAUTHENTICATED);
+
+  auto const challenge = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        &client, &first, challenge.response.message,
+                        challenge.response.attributes));
+  TEST_ASSERT_EQUAL(REALM.size, client.realm_size);
+  TEST_ASSERT_EQUAL_MEMORY(REALM.data, realm_buf, REALM.size);
+  TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
+
+  // the retry carries the credentials and the caller's attributes, and
+  // signs with the derived key
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 1, &software));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+
+  auto const signed_request = server_receive();
+  TEST_ASSERT_TRUE(stun_message_has(&signed_request.request.message,
+                                    STUN_ATTRIBUTE_USERNAME));
+  TEST_ASSERT_TRUE(
+      stun_message_has(&signed_request.request.message, STUN_ATTRIBUTE_REALM));
+  TEST_ASSERT_TRUE(
+      stun_message_has(&signed_request.request.message, STUN_ATTRIBUTE_NONCE));
+  TEST_ASSERT_TRUE(stun_message_has(&signed_request.request.message,
+                                    STUN_ATTRIBUTE_SOFTWARE));
+
+  stun_const_view_t name = EMPTY;
+  TEST_ASSERT_TRUE(
+      stun_auth_long_term_username(signed_request.request.attributes, &name));
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_ACCEPTED,
+      stun_auth_long_term_check(&LONG_TERM, signed_request.request.message,
+                                signed_request.request.attributes,
+                                key_for(USER, REALM, PASSWORD), NOW));
+
+  server_succeed();
+
+  auto const success = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_long_term_client_response(
+                        &client, &first, success.response.message,
+                        success.response.attributes));
+
+  end();
+}
+
+static void test_long_term_challenge_unchanged() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  learn(&client, &first);
+
+  uint8_t before[STUN_AUTH_NONCE_SIZE];
+  memcpy(before, nonce_buf, sizeof(before));
+
+  // the signed request goes out, and comes back refused by a server
+  // repeating its challenge verbatim: same realm, same nonce
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, request_wire, &request_size);
+
+  server_receive();
+
+  stun_attribute_t const repeat[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_UNAUTHENTICATED,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = {.size = client.realm_size, .data = realm_buf},
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = {.size = client.nonce_size, .data = nonce_buf},
+      },
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, 3, repeat));
+
+  auto const refused = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_long_term_client_response(
+                        &client, &second, refused.response.message,
+                        refused.response.attributes));
+
+  // nothing was learned: the state is what the first challenge filled in
+  TEST_ASSERT_EQUAL(REALM.size, client.realm_size);
+  TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
+  TEST_ASSERT_EQUAL_MEMORY(before, nonce_buf, client.nonce_size);
+
+  end();
+}
+
+static void test_long_term_no_space() {
+  begin();
+
+  // a realm that doesn't fit the buffer lent for it: nothing is learned,
+  // so the client stays as bare as it started
+  stun_auth_long_term_client_t client = make_client();
+  client.realm.size = 4;
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+
+  server_receive();
+  server_reject(STUN_AUTH_UNAUTHENTICATED);
+
+  auto const challenge = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_NO_SPACE,
+                    stun_auth_long_term_client_response(
+                        &client, &first, challenge.response.message,
+                        challenge.response.attributes));
+  TEST_ASSERT_EQUAL(0, client.realm_size);
+  TEST_ASSERT_EQUAL(0, client.nonce_size);
+
+  end();
+}
+
+static void test_long_term_two_in_flight() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  learn(&client, &first);
+
+  uint8_t old_nonce[STUN_AUTH_NONCE_SIZE];
+  memcpy(old_nonce, nonce_buf, sizeof(old_nonce));
+
+  // two signed requests, both in flight, each answered as it arrives
+  uint8_t second_wire[512];
+  size_t second_size;
+  uint8_t first_answer[512];
+  size_t first_answer_size;
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+  server_receive();
+
+  // the first comes back 438 with a fresh nonce: the client learns it
+  uint8_t fresh[STUN_AUTH_NONCE_SIZE];
+  stun_attribute_t const stale[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_STALE_NONCE,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = REALM,
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = make_nonce(fresh, SECRET, NOW + LIFETIME),
+      },
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, 3, stale));
+  send_to_wire(server_agent, &answer, first_answer, &first_answer_size);
+
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, second_wire, &second_size);
+  server_receive_from(second_wire, second_size);
+
+  auto const refused = client_receive_from(first_answer, first_answer_size);
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        &client, &first, refused.response.message,
+                        refused.response.attributes));
+  TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
+  TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_buf, sizeof(old_nonce)) != 0);
+
+  // the second comes back a signed success: still checked with the key
+  // the request signed with, whatever the other transaction learned
+  server_succeed();
+  auto const success = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_long_term_client_response(
+                        &client, &second, success.response.message,
+                        success.response.attributes));
+
+  end();
+}
+
+static void test_long_term_unsigned_answer() {
+  begin();
+
+  // a success that answers the bare first request: nothing signed it,
+  // so nothing checks, and an answer nothing signed proves nothing
+  stun_auth_long_term_client_t client = make_client();
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+
+  server_receive();
+  server_succeed();
+
+  auto const success = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+                    stun_auth_long_term_client_response(
+                        &client, &first, success.response.message,
+                        success.response.attributes));
+
+  end();
+}
+
+static void test_long_term_bad_request() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  learn(&client, &first);
+
+  // a 400 to the signed request: the server calls it malformed, and a
+  // retry of a well-formed request changes nothing
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, request_wire, &request_size);
+
+  server_receive();
+  server_reject(STUN_AUTH_BAD_REQUEST);
+
+  auto const refused = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
+                    stun_auth_long_term_client_response(
+                        &client, &second, refused.response.message,
+                        refused.response.attributes));
+
+  end();
+}
+
+static void test_long_term_two_bare_in_flight() {
+  begin();
+
+  // nothing learned yet, so both requests go out bare: the 401 to the
+  // first teaches the client, but the second carried no credentials and
+  // its answer is checked against what it carried, not against what the
+  // client knows by then
+  stun_auth_long_term_client_t client = make_client();
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+  server_receive();
+  server_reject(STUN_AUTH_UNAUTHENTICATED);
+
+  uint8_t first_answer[512];
+  size_t first_answer_size;
+  send_to_wire(server_agent, &answer, first_answer, &first_answer_size);
+
+  uint8_t second_wire[512];
+  size_t second_size;
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, second_wire, &second_size);
+  server_receive_from(second_wire, second_size);
+
+  auto const challenge = client_receive_from(first_answer, first_answer_size);
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        &client, &first, challenge.response.message,
+                        challenge.response.attributes));
+  TEST_ASSERT_TRUE(client.realm_size > 0);
+
+  // the success answering the bare second request, signed under a key of
+  // all zeroes: the request carried nothing to check an answer with,
+  // whatever else the client has learned in the meantime
+  stun_const_view_t const zero = {
+      .size = STUN_LONG_TERM_KEY_SIZE,
+      .data = (uint8_t const[STUN_LONG_TERM_KEY_SIZE]){0},
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_success_response(
+                                        server_agent, &answer, &last_request,
+                                        zero, 0, nullptr));
+
+  auto const success = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+                    stun_auth_long_term_client_response(
+                        &client, &second, success.response.message,
+                        success.response.attributes));
+
+  end();
+}
+
+static void test_long_term_wrong_password() {
+  begin();
+
+  // against the real long-term server: the bare request is challenged
+  // and retried once, and the refusal that comes back names the same
+  // realm the retry carried, so it's the end of the road, not another
+  // try — a fresh nonce each time is nothing a retry hasn't heard
+  stun_auth_long_term_client_t client = make_client();
+  client.password = WRONG;
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+  server_receive();
+  server_reject(STUN_AUTH_UNAUTHENTICATED);
+
+  auto const challenge = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        &client, &first, challenge.response.message,
+                        challenge.response.attributes));
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+
+  auto const refused_request = server_receive();
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
+      stun_auth_long_term_check(&LONG_TERM, refused_request.request.message,
+                                refused_request.request.attributes,
+                                key_for(USER, REALM, PASSWORD), NOW));
+  server_reject(STUN_AUTH_UNAUTHENTICATED);
+
+  auto const refused = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_long_term_client_response(
+                        &client, &first, refused.response.message,
+                        refused.response.attributes));
+
+  end();
+}
+
+static void test_long_term_empty_challenge() {
+  begin();
+
+  // a challenge's REALM and NONCE, empty, say as little as ones that
+  // aren't there at all
+  stun_auth_long_term_client_t client = make_client();
+
+  uint8_t fresh[STUN_AUTH_NONCE_SIZE];
+  make_nonce(fresh, SECRET, NOW + LIFETIME);
+  stun_const_view_t const nothing = EMPTY;
+  stun_const_view_t const nonce =
+      (stun_const_view_t){.size = sizeof(fresh), .data = fresh};
+
+  stun_attribute_t const empty_realm[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_UNAUTHENTICATED,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = nothing,
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = nonce,
+      },
+  };
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+  server_receive();
+
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_error_response(
+                                        server_agent, &answer, &last_request,
+                                        EMPTY, 3, empty_realm));
+
+  auto const challenged = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_long_term_client_response(
+                        &client, &first, challenged.response.message,
+                        challenged.response.attributes));
+  TEST_ASSERT_EQUAL(0, client.realm_size);
+  TEST_ASSERT_EQUAL(0, client.nonce_size);
+
+  // the same for a 438 whose nonce is empty: nothing to store, nothing
+  // to retry under
+  stun_attribute_t const empty_nonce[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_STALE_NONCE,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = REALM,
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = nothing,
+      },
+  };
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &first,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &first, request_wire, &request_size);
+  server_receive();
+
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_error_response(
+                                        server_agent, &answer, &last_request,
+                                        EMPTY, 3, empty_nonce));
+
+  auto const stale = client_receive();
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
+      stun_auth_long_term_client_response(
+          &client, &first, stale.response.message, stale.response.attributes));
+  TEST_ASSERT_EQUAL(0, client.realm_size);
+  TEST_ASSERT_EQUAL(0, client.nonce_size);
+
+  end();
+}
+
+static void test_long_term_new_realm() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  learn(&client, &first);
+
+  // the signed request meets a 401 under another realm: what the request
+  // authenticates under changed, which is news enough for a retry
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, request_wire, &request_size);
+  server_receive();
+
+  uint8_t fresh[STUN_AUTH_NONCE_SIZE];
+  stun_attribute_t const moved[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_UNAUTHENTICATED,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = OTHER,
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = make_nonce(fresh, SECRET, NOW + LIFETIME),
+      },
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, 3, moved));
+
+  auto const challenged = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        &client, &second, challenged.response.message,
+                        challenged.response.attributes));
+  TEST_ASSERT_EQUAL(OTHER.size, client.realm_size);
+  TEST_ASSERT_EQUAL_MEMORY(OTHER.data, realm_buf, OTHER.size);
+
+  end();
+}
+
+static void test_long_term_empty_password() {
+  begin();
+
+  // an empty password could sign nothing worth checking, so the request
+  // goes nowhere, the bare ones included
+  stun_auth_long_term_client_t client = make_client();
+  client.password = EMPTY;
+
+  init(&first, first_bytes, sizeof(first_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, stun_auth_long_term_client_request(
+                                             &client, client_agent, &first,
+                                             STUN_METHOD_BINDING, 0, nullptr));
+
+  TEST_ASSERT_FALSE(stun_agent_poll(client_agent, NOW).has_value);
+
+  end();
+}
+
+static void test_long_term_stale_repeat() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  learn(&client, &first);
+
+  // the signed request comes back 438, and its "fresh" nonce is the very
+  // one that was just sent: answering again with it would earn the same
+  // refusal, forever, so this is the end rather than a retry
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, request_wire, &request_size);
+  server_receive();
+
+  stun_attribute_t const repeat[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_STALE_NONCE,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = REALM,
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = {.size = client.nonce_size, .data = nonce_buf},
+      },
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, 3, repeat));
+
+  auto const refused = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_long_term_client_response(
+                        &client, &second, refused.response.message,
+                        refused.response.attributes));
+  TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
+  TEST_ASSERT_EQUAL_MEMORY(REALM.data, realm_buf, REALM.size);
+
+  // a 438 with a nonce that is genuinely new is another matter: RETRY,
+  // and the new nonce stands in for the old
+  uint8_t old_nonce[STUN_AUTH_NONCE_SIZE];
+  memcpy(old_nonce, nonce_buf, sizeof(old_nonce));
+
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, request_wire, &request_size);
+  server_receive();
+
+  uint8_t fresh[STUN_AUTH_NONCE_SIZE];
+  stun_attribute_t const moved[] = {
+      {
+          .type = STUN_ATTRIBUTE_ERROR_CODE,
+          .error_code = STUN_ERROR_CODE_STALE_NONCE,
+      },
+      {
+          .type = STUN_ATTRIBUTE_REALM,
+          .realm = REALM,
+      },
+      {
+          .type = STUN_ATTRIBUTE_NONCE,
+          .nonce = make_nonce(fresh, SECRET, NOW + LIFETIME),
+      },
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, 3, moved));
+
+  auto const challenged = client_receive();
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
+                    stun_auth_long_term_client_response(
+                        &client, &second, challenged.response.message,
+                        challenged.response.attributes));
+  TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_buf, sizeof(old_nonce)) != 0);
+
+  end();
+}
+
+static void test_long_term_answer_walked_iterator() {
+  begin();
+
+  // a learned client, a signed request, and an answer signed just right:
+  // the answer proves its request to a check given the walk, and
+  // nothing to a check given none
+  stun_auth_long_term_client_t client = make_client();
+  learn(&client, &first);
+
+  init(&second, second_bytes, sizeof(second_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        &client, client_agent, &second,
+                                        STUN_METHOD_BINDING, 0, nullptr));
+  send_to_wire(client_agent, &second, request_wire, &request_size);
+  server_receive();
+  server_succeed();
+
+  auto const success = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, success.type);
+
+  stun_attribute_iterator_t walked = *success.response.attributes;
+  while (stun_attribute_next(&walked).has_value) {
+  }
+
+  // the walk has nothing left to collect, MESSAGE-INTEGRITY included:
+  // INTEGRITY, not an assert or a read through nothing
+  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+                    stun_auth_long_term_client_response(
+                        &client, &second, success.response.message, &walked));
+
+  end();
+}
+
+void long_term_client_tests() {
+  RUN_TEST(test_long_term_handshake);
+  RUN_TEST(test_long_term_challenge_unchanged);
+  RUN_TEST(test_long_term_no_space);
+  RUN_TEST(test_long_term_two_in_flight);
+  RUN_TEST(test_long_term_two_bare_in_flight);
+  RUN_TEST(test_long_term_wrong_password);
+  RUN_TEST(test_long_term_empty_challenge);
+  RUN_TEST(test_long_term_stale_repeat);
+  RUN_TEST(test_long_term_new_realm);
+  RUN_TEST(test_long_term_unsigned_answer);
+  RUN_TEST(test_long_term_bad_request);
+  RUN_TEST(test_long_term_empty_password);
+  RUN_TEST(test_long_term_answer_walked_iterator);
+}
