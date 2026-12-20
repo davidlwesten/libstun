@@ -19,12 +19,13 @@ function(stun_add_library target)
       attributes/username.c
       attributes/unknown_attributes.c
       attributes/xor_mapped_address.c
-      # the client filter builds on agent.c's internals, so it may see
-      # lib/'s headers; the rest of auth/ is built only on the public API
+      # the auth module may see lib/'s internal headers, not only the
+      # public API
       auth/client.c
       auth/collect.c
       auth/long_term_key.c
       auth/md5.c
+      auth/nonce.c
       auth/server.c
       crc32.c
       hmac_sha1.c

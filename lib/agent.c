@@ -54,6 +54,12 @@ void stun_agent_end(stun_agent_t *agent) {
   FREE(agent->config.allocator, agent);
 }
 
+stun_rng_t stun_agent_rng(stun_agent_t const *agent) {
+  assert(agent);
+
+  return agent->config.rng;
+}
+
 static stun_transaction_t *find_transaction(stun_agent_t *agent,
                                             stun_message_t const *response) {
   for (stun_transaction_t *t = agent->transactions; t; t = t->next) {

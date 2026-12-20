@@ -31,3 +31,10 @@ stun_result_t stun_agent_send_finish(stun_agent_t *agent,
                                      stun_const_view_t integrity_key,
                                      size_t count,
                                      stun_attribute_t const attributes[]);
+
+/** @brief The agent's RNG, as its config was given
+ *
+ * For code building on the agent that needs random bytes of its own, the
+ * way a nonce's salt does.
+ */
+stun_rng_t stun_agent_rng(stun_agent_t const *agent);

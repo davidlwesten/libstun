@@ -13,6 +13,7 @@ extern void auth_filter_tests();
 extern void integrity_tests();
 extern void long_term_key_tests();
 extern void md5_tests();
+extern void nonce_tests();
 
 int main(int argc, char *argv[]) {
   if (!test_runner_init(argc, argv)) {
@@ -31,6 +32,7 @@ int main(int argc, char *argv[]) {
   integrity_tests();
   long_term_key_tests();
   md5_tests();
+  nonce_tests();
 
   int const result = UNITY_END();
   return test_runner_selected_test_found() ? result : 2;
