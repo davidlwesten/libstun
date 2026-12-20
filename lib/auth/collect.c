@@ -18,6 +18,16 @@ stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator) {
         found.username = next.value.username;
         found.has_username = true;
       }
+    } else if (next.value.type == STUN_ATTRIBUTE_REALM) {
+      if (!found.has_realm) {
+        found.realm = next.value.realm;
+        found.has_realm = true;
+      }
+    } else if (next.value.type == STUN_ATTRIBUTE_NONCE) {
+      if (!found.has_nonce) {
+        found.nonce = next.value.nonce;
+        found.has_nonce = true;
+      }
     } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
       found.integrity = next.value.message_integrity;
       found.has_integrity = true;

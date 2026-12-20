@@ -12,6 +12,7 @@ extern void agent_tests();
 extern void auth_filter_tests();
 extern void integrity_tests();
 extern void long_term_key_tests();
+extern void long_term_server_tests();
 extern void md5_tests();
 extern void nonce_tests();
 
@@ -31,6 +32,7 @@ int main(int argc, char *argv[]) {
   auth_filter_tests();
   integrity_tests();
   long_term_key_tests();
+  long_term_server_tests();
   md5_tests();
   nonce_tests();
 

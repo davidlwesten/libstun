@@ -79,12 +79,24 @@ stun_auth_client_request(stun_auth_client_t const *client,
                          size_t count,
                          stun_attribute_t const attributes[]);
 
-/** @brief What a response to a signed request did at its integrity check */
+/** @brief What one of the auth calls made of the credentials a message
+ *        carries */
 typedef enum stun_auth_verdict {
   /// MESSAGE-INTEGRITY was there and checked with the password
   STUN_AUTH_VERIFIED,
   /// It was absent, or didn't check with the password
   STUN_AUTH_INTEGRITY,
+  /// A long-term server's request carries everything it needs and checks
+  STUN_AUTH_ACCEPTED,
+  /// Its MESSAGE-INTEGRITY came without a USERNAME, REALM or NONCE to go
+  /// with it: answer it 400
+  STUN_AUTH_BAD_REQUEST,
+  /// Nothing authenticated it: the request a long-term server answers
+  /// with a 401 challenge
+  STUN_AUTH_UNAUTHENTICATED,
+  /// Its NONCE isn't one made for the server's secret, or has expired:
+  /// answer it 438
+  STUN_AUTH_STALE_NONCE,
 } stun_auth_verdict_t;
 
 /**
@@ -177,6 +189,123 @@ stun_auth_server_reject(stun_agent_t *agent,
                         stun_transaction_t *transaction,
                         stun_message_t const *message,
                         uint16_t error);
+
+/**
+ * @brief A long-term server: what it challenges with, and what its
+ *        nonces are keyed with
+ *
+ * The application fills all three in and keeps the bytes the two views
+ * borrow valid while the server is in use. A request comes with nothing
+ * verified: the application takes its USERNAME, looks a key up under it
+ * as it does for short-term credentials, and hands that to
+ * stun_auth_long_term_check.
+ *
+ * The secret is random bytes of its own, never a password or any other
+ * credential: every 401 hands out an HMAC under it to anyone who asks,
+ * so a secret somebody can guess is a signature anybody can make. It is
+ * normally drawn fresh when the process starts; that costs the nonces it
+ * had handed out, and their bearers get challenged again.
+ */
+typedef struct stun_auth_long_term_server {
+  /// The REALM this server's challenges carry
+  stun_const_view_t realm;
+  /// The random bytes its NONCEs are made and checked with, never a
+  /// credential
+  stun_const_view_t secret;
+  /// How long the NONCEs its challenges carry stay valid, and it must be
+  /// positive: at 0 every nonce is stale on arrival, and a reject has no
+  /// challenge to send
+  stun_time_ms_t lifetime;
+} stun_auth_long_term_server_t;
+
+/**
+ * @brief The first USERNAME a request carries, which proves nothing yet
+ *
+ * A later one proves nothing either. This one is unverified until the
+ * key looked up under it checks, in stun_auth_long_term_check; false
+ * says the request carries no USERNAME.
+ *
+ * @param[in]  attributes The request's attributes, from its event, not
+ *                        walked yet
+ * @param[out] username   The first USERNAME, borrowed from the datagram
+ *                        for as long as the event's attributes are
+ *
+ * @returns Whether the request carries a USERNAME
+ */
+STUN_NODISCARD bool
+stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
+                             stun_const_view_t *username);
+
+/**
+ * @brief How a request to a long-term server stands, once the
+ *        application has looked a key up for its username
+ *
+ * The key is one stun_long_term_key derived for the username, the
+ * server's realm and the user's password, or a stored one that came
+ * from that. A REALM other than the server's gets nowhere: the key was
+ * derived under the server's, so such a request fails at the HMAC, and
+ * there is no separate rule for it.
+ *
+ * A request this accepts is answered like any other, with the same key:
+ * stun_agent_success_response or stun_agent_error_response. One it turns
+ * down is answered with stun_auth_long_term_reject, which sends the
+ * challenge back.
+ *
+ * @param[in] server     The long-term server the request came in on
+ * @param[in] message    The request, from its event
+ * @param[in] attributes Its attributes, from its event, not walked yet
+ * @param[in] key        The looked-up key, empty when the username has none
+ * @param[in] now        The current time, the agent's clock, for the
+ *                       NONCE's expiry
+ *
+ * @returns The request's outcome, in the order the checks come in:
+ *          - STUN_AUTH_UNAUTHENTICATED: no MESSAGE-INTEGRITY at all,
+ *            which is what the challenge is for, or one that doesn't
+ *            check with the key, an empty one checking nothing
+ *          - STUN_AUTH_BAD_REQUEST: MESSAGE-INTEGRITY, but no USERNAME,
+ *            REALM or NONCE to go with it
+ *          - STUN_AUTH_STALE_NONCE: the NONCE isn't one made for the
+ *            server's secret, garbled included, or has expired, and a
+ *            server with no secret has made none; a lifetime of 0 makes
+ *            every nonce stale on arrival
+ *          - STUN_AUTH_ACCEPTED: it carries everything and it checks
+ */
+STUN_NODISCARD stun_auth_verdict_t
+stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
+                          stun_message_t message,
+                          stun_attribute_iterator_t const *attributes,
+                          stun_const_view_t key,
+                          stun_time_ms_t now);
+
+/**
+ * @brief Answer a request a long-term check turned down, unsigned
+ *
+ * Signing an answer speaks with an established identity, which a
+ * rejected request established none. BAD_REQUEST is answered with
+ * ERROR-CODE 400 alone; UNAUTHENTICATED and STALE_NONCE with 401 and
+ * 438, each carrying the server's REALM and a fresh NONCE that expires
+ * at `now` plus the server's lifetime, so the requester can start over.
+ *
+ * @param[in]     server      The long-term server the request came in on
+ * @param[in]     agent       The agent the request came in on
+ * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in]     message     The request to answer, from its event
+ * @param[in]     outcome     The check's verdict, other than ACCEPTED
+ * @param[in]     now         The current time, the agent's clock, for the
+ *                            NONCE's expiry
+ *
+ * @returns STUN_RESULT_INVALID for STUN_AUTH_ACCEPTED, which answers
+ *          nothing through here, or for a challenge a server with no
+ *          secret, or a lifetime of 0, cannot make its NONCE with, or as
+ *          stun_agent_error_response
+ */
+STUN_NODISCARD stun_result_t
+stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
+                           stun_agent_t *agent,
+                           stun_transaction_t *transaction,
+                           stun_message_t const *message,
+                           stun_auth_verdict_t outcome,
+                           stun_time_ms_t now);
 
 #ifdef __cplusplus
 }

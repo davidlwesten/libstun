@@ -9,10 +9,17 @@ typedef struct stun_auth_found {
   /// The first USERNAME, when there was one
   stun_const_view_t username;
   bool has_username;
+  /// The first REALM, when there was one
+  stun_const_view_t realm;
+  bool has_realm;
+  /// The first NONCE, when there was one
+  stun_const_view_t nonce;
+  bool has_nonce;
   /// The MESSAGE-INTEGRITY, when there was one
   stun_message_integrity_t integrity;
   bool has_integrity;
 } stun_auth_found_t;
 
-/** @brief Read USERNAME and MESSAGE-INTEGRITY off an attribute walk */
+/** @brief Read USERNAME, REALM, NONCE and MESSAGE-INTEGRITY off an
+ *         attribute walk */
 stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator);
