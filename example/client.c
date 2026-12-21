@@ -1,101 +1,16 @@
 // Asks a STUN server for the address it sees us at:
 
-#include "server.h"
+#include "common.h"
 
 #include <byo/stun/auth.h>
 #include <byo/stun/stun.h>
 
-#include <arpa/inet.h>
-#include <assert.h>
 #include <errno.h>
-#include <netdb.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/random.h>
 #include <sys/socket.h>
-#include <time.h>
 #include <unistd.h>
-
-static stun_time_ms_t now() {
-  struct timespec ts = {};
-  [[maybe_unused]] int const result = clock_gettime(CLOCK_MONOTONIC, &ts);
-  assert(result == 0);
-  return (stun_time_ms_t)ts.tv_sec * 1000 +
-         (stun_time_ms_t)ts.tv_nsec / 1000000;
-}
-
-static char const *result_name(stun_result_t e) {
-  switch (e) {
-  case STUN_RESULT_OK:
-    return "ok";
-  case STUN_RESULT_INVALID:
-    return "invalid";
-  case STUN_RESULT_NO_SPACE:
-    return "no space";
-  case STUN_RESULT_CALLBACK:
-    return "callback failed";
-  }
-  return "unknown";
-}
-
-static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
-  size_t filled = 0;
-  while (filled < size) {
-    ssize_t const result = getrandom(data + filled, size - filled, 0);
-    if (result < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return false;
-    }
-    filled += (size_t)result;
-  }
-  return true;
-}
-
-// a UDP socket that only talks to the server
-static int connect_to_server(server_t const *server) {
-  struct addrinfo const hints = {
-      .ai_socktype = SOCK_DGRAM,
-      .ai_flags = AI_NUMERICSERV,
-  };
-  struct addrinfo *addresses = nullptr;
-  int const error = getaddrinfo(server->host, server->port, &hints, &addresses);
-  if (error != 0) {
-    fprintf(stderr, "%s: %s\n", server->host, gai_strerror(error));
-    exit(EXIT_FAILURE);
-  }
-
-  // the first address will do
-  int const fd = socket(addresses->ai_family, addresses->ai_socktype,
-                        addresses->ai_protocol);
-  if (fd == -1) {
-    perror("socket");
-    exit(EXIT_FAILURE);
-  }
-
-  if (connect(fd, addresses->ai_addr, addresses->ai_addrlen) == -1) {
-    perror("connect");
-    exit(EXIT_FAILURE);
-  }
-
-  freeaddrinfo(addresses);
-  return fd;
-}
-
-static void print_address(stun_socket_address_t const *address) {
-  static uint8_t const v4_mapped[12] = {[10] = 0xFF, 0xFF};
-  char text[INET6_ADDRSTRLEN];
-  if (memcmp(address->ip.addr, v4_mapped, sizeof(v4_mapped)) == 0) {
-    inet_ntop(AF_INET, address->ip.addr + 12, text, sizeof(text));
-    printf("%s:%u\n", text, address->port);
-  } else {
-    inet_ntop(AF_INET6, address->ip.addr, text, sizeof(text));
-    printf("[%s]:%u\n", text, address->port);
-  }
-}
 
 static int print_response(stun_message_t const *message,
                           stun_attribute_iterator_t *attributes) {
@@ -303,21 +218,6 @@ static void handle_event(stun_event_t const *event, app_t *app) {
   }
 }
 
-static void wait_readable(int fd, stun_optional_time_ms_t deadline) {
-  int timeout = -1;
-  if (deadline.has_value) {
-    auto const current = now();
-    timeout = deadline.value > current ? (int)(deadline.value - current) : 0;
-  }
-
-  struct pollfd pfd = {.fd = fd, .events = POLLIN};
-  int const ready = poll(&pfd, 1, timeout);
-  if (ready == -1 && errno != EINTR) {
-    perror("poll");
-    exit(EXIT_FAILURE);
-  }
-}
-
 // Asks a STUN server for the address it sees us at:
 //
 //   stun-client stun.example.org
@@ -376,7 +276,14 @@ int main(int argc, char *argv[]) {
   server_t server;
   parse_server(argv[optind], &server);
 
-  int const fd = connect_to_server(&server);
+  // the first address will do
+  endpoint_t const endpoint = resolve(&server, AF_UNSPEC, false);
+  int const fd = udp_socket(endpoint.address.ss_family);
+  if (connect(fd, (struct sockaddr const *)&endpoint.address,
+              endpoint.length) == -1) {
+    perror("connect");
+    return EXIT_FAILURE;
+  }
 
   stun_agent_t *const agent =
       stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
