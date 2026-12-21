@@ -5,19 +5,11 @@
 //   stun-nat -4 stun1.example.org stun2.example.org IPv4 only
 //   stun-nat -6 stun1.example.org                   IPv6 only
 //
-// With one server it can only report the address the server sees us at. With
-// two, it sends a Binding request to each over the same socket through one
-// agent, so the source address and port stay the same, and compares how the
-// two servers saw us:
+// With one server it reports the address that server sees us at. With
+// two it asks both over the one socket, so the requests share a source
+// address and port, and says how the two answers differ.
 //
-//   different addresses           symmetric NAT
-//   same address, different ports address-dependent mapping
-//   same address and port         endpoint-independent mapping (cone NAT)
-//
-// This is the mapping behavior of RFC 3489. Telling a full cone from a
-// restricted cone needs a filtering test on top, which this doesn't do.
-//
-// Without -4 or -6 the address family follows the first server's first
+// Without -4 or -6 the address family is the first server's first
 // resolved address, and the second server has to have that family too.
 
 #include "common.h"
@@ -32,32 +24,32 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-/// One server we asked: where its datagrams go and what it answered
+/// one server we asked: where its datagrams go and what it answered
 typedef struct probe {
   server_t server;
   stun_transaction_t transaction;
-  /// The request's bytes, borrowed by the agent until its last event
+  /// the request's bytes, borrowed by the agent until its last event
   uint8_t buffer[256];
   struct sockaddr_storage peer;
   socklen_t peer_length;
-  /// True while the request is in flight
+  /// true while the request is in flight
   bool running;
-  /// True once a response arrived
+  /// true once a response arrived
   bool responded;
-  /// True if the response was a success class
+  /// true if the response was a success class
   bool success;
-  /// True if the server answered with a mapped address in a success
+  /// true if a success carried the mapped address we're after
   bool answered;
   stun_socket_address_t mapped;
-  /// An ERROR-CODE, if the server answered with an error
+  /// an ERROR-CODE, if the answer was an error
   uint16_t error_code;
-  /// True if the answer had a comprehension-required attribute we don't know
+  /// true if the answer had a comprehension-required attribute we don't know
   bool has_unknown_required;
-  /// Its type, if has_unknown_required
+  /// its type, if has_unknown_required
   uint16_t unknown_required_type;
 } probe_t;
 
-// what the server thinks our address is, and its error code if it has one
+// record what the server answered: a mapped address, or its error
 static void record_response(stun_message_t const *message,
                             stun_attribute_iterator_t *attributes,
                             probe_t *probe) {
@@ -65,8 +57,8 @@ static void record_response(stun_message_t const *message,
   probe->responded = true;
   probe->success = message->message_class == STUN_CLASS_SUCCESS;
 
-  // read every attribute before deciding, since an unknown comprehension-
-  // required type can come after XOR-MAPPED-ADDRESS
+  // read all of them first: an unknown comprehension-required type can
+  // come after XOR-MAPPED-ADDRESS
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
     if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
@@ -82,8 +74,7 @@ static void record_response(stun_message_t const *message,
     }
   }
 
-  // a probe whose answer has an unknown comprehension-required type is not
-  // answered, even if it also carried XOR-MAPPED-ADDRESS
+  // an unknown comprehension-required type outweighs any mapped address
   if (probe->has_unknown_required) {
     probe->answered = false;
   }
@@ -286,10 +277,9 @@ int main(int argc, char *argv[]) {
     endpoints[1] = resolve(&servers[1], family, true);
   }
 
-  // one socket for both servers, so the requests share a source address and
-  // port, which is what the comparison is about. It stays unbound until the
-  // first request goes out, so the kernel picks the source address of the
-  // route to the server.
+  // both requests go over this one socket, and it stays unbound until
+  // the first goes out: the kernel picks the source address and port
+  // of the route to the server
   int const fd = udp_socket(family);
 
   int const status = classify(fd, (size_t)argc, servers, endpoints);
