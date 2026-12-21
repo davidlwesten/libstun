@@ -21,12 +21,13 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-static stun_const_view_t view_of(char const *text) {
-  return (stun_const_view_t){
-      .size = strlen(text),
-      .data = (uint8_t const *)text,
-  };
-}
+typedef struct app app_t;
+
+/// what to do with a request of an answerable method: reject it and
+/// return false, or return true with the key to sign the answer with
+typedef bool (*request_handler)(stun_event_t const *event,
+                                app_t *app,
+                                stun_const_view_t *key);
 
 typedef struct app {
   stun_agent_t *agent;
@@ -37,14 +38,14 @@ typedef struct app {
   /// before the next datagram is received
   stun_transaction_t transaction;
   uint8_t buffer[256];
+  request_handler on_request;
   /// the username requests have to carry, null without credentials
   char const *username;
   /// the password requests are checked with and answers signed by, null
   /// without credentials
   char const *password;
-  /// the REALM to challenge under, which switches the credentials from
-  /// short-term to long-term; null without
-  char const *realm;
+  /// what challenges carry and what their nonces are keyed with
+  stun_auth_long_term_server_t long_term;
   /// the random bytes the challenge nonces are keyed with, drawn at
   /// startup, unused without a realm
   uint8_t nonce_secret[32];
@@ -53,15 +54,18 @@ typedef struct app {
   uint8_t long_term_key[STUN_LONG_TERM_KEY_SIZE];
 } app_t;
 
-static void usage(char const *program) {
-  fprintf(stderr, "usage: %s [-u user -p password [-r realm]] [port]\n",
-          program);
-  fprintf(stderr,
-          "       the password is used as given, so it must already be\n"
-          "       OpaqueString-prepared, which ASCII passwords are\n"
-          "       with a realm, credentials are long-term: requests get\n"
-          "       challenged until they carry the realm, a nonce of\n"
-          "       this server's, and a signature under all three\n");
+static stun_const_view_t view_of(char const *text) {
+  return (stun_const_view_t){
+      .size = strlen(text),
+      .data = (uint8_t const *)text,
+  };
+}
+
+static bool plain_request(stun_event_t const * /*event*/,
+                          app_t * /*app*/,
+                          stun_const_view_t *key) {
+  *key = (stun_const_view_t){};
+  return true;
 }
 
 // the key for a username: the password given on the command line, for
@@ -74,6 +78,69 @@ static stun_const_view_t key_for(app_t const *app, stun_const_view_t name) {
   }
 
   return (stun_const_view_t){};
+}
+
+static bool short_term_request(stun_event_t const *event,
+                               app_t *app,
+                               stun_const_view_t *key) {
+  stun_const_view_t username = {};
+  bool const known = stun_auth_request_username(
+      event->request.message, event->request.attributes, &username);
+  if (known) {
+    *key = key_for(app, username);
+
+    if (stun_auth_request_check(event->request.message,
+                                event->request.attributes, *key)) {
+      return true;
+    }
+  }
+
+  auto const result = stun_auth_server_reject(
+      app->agent, &app->transaction, &event->request.message,
+      known ? STUN_ERROR_CODE_UNAUTHENTICATED : STUN_ERROR_CODE_BAD_REQUEST);
+  if (result != STUN_RESULT_OK) {
+    fprintf(stderr, "stun_auth_server_reject: %s\n", result_name(result));
+  }
+
+  return false;
+}
+
+static bool long_term_request(stun_event_t const *event,
+                              app_t *app,
+                              stun_const_view_t *key) {
+  stun_const_view_t username = {};
+  if (stun_auth_long_term_username(event->request.attributes, &username) &&
+      username.size == strlen(app->username) &&
+      memcmp(username.data, app->username, username.size) == 0) {
+    // an empty password derives no key, and an empty key checks nothing
+    auto const derived =
+        stun_long_term_key(username, app->long_term.realm,
+                           view_of(app->password), app->long_term_key);
+    if (derived == STUN_RESULT_OK) {
+      *key = (stun_const_view_t){
+          .size = sizeof(app->long_term_key),
+          .data = app->long_term_key,
+      };
+    }
+  }
+
+  stun_time_ms_t const current = now();
+  auto const verdict =
+      stun_auth_long_term_check(&app->long_term, event->request.message,
+                                event->request.attributes, *key, current);
+
+  if (verdict == STUN_AUTH_ACCEPTED) {
+    return true;
+  }
+
+  auto const result =
+      stun_auth_long_term_reject(&app->long_term, app->agent, &app->transaction,
+                                 &event->request.message, verdict, current);
+  if (result != STUN_RESULT_OK) {
+    fprintf(stderr, "stun_auth_long_term_reject: %s\n", result_name(result));
+  }
+
+  return false;
 }
 
 // handle an event from either poll or receive
@@ -89,67 +156,9 @@ static void handle_event(stun_event_t const *event, app_t *app) {
         (stun_view_t){.size = sizeof(app->buffer), .data = app->buffer},
         &app->peer);
 
-    // with credentials this is the server role, long-term under a realm
-    // and short-term without: a request answers only once it checks, and
-    // one that doesn't gets an unsigned answer of its own
     stun_const_view_t key = {};
-    if (app->password != nullptr && app->realm != nullptr) {
-      stun_auth_long_term_server_t const long_term = {
-          .realm = view_of(app->realm),
-          .secret = (stun_const_view_t){.size = sizeof(app->nonce_secret),
-                                        .data = app->nonce_secret},
-          .lifetime = 60000,
-      };
-
-      stun_time_ms_t const current = now();
-      stun_const_view_t name = {};
-      if (stun_auth_long_term_username(event->request.attributes, &name) &&
-          name.size == strlen(app->username) &&
-          memcmp(name.data, app->username, name.size) == 0) {
-        // an empty password gives no key: leaving it empty lets the
-        // check answer for one that matches nothing
-        if (stun_long_term_key(name, long_term.realm, view_of(app->password),
-                               app->long_term_key) == STUN_RESULT_OK) {
-          key = (stun_const_view_t){.size = sizeof(app->long_term_key),
-                                    .data = app->long_term_key};
-        }
-      }
-
-      stun_auth_verdict_t const verdict =
-          stun_auth_long_term_check(&long_term, event->request.message,
-                                    event->request.attributes, key, current);
-      if (verdict != STUN_AUTH_ACCEPTED) {
-        auto const result = stun_auth_long_term_reject(
-            &long_term, app->agent, &app->transaction, &event->request.message,
-            verdict, current);
-        if (result != STUN_RESULT_OK) {
-          fprintf(stderr, "stun_auth_long_term_reject: %s\n",
-                  result_name(result));
-        }
-        break;
-      }
-    } else if (app->password != nullptr) {
-      stun_const_view_t name = {};
-      bool known = stun_auth_request_username(event->request.message,
-                                              event->request.attributes, &name);
-      if (known) {
-        key = key_for(app, name);
-      }
-
-      if (!known || !stun_auth_request_check(event->request.message,
-                                             event->request.attributes, key)) {
-        uint16_t code = STUN_ERROR_CODE_BAD_REQUEST;
-        if (known) {
-          code = STUN_ERROR_CODE_UNAUTHENTICATED;
-        }
-
-        auto const result = stun_auth_server_reject(
-            app->agent, &app->transaction, &event->request.message, code);
-        if (result != STUN_RESULT_OK) {
-          fprintf(stderr, "stun_auth_server_reject: %s\n", result_name(result));
-        }
-        break;
-      }
+    if (!app->on_request(event, app, &key)) {
+      break;
     }
 
     stun_result_t result;
@@ -189,7 +198,8 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_SEND: {
-    struct sockaddr_in6 const *peer = event->send.transaction->ctx;
+    struct sockaddr_in6 const *const peer =
+        (struct sockaddr_in6 const *)event->send.transaction->ctx;
     if (sendto(app->socket, event->send.transaction->message.data,
                event->send.transaction->message.size, 0,
                (struct sockaddr const *)peer, sizeof(*peer)) == -1) {
@@ -200,6 +210,25 @@ static void handle_event(stun_event_t const *event, app_t *app) {
   default:
     break;
   }
+}
+
+// send out whatever the agent has ready: answers and retransmissions
+static void send_events(app_t *app) {
+  stun_optional_event_t event;
+  while ((event = stun_agent_poll(app->agent, now())).has_value) {
+    handle_event(&event.value, app);
+  }
+}
+
+static void usage(char const *program) {
+  fprintf(stderr, "usage: %s [-u user -p password [-r realm]] [port]\n",
+          program);
+  fprintf(stderr,
+          "       the password is used as given, so it must already be\n"
+          "       OpaqueString-prepared, which ASCII passwords are\n"
+          "       with a realm, credentials are long-term: requests get\n"
+          "       challenged until they carry the realm, a nonce of\n"
+          "       this server's, and a signature under all three\n");
 }
 
 int main(int argc, char *argv[]) {
@@ -293,48 +322,71 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
+  request_handler on_request = plain_request;
+  if (realm != nullptr) {
+    on_request = long_term_request;
+  } else if (password != nullptr) {
+    on_request = short_term_request;
+  }
+
   app_t app = {
       .agent = agent,
       .socket = fd,
+      .on_request = on_request,
       .username = user,
       .password = password,
-      .realm = realm,
   };
 
-  // the challenge nonces are keyed with random bytes of their own, never
-  // with the password: every 401 hands out an HMAC under the secret to
-  // anyone who asks. Drawing them fresh each start costs the nonces the
-  // old process handed out, and their bearers just get challenged again
-  if (realm != nullptr &&
-      !fill(nullptr, sizeof(app.nonce_secret), app.nonce_secret)) {
-    fprintf(stderr, "getrandom: %s\n", strerror(errno));
-    return EXIT_FAILURE;
-  }
-
-  for (;;) {
-    socklen_t peer_length = sizeof(app.peer);
-    uint8_t data[1500];
-    ssize_t const size = recvfrom(fd, data, sizeof(data), 0,
-                                  (struct sockaddr *)&app.peer, &peer_length);
-    if (size == -1) {
-      if (errno == EINTR) {
-        continue;
-      }
-      perror("recvfrom");
+  if (realm != nullptr) {
+    // random bytes to key the challenge nonces with, drawn fresh each
+    // start
+    if (!fill(nullptr, sizeof(app.nonce_secret), app.nonce_secret)) {
+      fprintf(stderr, "getrandom: %s\n", strerror(errno));
       stun_agent_end(agent);
       close(fd);
       return EXIT_FAILURE;
     }
 
-    auto const received = stun_agent_receive(
-        agent, (stun_const_view_t){.size = (size_t)size, .data = data});
-    if (received.has_value) {
-      handle_event(&received.value, &app);
+    app.long_term = (stun_auth_long_term_server_t){
+        .realm = view_of(realm),
+        .secret = (stun_const_view_t){.size = sizeof(app.nonce_secret),
+                                      .data = app.nonce_secret},
+        .lifetime = 60000,
+    };
+  }
+
+  while (true) {
+    wait_readable(fd, stun_agent_deadline(agent));
+
+    static uint8_t data[1500];
+    while (true) {
+      socklen_t peer_length = sizeof(app.peer);
+      ssize_t const size = recvfrom(fd, data, sizeof(data), MSG_DONTWAIT,
+                                    (struct sockaddr *)&app.peer, &peer_length);
+      if (size == -1) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+          break;
+        }
+
+        perror("recvfrom");
+        stun_agent_end(agent);
+        close(fd);
+        return EXIT_FAILURE;
+      }
+
+      auto const received = stun_agent_receive(
+          agent, (stun_const_view_t){.size = (size_t)size, .data = data});
+      if (received.has_value) {
+        handle_event(&received.value, &app);
+      }
+
+      // the answer goes out before the next datagram reuses the one
+      // transaction and overwrites the peer its ctx points at
+      send_events(&app);
     }
 
-    stun_optional_event_t event;
-    while ((event = stun_agent_poll(agent, now())).has_value) {
-      handle_event(&event.value, &app);
-    }
+    // the wait ends on the deadline as well as on a datagram, and a
+    // deadline event has to go out either way
+    send_events(&app);
   }
 }
