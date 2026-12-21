@@ -19,15 +19,21 @@ enum {
  * All three are already prepared with OpaqueString, as the short-term
  * password is.
  *
+ * An empty password gives STUN_RESULT_INVALID and writes nothing: the
+ * key it would derive is one anyone who knows the username can compute.
+ *
  * @param[in]  username The USERNAME value
  * @param[in]  realm    The REALM value the server sent
  * @param[in]  password The user's password, prepared
  * @param[out] key      Where the STUN_LONG_TERM_KEY_SIZE bytes go
+ * @return STUN_RESULT_OK once the key is written, STUN_RESULT_INVALID
+ *         for an empty password
  */
-void stun_long_term_key(stun_const_view_t username,
-                        stun_const_view_t realm,
-                        stun_const_view_t password,
-                        uint8_t key[STUN_LONG_TERM_KEY_SIZE]);
+STUN_NODISCARD stun_result_t
+stun_long_term_key(stun_const_view_t username,
+                   stun_const_view_t realm,
+                   stun_const_view_t password,
+                   uint8_t key[STUN_LONG_TERM_KEY_SIZE]);
 
 /**
  * @brief A short-term credential, one per username and password

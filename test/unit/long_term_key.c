@@ -24,8 +24,9 @@ static stun_const_view_t const LONG_TERM_PASSWORD = {
 
 static void test_long_term_key_bytes() {
   uint8_t key[STUN_LONG_TERM_KEY_SIZE];
-  stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM, LONG_TERM_PASSWORD,
-                     key);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM,
+                                       LONG_TERM_PASSWORD, key));
 
   // from Python: hashlib.md5(username + b":" + realm + b":" +
   // password).digest()
@@ -34,4 +35,18 @@ static void test_long_term_key_bytes() {
   TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, key, sizeof(key));
 }
 
-void long_term_key_tests() { RUN_TEST(test_long_term_key_bytes); }
+static void test_long_term_key_empty_password() {
+  uint8_t key[STUN_LONG_TERM_KEY_SIZE];
+  stun_const_view_t const empty = {};
+
+  // the key an empty password derives carries no secret: refusing it
+  // is refusing a key anyone could compute
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_INVALID,
+      stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM, empty, key));
+}
+
+void long_term_key_tests() {
+  RUN_TEST(test_long_term_key_bytes);
+  RUN_TEST(test_long_term_key_empty_password);
+}

@@ -92,8 +92,9 @@ static void test_long_term_key_checks_sample() {
   auto const integrity = integrity_of(sizeof(data), data);
 
   uint8_t key[STUN_LONG_TERM_KEY_SIZE];
-  stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM, LONG_TERM_PASSWORD,
-                     key);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM,
+                                       LONG_TERM_PASSWORD, key));
   TEST_ASSERT_TRUE(stun_integrity_check(
       &integrity, (stun_const_view_t){.size = sizeof(key), .data = key}));
 }
@@ -103,7 +104,9 @@ static void test_long_term_key_other_password_fails() {
   auto const integrity = integrity_of(sizeof(data), data);
 
   uint8_t key[STUN_LONG_TERM_KEY_SIZE];
-  stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM, OTHER_PASSWORD, key);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_long_term_key(LONG_TERM_USERNAME, LONG_TERM_REALM,
+                                       OTHER_PASSWORD, key));
   TEST_ASSERT_FALSE(stun_integrity_check(
       &integrity, (stun_const_view_t){.size = sizeof(key), .data = key}));
 }
