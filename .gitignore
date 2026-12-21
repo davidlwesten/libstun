@@ -1,7 +1,7 @@
 .cache/
 .vscode/
 Testing/
-build/
+build*/
 compile_commands.json
 docs/
 out/
