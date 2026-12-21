@@ -1,4 +1,10 @@
 // Asks a STUN server for the address it sees us at:
+//
+//   stun-client stun.example.org
+//   stun-client 192.0.2.1:3478
+//   stun-client '[2001:db8::1]:3478'
+//   stun-client -u user -p password stun.example.org
+//   stun-client -u user -p password -r example.org stun.example.org
 
 #include "common.h"
 
@@ -12,6 +18,32 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+// room for the largest long-term retry: the 20-byte header, a USERNAME
+// of up to 513 bytes, a REALM and a NONCE of up to 763 value bytes each
+// with their 4-byte attribute headers padded to 4, MESSAGE-INTEGRITY at
+// 24 bytes, and FINGERPRINT at 8
+static constexpr size_t max_request_size =
+    20 + 513 + 2 * ((4 + 763 + 3) / 4 * 4) + 24 + 8;
+
+typedef struct app app_t;
+
+/// what to do with an answer, picked when the mode starts
+typedef void (*response_handler)(stun_event_t const *event, app_t *app);
+
+typedef struct app {
+  /// connected, so only the server's datagrams arrive
+  int socket;
+  int exit_status;
+  bool running;
+  stun_agent_t *agent;
+  /// the request's transaction, re-sent when a challenge is answered
+  stun_transaction_t *transaction;
+  uint8_t *buffer;
+  size_t buffer_size;
+  response_handler on_response;
+} app_t;
+
+// print the mapped address, or why there wasn't one
 static int print_response(stun_message_t const *message,
                           stun_attribute_iterator_t *attributes) {
   struct {
@@ -57,34 +89,12 @@ static int print_response(stun_message_t const *message,
   }
 }
 
-typedef struct app app_t;
-
-// what to do with an answer: the mode picks one when it starts, and
-// nothing has to ask after that
-typedef void (*response_handler)(stun_event_t const *event, app_t *app);
-
-typedef struct app {
-  int socket;
-  int exit_status;
-  bool running;
-  stun_agent_t *agent;
-  /// the transaction and its buffer, re-sent from when a challenge
-  /// teaches the client to try again
-  stun_transaction_t *transaction;
-  uint8_t *buffer;
-  size_t buffer_size;
-  response_handler on_response;
-} app_t;
-
-// an answer that asked for nothing is printed as it came
 static void plain_response(stun_event_t const *event, app_t *app) {
   app->exit_status =
       print_response(&event->response.message, event->response.attributes);
   app->running = false;
 }
 
-// the credentials authenticate the answer too: one forged wholesale
-// would look entirely normal until the check is made
 static void short_term_response(stun_event_t const *event, app_t *app) {
   stun_auth_client_t *const client =
       (stun_auth_client_t *)event->response.transaction->ctx;
@@ -98,14 +108,14 @@ static void short_term_response(stun_event_t const *event, app_t *app) {
     app->exit_status =
         print_response(&event->response.message, event->response.attributes);
   }
+
   app->running = false;
 }
 
-// the long-term credential and what it has learned: the realm and the
-// nonce start unknown and come from the first challenge
+// long-term credentials and what the server's challenges have taught
 typedef struct long_term {
   stun_auth_long_term_client_t client;
-  /// the realm the credentials are for
+  /// the realm -r named, the only one to answer a challenge under
   char const *realm;
   /// challenges answered with a retry so far
   int retries;
@@ -113,12 +123,6 @@ typedef struct long_term {
   uint8_t nonce_buffer[763];
 } long_term_t;
 
-// a challenged request comes back: the challenge is stored, and the
-// retry is what it asked for. The library ends a refused exchange on
-// its own — the same realm twice says no more — but a server that
-// keeps handing out fresh stale nonces keeps teaching forever, so the
-// example counts the retries itself: a handful is a server that won't
-// stop
 static constexpr int MAX_RETRIES = 5;
 
 static void long_term_response(stun_event_t const *event, app_t *app) {
@@ -130,9 +134,6 @@ static void long_term_response(stun_event_t const *event, app_t *app) {
       event->response.attributes);
 
   if (verdict == STUN_AUTH_RETRY) {
-    // -r names the realm these credentials are for: a challenge
-    // under another realm is none to answer, and signing under it
-    // would spend the password on a stranger
     size_t const wanted = strlen(long_term->realm);
     if (long_term->client.realm_size != wanted ||
         memcmp(long_term->realm_buffer, long_term->realm, wanted) != 0) {
@@ -153,19 +154,23 @@ static void long_term_response(stun_event_t const *event, app_t *app) {
       return;
     }
 
+    // send again with what the challenge taught
     long_term->retries += 1;
     stun_transaction_init(
         app->transaction,
         (stun_view_t){.size = app->buffer_size, .data = app->buffer},
         long_term);
+
     auto const result = stun_auth_long_term_client_request(
         &long_term->client, app->agent, app->transaction, STUN_METHOD_BINDING,
         0, nullptr);
+
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "request: %s\n", result_name(result));
       app->exit_status = EXIT_FAILURE;
       app->running = false;
     }
+
     return;
   }
 
@@ -218,14 +223,6 @@ static void handle_event(stun_event_t const *event, app_t *app) {
   }
 }
 
-// Asks a STUN server for the address it sees us at:
-//
-//   stun-client stun.example.org
-//   stun-client 192.0.2.1:3478
-//   stun-client '[2001:db8::1]:3478'
-//   stun-client -u user -p password stun.example.org
-//   stun-client -u user -p password -r example.org stun.example.org
-
 static void usage(char const *program) {
   fprintf(stderr, "usage: %s [-u user -p password [-r realm]] <server>\n",
           program);
@@ -276,7 +273,6 @@ int main(int argc, char *argv[]) {
   server_t server;
   parse_server(argv[optind], &server);
 
-  // the first address will do
   endpoint_t const endpoint = resolve(&server, AF_UNSPEC, false);
   int const fd = udp_socket(endpoint.address.ss_family);
   if (connect(fd, (struct sockaddr const *)&endpoint.address,
@@ -292,20 +288,16 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  // which of -p and -r was given is the whole of the mode: it picks the
-  // response handler, what the transaction carries as context, and the
-  // first request, all here
-  stun_auth_client_t client = {};
-  long_term_t long_term = {};
-
-  // the transaction and its buffer must outlive the loop until its last event
+  // the transaction and its buffer outlive the loop's last event
   stun_transaction_t transaction;
-  uint8_t buffer_bytes[256];
+  uint8_t buffer_bytes[max_request_size];
   stun_view_t const buffer = {
       .size = sizeof(buffer_bytes),
       .data = buffer_bytes,
   };
 
+  stun_auth_client_t client = {};
+  long_term_t long_term = {};
   response_handler on_response = plain_response;
   stun_result_t result;
 
@@ -328,8 +320,7 @@ int main(int argc, char *argv[]) {
         .realm = realm,
     };
 
-    // the first request goes out bare: the server's 401 says what to
-    // authenticate under
+    // the first request goes out bare: the 401 says what to sign under
     stun_transaction_init(&transaction, buffer, &long_term);
     on_response = long_term_response;
     result = stun_auth_long_term_client_request(
@@ -367,6 +358,7 @@ int main(int argc, char *argv[]) {
       .buffer_size = sizeof(buffer_bytes),
       .on_response = on_response,
   };
+
   while (app.running) {
     wait_readable(fd, stun_agent_deadline(agent));
 
