@@ -18,12 +18,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-// room for the largest long-term retry: the 20-byte header, a USERNAME
-// of up to 513 bytes, a REALM and a NONCE of up to 763 value bytes each
-// with their 4-byte attribute headers padded to 4, MESSAGE-INTEGRITY at
-// 24 bytes, and FINGERPRINT at 8
-static constexpr size_t max_request_size =
-    20 + 513 + 2 * ((4 + 763 + 3) / 4 * 4) + 24 + 8;
+// the 576-byte IPv4 packet a UDP request should stay within when the path
+// MTU is unknown, less the 20-byte IP and 8-byte UDP headers; IPv6 allows
+// more, and a challenge too large for it fails the send with NO_SPACE
+static constexpr size_t MAX_REQUEST_SIZE = 576 - 20 - 8;
 
 typedef struct app app_t;
 
@@ -117,8 +115,8 @@ typedef struct long_term {
   int retries;
   /// the whole request buffer, lent again for each retry
   stun_view_t buffer;
-  uint8_t realm_buffer[763];
-  uint8_t nonce_buffer[763];
+  uint8_t realm_buffer[STUN_REALM_MAX];
+  uint8_t nonce_buffer[STUN_NONCE_MAX];
 } long_term_t;
 
 static constexpr int MAX_RETRIES = 5;
@@ -286,7 +284,7 @@ int main(int argc, char *argv[]) {
 
   // the transaction and its buffer outlive the loop's last event
   stun_transaction_t transaction;
-  uint8_t buffer_bytes[max_request_size];
+  uint8_t buffer_bytes[MAX_REQUEST_SIZE];
   stun_view_t const buffer = {
       .size = sizeof(buffer_bytes),
       .data = buffer_bytes,

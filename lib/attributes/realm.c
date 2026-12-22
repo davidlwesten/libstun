@@ -2,10 +2,12 @@
 
 #include "stun_wire_gen.h"
 
+static_assert(STUN_REALM_MAX == STUN_WIRE_REALM_MAX_SIZE);
+
 stun_attribute_read_result_t
 stun_attribute_parse_realm(stun_wire_attribute_t const *attribute,
                            stun_attribute_reader_t const *) {
-  // the decoder rejects more than 763 bytes
+  // the decoder rejects more than STUN_REALM_MAX bytes
   struct stun_wire_realm realm;
   if (stun_wire_realm_decode(&realm, attribute->value.ptr,
                              attribute->value.len) != STUN_WIRE_OK) {

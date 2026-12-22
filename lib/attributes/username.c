@@ -2,10 +2,12 @@
 
 #include "stun_wire_gen.h"
 
+static_assert(STUN_USERNAME_MAX == STUN_WIRE_USERNAME_MAX_SIZE);
+
 stun_attribute_read_result_t
 stun_attribute_parse_username(stun_wire_attribute_t const *attribute,
                               stun_attribute_reader_t const *) {
-  // the decoder rejects more than 508 bytes
+  // the decoder rejects more than STUN_USERNAME_MAX bytes
   struct stun_wire_username username;
   if (stun_wire_username_decode(&username, attribute->value.ptr,
                                 attribute->value.len) != STUN_WIRE_OK) {

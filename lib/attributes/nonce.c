@@ -2,10 +2,12 @@
 
 #include "stun_wire_gen.h"
 
+static_assert(STUN_NONCE_MAX == STUN_WIRE_NONCE_MAX_SIZE);
+
 stun_attribute_read_result_t
 stun_attribute_parse_nonce(stun_wire_attribute_t const *attribute,
                            stun_attribute_reader_t const *) {
-  // the decoder rejects more than 763 bytes
+  // the decoder rejects more than STUN_NONCE_MAX bytes
   struct stun_wire_nonce nonce;
   if (stun_wire_nonce_decode(&nonce, attribute->value.ptr,
                              attribute->value.len) != STUN_WIRE_OK) {

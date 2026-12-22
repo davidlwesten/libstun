@@ -88,6 +88,12 @@ typedef enum stun_attribute_type {
 enum {
   /// The most types a UNKNOWN-ATTRIBUTES value lists
   STUN_UNKNOWN_ATTRIBUTES_MAX = 8,
+  /// The most bytes a USERNAME value holds
+  STUN_USERNAME_MAX = 508,
+  /// The most bytes a REALM value holds
+  STUN_REALM_MAX = 763,
+  /// The most bytes a NONCE value holds
+  STUN_NONCE_MAX = 763,
 };
 
 typedef struct stun_unknown_attributes {
@@ -125,17 +131,18 @@ typedef struct stun_attribute {
     uint16_t error_code;
     /// Points into the message. Up to 763 bytes, not checked to be UTF-8.
     stun_const_view_t software;
-    /// Points into the message. Up to 508 bytes, not checked to be UTF-8.
+    /// Points into the message. Up to STUN_USERNAME_MAX bytes, not checked
+    /// to be UTF-8.
     stun_const_view_t username;
-    /// Points into the message. Up to 763 bytes, not checked to be UTF-8. A
-    /// server making its own values should keep them to 509 bytes, as RFC
-    /// 8489 asks; values received are accepted, and can be sent back, up to
-    /// 763.
+    /// Points into the message. Up to STUN_REALM_MAX bytes, not checked to
+    /// be UTF-8. A server making its own values should keep them to 509
+    /// bytes, as RFC 8489 asks; values received are accepted, and can be
+    /// sent back, up to STUN_REALM_MAX.
     stun_const_view_t realm;
-    /// Points into the message. Up to 763 bytes, opaque to the client. A
-    /// server making its own values should keep them to 509 bytes, as RFC
-    /// 8489 asks; values received are accepted, and can be sent back, up to
-    /// 763.
+    /// Points into the message. Up to STUN_NONCE_MAX bytes, opaque to the
+    /// client. A server making its own values should keep them to 509
+    /// bytes, as RFC 8489 asks; values received are accepted, and can be
+    /// sent back, up to STUN_NONCE_MAX.
     stun_const_view_t nonce;
     /// Comprehension-required types the agent answering 420 didn't
     /// understand; a longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX
