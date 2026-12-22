@@ -36,10 +36,6 @@ typedef struct app {
   int exit_status;
   bool running;
   stun_agent_t *agent;
-  /// the request's transaction, re-sent when a challenge is answered
-  stun_transaction_t *transaction;
-  uint8_t *buffer;
-  size_t buffer_size;
   response_handler on_response;
 } app_t;
 
@@ -119,6 +115,8 @@ typedef struct long_term {
   char const *realm;
   /// challenges answered with a retry so far
   int retries;
+  /// the whole request buffer, lent again for each retry
+  stun_view_t buffer;
   uint8_t realm_buffer[763];
   uint8_t nonce_buffer[763];
 } long_term_t;
@@ -128,9 +126,10 @@ static constexpr int MAX_RETRIES = 5;
 static void long_term_response(stun_event_t const *event, app_t *app) {
   long_term_t *const long_term =
       (long_term_t *)event->response.transaction->ctx;
+  stun_transaction_t *const transaction = event->response.transaction;
 
   auto const verdict = stun_auth_long_term_client_response(
-      &long_term->client, app->transaction, event->response.message,
+      &long_term->client, transaction, event->response.message,
       event->response.attributes);
 
   if (verdict == STUN_AUTH_RETRY) {
@@ -156,14 +155,11 @@ static void long_term_response(stun_event_t const *event, app_t *app) {
 
     // send again with what the challenge taught
     long_term->retries += 1;
-    stun_transaction_init(
-        app->transaction,
-        (stun_view_t){.size = app->buffer_size, .data = app->buffer},
-        long_term);
+    stun_transaction_init(transaction, long_term->buffer, long_term);
 
     auto const result = stun_auth_long_term_client_request(
-        &long_term->client, app->agent, app->transaction, STUN_METHOD_BINDING,
-        0, nullptr);
+        &long_term->client, app->agent, transaction, STUN_METHOD_BINDING, 0,
+        nullptr);
 
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "request: %s\n", result_name(result));
@@ -318,6 +314,7 @@ int main(int argc, char *argv[]) {
                           .data = long_term.nonce_buffer},
             },
         .realm = realm,
+        .buffer = buffer,
     };
 
     // the first request goes out bare: the 401 says what to sign under
@@ -353,9 +350,6 @@ int main(int argc, char *argv[]) {
       .exit_status = EXIT_FAILURE,
       .running = true,
       .agent = agent,
-      .transaction = &transaction,
-      .buffer = buffer_bytes,
-      .buffer_size = sizeof(buffer_bytes),
       .on_response = on_response,
   };
 
