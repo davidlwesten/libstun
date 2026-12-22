@@ -40,28 +40,19 @@ typedef struct app {
 // print the mapped address, or why there wasn't one
 static int print_response(stun_message_t const *message,
                           stun_attribute_iterator_t *attributes) {
-  struct {
-    bool has_value;
-    /// an ERROR-CODE came, whatever its code
-    bool has_error;
-    union {
-      stun_socket_address_t value;
-      uint16_t error;
-    };
-  } mapped_or_error = {};
+  bool const success = message->message_class == STUN_CLASS_SUCCESS;
+  bool found = false;
+  stun_socket_address_t mapped;
+  uint16_t error_code;
 
-  // read every attribute; a later XOR-MAPPED-ADDRESS or ERROR-CODE replaces
-  // an earlier one
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
-    if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
-      mapped_or_error.has_value = true;
-      mapped_or_error.has_error = false;
-      mapped_or_error.value = next.value.xor_mapped_address;
-    } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
-      mapped_or_error.has_value = false;
-      mapped_or_error.has_error = true;
-      mapped_or_error.error = next.value.error_code;
+    if (success && next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+      found = true;
+      mapped = next.value.xor_mapped_address;
+    } else if (!success && next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
+      found = true;
+      error_code = next.value.error_code;
     }
   }
 
@@ -73,14 +64,20 @@ static int print_response(stun_message_t const *message,
     return EXIT_FAILURE;
   }
 
-  if (mapped_or_error.has_value) {
-    print_address(&mapped_or_error.value);
-    return EXIT_SUCCESS;
-  } else {
-    fprintf(stderr, "the server answered with error %u\n",
-            mapped_or_error.error);
+  if (!found) {
+    fprintf(stderr, success ? "the server's answer has no mapped address\n"
+                            : "the server answered with an error but no "
+                              "code\n");
     return EXIT_FAILURE;
   }
+
+  if (!success) {
+    fprintf(stderr, "the server answered with error %u\n", error_code);
+    return EXIT_FAILURE;
+  }
+
+  print_address(&mapped);
+  return EXIT_SUCCESS;
 }
 
 static void plain_response(stun_event_t const *event, app_t *app) {
