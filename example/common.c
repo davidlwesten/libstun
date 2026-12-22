@@ -21,6 +21,13 @@ stun_time_ms_t now(void) {
          (stun_time_ms_t)ts.tv_nsec / 1000000;
 }
 
+stun_const_view_t view_of(char const *text) {
+  return (stun_const_view_t){
+      .size = strlen(text),
+      .data = (uint8_t const *)text,
+  };
+}
+
 char const *result_name(stun_result_t result) {
   switch (result) {
   case STUN_RESULT_OK:
@@ -122,7 +129,8 @@ endpoint_t resolve(server_t const *server, int family, bool addrconfig) {
 }
 
 int udp_socket(int family) {
-  int const fd = socket(family, SOCK_DGRAM, 0);
+  // a datagram poll reported can still be dropped before it's read
+  int const fd = socket(family, SOCK_DGRAM | SOCK_NONBLOCK, 0);
   if (fd == -1) {
     perror("socket");
     exit(EXIT_FAILURE);
@@ -130,7 +138,7 @@ int udp_socket(int family) {
   return fd;
 }
 
-void wait_readable(int fd, stun_optional_time_ms_t deadline) {
+bool wait_readable(int fd, stun_optional_time_ms_t deadline) {
   int timeout = -1;
   if (deadline.has_value) {
     auto const current = now();
@@ -143,6 +151,22 @@ void wait_readable(int fd, stun_optional_time_ms_t deadline) {
     perror("poll");
     exit(EXIT_FAILURE);
   }
+
+  return ready > 0;
+}
+
+bool read_datagram(int fd, size_t size, uint8_t data[size], size_t *length) {
+  ssize_t const received = recv(fd, data, size, 0);
+  if (received == -1) {
+    if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+      perror("recv");
+    }
+
+    return false;
+  }
+
+  *length = (size_t)received;
+  return true;
 }
 
 void print_address(stun_socket_address_t const *address) {
@@ -156,4 +180,27 @@ void print_address(stun_socket_address_t const *address) {
     inet_ntop(AF_INET6, address->ip.addr, text, sizeof(text));
     printf("[%s]:%u\n", text, address->port);
   }
+}
+
+bool parse_credentials(int argc, char *argv[], credentials_t *credentials) {
+  *credentials = (credentials_t){};
+  int opt;
+  while ((opt = getopt(argc, argv, "u:p:r:")) != -1) {
+    switch (opt) {
+    case 'u':
+      credentials->user = optarg;
+      break;
+    case 'p':
+      credentials->password = optarg;
+      break;
+    case 'r':
+      credentials->realm = optarg;
+      break;
+    default:
+      return false;
+    }
+  }
+
+  return (credentials->user == nullptr) == (credentials->password == nullptr) &&
+         (credentials->realm == nullptr || credentials->password != nullptr);
 }

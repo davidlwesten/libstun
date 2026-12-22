@@ -11,7 +11,6 @@
 #include <byo/stun/auth.h>
 #include <byo/stun/stun.h>
 
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,23 +22,28 @@
 // more, and a challenge too large for it fails the send with NO_SPACE
 static constexpr size_t MAX_REQUEST_SIZE = 576 - 20 - 8;
 
-typedef struct app app_t;
+typedef enum state {
+  WAITING,
+  SUCCEEDED,
+  FAILED,
+} state_t;
 
-/// what to do with an answer, picked when the mode starts
-typedef void (*response_handler)(stun_event_t const *event, app_t *app);
+/// what to do with an answer, picked when the mode starts; WAITING when
+/// it sent the request again
+typedef state_t (*response_handler)(stun_event_t const *event,
+                                    stun_agent_t *agent);
 
 typedef struct app {
   /// connected, so only the server's datagrams arrive
   int socket;
-  int exit_status;
-  bool running;
+  state_t state;
   stun_agent_t *agent;
   response_handler on_response;
 } app_t;
 
-// print the mapped address, or why there wasn't one
-static int print_response(stun_message_t const *message,
-                          stun_attribute_iterator_t *attributes) {
+// print the mapped address, or why there wasn't one; true for the address
+static bool print_response(stun_message_t const *message,
+                           stun_attribute_iterator_t *attributes) {
   bool const success = message->message_class == STUN_CLASS_SUCCESS;
   bool found = false;
   stun_socket_address_t mapped;
@@ -61,32 +65,34 @@ static int print_response(stun_message_t const *message,
             "the server's answer has a comprehension-required attribute it "
             "doesn't know: 0x%04X\n",
             message->unknown.types[0]);
-    return EXIT_FAILURE;
+    return false;
   }
 
   if (!found) {
     fprintf(stderr, success ? "the server's answer has no mapped address\n"
                             : "the server answered with an error but no "
                               "code\n");
-    return EXIT_FAILURE;
+    return false;
   }
 
   if (!success) {
     fprintf(stderr, "the server answered with error %u\n", error_code);
-    return EXIT_FAILURE;
+    return false;
   }
 
   print_address(&mapped);
-  return EXIT_SUCCESS;
+  return true;
 }
 
-static void plain_response(stun_event_t const *event, app_t *app) {
-  app->exit_status =
-      print_response(&event->response.message, event->response.attributes);
-  app->running = false;
+static state_t plain_response(stun_event_t const *event,
+                              stun_agent_t * /*agent*/) {
+  return print_response(&event->response.message, event->response.attributes)
+             ? SUCCEEDED
+             : FAILED;
 }
 
-static void short_term_response(stun_event_t const *event, app_t *app) {
+static state_t short_term_response(stun_event_t const *event,
+                                   stun_agent_t *agent) {
   stun_auth_client_t *const client =
       (stun_auth_client_t *)event->response.transaction->ctx;
 
@@ -94,20 +100,17 @@ static void short_term_response(stun_event_t const *event, app_t *app) {
                                 event->response.attributes) !=
       STUN_AUTH_VERIFIED) {
     fprintf(stderr, "the answer failed the credential check\n");
-    app->exit_status = EXIT_FAILURE;
-  } else {
-    app->exit_status =
-        print_response(&event->response.message, event->response.attributes);
+    return FAILED;
   }
 
-  app->running = false;
+  return plain_response(event, agent);
 }
 
 // long-term credentials and what the server's challenges have taught
 typedef struct long_term {
   stun_auth_long_term_client_t client;
   /// the realm -r named, the only one to answer a challenge under
-  char const *realm;
+  stun_const_view_t realm;
   /// challenges answered with a retry so far
   int retries;
   /// the whole request buffer, lent again for each retry
@@ -118,77 +121,70 @@ typedef struct long_term {
 
 static constexpr int MAX_RETRIES = 5;
 
-static void long_term_response(stun_event_t const *event, app_t *app) {
-  long_term_t *const long_term =
-      (long_term_t *)event->response.transaction->ctx;
-  stun_transaction_t *const transaction = event->response.transaction;
+// send the request with whatever the challenges have taught so far
+static stun_result_t long_term_send(long_term_t *long_term,
+                                    stun_transaction_t *transaction,
+                                    stun_agent_t *agent) {
+  stun_transaction_init(transaction, long_term->buffer, long_term);
+  return stun_auth_long_term_client_request(
+      &long_term->client, agent, transaction, STUN_METHOD_BINDING, 0, nullptr);
+}
 
-  auto const verdict = stun_auth_long_term_client_response(
-      &long_term->client, transaction, event->response.message,
-      event->response.attributes);
-
-  if (verdict == STUN_AUTH_RETRY) {
-    size_t const wanted = strlen(long_term->realm);
-    if (long_term->client.realm_size != wanted ||
-        memcmp(long_term->realm_buffer, long_term->realm, wanted) != 0) {
-      fprintf(stderr,
-              "the server challenged under realm %.*s, which isn't the\n"
-              "realm these credentials are for\n",
-              (int)long_term->client.realm_size,
-              (char const *)long_term->realm_buffer);
-      app->exit_status = EXIT_FAILURE;
-      app->running = false;
-      return;
-    }
-
-    if (long_term->retries >= MAX_RETRIES) {
-      fprintf(stderr, "the server kept sending challenges\n");
-      app->exit_status = EXIT_FAILURE;
-      app->running = false;
-      return;
-    }
-
-    // send again with what the challenge taught
-    long_term->retries += 1;
-    stun_transaction_init(transaction, long_term->buffer, long_term);
-
-    auto const result = stun_auth_long_term_client_request(
-        &long_term->client, app->agent, transaction, STUN_METHOD_BINDING, 0,
-        nullptr);
-
-    if (result != STUN_RESULT_OK) {
-      fprintf(stderr, "request: %s\n", result_name(result));
-      app->exit_status = EXIT_FAILURE;
-      app->running = false;
-    }
-
-    return;
+// send again with what the challenge taught
+static state_t long_term_retry(long_term_t *long_term,
+                               stun_transaction_t *transaction,
+                               stun_agent_t *agent) {
+  if (long_term->client.realm_size != long_term->realm.size ||
+      memcmp(long_term->realm_buffer, long_term->realm.data,
+             long_term->realm.size) != 0) {
+    fprintf(stderr,
+            "the server challenged under realm %.*s, which isn't the\n"
+            "realm these credentials are for\n",
+            (int)long_term->client.realm_size,
+            (char const *)long_term->realm_buffer);
+    return FAILED;
   }
 
-  switch (verdict) {
+  if (long_term->retries >= MAX_RETRIES) {
+    fprintf(stderr, "the server kept sending challenges\n");
+    return FAILED;
+  }
+
+  long_term->retries += 1;
+  auto const result = long_term_send(long_term, transaction, agent);
+  if (result != STUN_RESULT_OK) {
+    fprintf(stderr, "request: %s\n", result_name(result));
+    return FAILED;
+  }
+
+  return WAITING;
+}
+
+static state_t long_term_response(stun_event_t const *event,
+                                  stun_agent_t *agent) {
+  stun_transaction_t *const transaction = event->response.transaction;
+  long_term_t *const long_term = (long_term_t *)transaction->ctx;
+
+  switch (stun_auth_long_term_client_response(&long_term->client, transaction,
+                                              event->response.message,
+                                              event->response.attributes)) {
+  case STUN_AUTH_RETRY:
+    return long_term_retry(long_term, transaction, agent);
   case STUN_AUTH_VERIFIED:
-    app->exit_status =
-        print_response(&event->response.message, event->response.attributes);
-    break;
+    return plain_response(event, agent);
   case STUN_AUTH_BAD_REQUEST:
     fprintf(stderr, "the server called our request malformed (400)\n");
-    app->exit_status = EXIT_FAILURE;
-    break;
+    return FAILED;
   case STUN_AUTH_UNAUTHENTICATED:
     fprintf(stderr, "the server refused our credentials\n");
-    app->exit_status = EXIT_FAILURE;
-    break;
+    return FAILED;
   case STUN_AUTH_NO_SPACE:
     fprintf(stderr, "the server's realm or nonce is too big to store\n");
-    app->exit_status = EXIT_FAILURE;
-    break;
+    return FAILED;
   default:
     fprintf(stderr, "the answer failed the credential check\n");
-    app->exit_status = EXIT_FAILURE;
-    break;
+    return FAILED;
   }
-
-  app->running = false;
 }
 
 // handle an event from either poll or receive
@@ -203,11 +199,11 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_RESPONSE:
-    app->on_response(event, app);
+    app->state = app->on_response(event, app->agent);
     break;
   case STUN_EVENT_FAILURE:
     fprintf(stderr, "no usable answer from the server\n");
-    app->running = false;
+    app->state = FAILED;
     break;
   default:
     break;
@@ -229,34 +225,8 @@ static void usage(char const *program) {
 }
 
 int main(int argc, char *argv[]) {
-  char const *user = nullptr;
-  char const *password = nullptr;
-  char const *realm = nullptr;
-  int opt;
-  while ((opt = getopt(argc, argv, "u:p:r:")) != -1) {
-    switch (opt) {
-    case 'u':
-      user = optarg;
-      break;
-    case 'p':
-      password = optarg;
-      break;
-    case 'r':
-      realm = optarg;
-      break;
-    default:
-      usage(argv[0]);
-      return EXIT_FAILURE;
-    }
-  }
-
-  if ((user == nullptr) != (password == nullptr) ||
-      (realm != nullptr && password == nullptr)) {
-    usage(argv[0]);
-    return EXIT_FAILURE;
-  }
-
-  if (argc - optind != 1) {
+  credentials_t credentials;
+  if (!parse_credentials(argc, argv, &credentials) || argc - optind != 1) {
     usage(argv[0]);
     return EXIT_FAILURE;
   }
@@ -287,19 +257,23 @@ int main(int argc, char *argv[]) {
       .data = buffer_bytes,
   };
 
+  app_t app = {
+      .socket = fd,
+      .state = WAITING,
+      .agent = agent,
+      .on_response = plain_response,
+  };
+
   stun_auth_client_t client = {};
   long_term_t long_term = {};
-  response_handler on_response = plain_response;
   stun_result_t result;
 
-  if (realm != nullptr) {
+  if (credentials.realm != nullptr) {
     long_term = (long_term_t){
         .client =
             {
-                .username = {.size = strlen(user),
-                             .data = (uint8_t const *)user},
-                .password = {.size = strlen(password),
-                             .data = (uint8_t const *)password},
+                .username = view_of(credentials.user),
+                .password = view_of(credentials.password),
                 .realm =
                     {
                         .size = sizeof(long_term.realm_buffer),
@@ -308,25 +282,21 @@ int main(int argc, char *argv[]) {
                 .nonce = {.size = sizeof(long_term.nonce_buffer),
                           .data = long_term.nonce_buffer},
             },
-        .realm = realm,
+        .realm = view_of(credentials.realm),
         .buffer = buffer,
     };
 
     // the first request goes out bare: the 401 says what to sign under
-    stun_transaction_init(&transaction, buffer, &long_term);
-    on_response = long_term_response;
-    result = stun_auth_long_term_client_request(
-        &long_term.client, agent, &transaction, STUN_METHOD_BINDING, 0,
-        nullptr);
-  } else if (password != nullptr) {
+    app.on_response = long_term_response;
+    result = long_term_send(&long_term, &transaction, agent);
+  } else if (credentials.password != nullptr) {
     client = (stun_auth_client_t){
-        .username = {.size = strlen(user), .data = (uint8_t const *)user},
-        .password = {.size = strlen(password),
-                     .data = (uint8_t const *)password},
+        .username = view_of(credentials.user),
+        .password = view_of(credentials.password),
     };
 
     stun_transaction_init(&transaction, buffer, &client);
-    on_response = short_term_response;
+    app.on_response = short_term_response;
     result = stun_auth_client_request(&client, agent, &transaction,
                                       STUN_METHOD_BINDING, 0, nullptr);
   } else {
@@ -340,30 +310,16 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  app_t app = {
-      .socket = fd,
-      .exit_status = EXIT_FAILURE,
-      .running = true,
-      .agent = agent,
-      .on_response = on_response,
-  };
-
-  while (app.running) {
-    wait_readable(fd, stun_agent_deadline(agent));
-
+  while (app.state == WAITING) {
     static uint8_t data[1500];
-    ssize_t size;
-    while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
+    size_t size;
+    if (wait_readable(fd, stun_agent_deadline(agent)) &&
+        read_datagram(fd, sizeof(data), data, &size)) {
       auto const event = stun_agent_receive(
-          agent, (stun_const_view_t){.size = (size_t)size, .data = data});
+          agent, (stun_const_view_t){.size = size, .data = data});
       if (event.has_value) {
         handle_event(&event.value, &app);
       }
-    }
-
-    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK &&
-        errno != EINTR) {
-      perror("recv");
     }
 
     stun_optional_event_t event;
@@ -374,5 +330,5 @@ int main(int argc, char *argv[]) {
 
   stun_agent_end(agent);
   close(fd);
-  return app.exit_status;
+  return app.state == SUCCEEDED ? EXIT_SUCCESS : EXIT_FAILURE;
 }

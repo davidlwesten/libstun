@@ -16,7 +16,6 @@
 
 #include <byo/stun/stun.h>
 
-#include <errno.h>
 #include <getopt.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -205,21 +204,15 @@ static int classify(int fd,
   }
 
   while (probes[0].running || probes[1].running) {
-    wait_readable(fd, stun_agent_deadline(agent));
-
     static uint8_t data[1500];
-    ssize_t size;
-    while ((size = recv(fd, data, sizeof(data), MSG_DONTWAIT)) >= 0) {
+    size_t size;
+    if (wait_readable(fd, stun_agent_deadline(agent)) &&
+        read_datagram(fd, sizeof(data), data, &size)) {
       auto const event = stun_agent_receive(
-          agent, (stun_const_view_t){.size = (size_t)size, .data = data});
+          agent, (stun_const_view_t){.size = size, .data = data});
       if (event.has_value) {
         handle_event(&event.value, fd);
       }
-    }
-
-    if (size == -1 && errno != EAGAIN && errno != EWOULDBLOCK &&
-        errno != EINTR) {
-      perror("recv");
     }
 
     stun_optional_event_t event;

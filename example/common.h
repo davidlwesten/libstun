@@ -13,6 +13,9 @@ stun_time_ms_t now(void);
 // The stun_rng callback, reading getrandom
 bool fill(void *ctx, size_t size, uint8_t data[]);
 
+// A string's bytes, without the terminator
+stun_const_view_t view_of(char const *text);
+
 // A stun_result_t in words, for stderr
 char const *result_name(stun_result_t result);
 
@@ -38,11 +41,26 @@ typedef struct endpoint {
 // a numeric [::1]
 endpoint_t resolve(server_t const *server, int family, bool addrconfig);
 
-// A UDP socket for `family`
+// A non-blocking UDP socket for `family`
 int udp_socket(int family);
 
-// Wait until `fd` has a datagram or `deadline` passes
-void wait_readable(int fd, stun_optional_time_ms_t deadline);
+// Wait until `fd` has a datagram or `deadline` passes, true for a datagram
+bool wait_readable(int fd, stun_optional_time_ms_t deadline);
+
+// Read one datagram from a socket wait_readable reported, false when there
+// was none after all
+bool read_datagram(int fd, size_t size, uint8_t data[size], size_t *length);
 
 // Print an address as 1.2.3.4:5000 or [2001:db8::1]:5000
 void print_address(stun_socket_address_t const *address);
+
+// -u user -p password [-r realm], each null when not given
+typedef struct credentials {
+  char const *user;
+  char const *password;
+  char const *realm;
+} credentials_t;
+
+// Read the credential options, false on an unknown option or when the
+// user and password don't come together, or a realm comes without them
+bool parse_credentials(int argc, char *argv[], credentials_t *credentials);
