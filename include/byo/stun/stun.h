@@ -333,6 +333,20 @@ typedef struct stun_retransmit {
   stun_time_ms_t next;
 } stun_retransmit_t;
 
+/** @brief How a transaction's message is sent */
+typedef enum stun_transport_kind {
+  /// Sent again on a stun_retransmit_t schedule until something ends it
+  STUN_TRANSPORT_RELIABLE,
+  /// Sent once
+  STUN_TRANSPORT_ONCE,
+} stun_transport_kind_t;
+
+/** @brief When a transaction's message goes out */
+typedef struct stun_transport {
+  stun_transport_kind_t kind;
+  stun_retransmit_t schedule;
+} stun_transport_t;
+
 /**
  * @brief A message the caller sends through the agent, with the agent's state
  *        for it
@@ -368,7 +382,7 @@ typedef struct stun_transaction {
   void *ctx;
   /// Links the transactions in flight, used by the agent
   struct stun_transaction *next;
-  stun_retransmit_t retransmit;
+  stun_transport_t transport;
   /// The buffer after stun_transaction_init, the built message after a
   /// successful send call. The caller may read it; only stun_transaction_init
   /// and the agent write it.

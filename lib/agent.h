@@ -22,13 +22,15 @@ stun_result_t stun_agent_send_start(stun_agent_t *agent,
  * transaction
  *
  * The attributes follow whatever the builder already holds, the message
- * ends signed with `integrity_key`, and its retransmitting starts fresh.
- * A send that fails before here leaves the transaction out of flight.
+ * ends signed with `integrity_key`, and it's sent the way `kind` says,
+ * starting fresh. A send that fails before here leaves the transaction out
+ * of flight.
  */
 stun_result_t stun_agent_send_finish(stun_agent_t *agent,
                                      stun_transaction_t *transaction,
                                      stun_message_builder_t *builder,
                                      stun_const_view_t integrity_key,
+                                     stun_transport_kind_t kind,
                                      size_t count,
                                      stun_attribute_t const attributes[]);
 

@@ -2,7 +2,7 @@
 
 #include "agent.h"
 #include "message.h"
-#include "retransmit.h"
+#include "transport.h"
 
 #include <assert.h>
 #include <stdlib.h>
@@ -96,7 +96,8 @@ static void unlink_transaction(stun_agent_t *agent,
 static void link_transaction(stun_agent_t *agent,
                              stun_transaction_t *transaction) {
   stun_transaction_t **link = &agent->transactions;
-  while (*link && (*link)->retransmit.next <= transaction->retransmit.next) {
+  while (*link && (*link)->transport.schedule.next <=
+                      transaction->transport.schedule.next) {
     link = &(*link)->next;
   }
 
@@ -134,19 +135,6 @@ static stun_result_t new_id(stun_agent_t *agent, stun_transaction_id_t *id) {
   return STUN_RESULT_OK;
 }
 
-// the transaction takes the builder's size and starts retransmitting fresh
-static void link(stun_agent_t *agent,
-                 stun_transaction_t *transaction,
-                 stun_message_builder_t const *builder) {
-  assert(agent);
-  assert(transaction);
-  assert(builder);
-
-  transaction->message.size = builder->size;
-  transaction->retransmit = (stun_retransmit_t){};
-  link_transaction(agent, transaction);
-}
-
 stun_result_t stun_agent_send_start(stun_agent_t *agent,
                                     stun_transaction_t *transaction,
                                     stun_class_t message_class,
@@ -182,8 +170,11 @@ stun_result_t stun_agent_send_finish(stun_agent_t *agent,
                                      stun_transaction_t *transaction,
                                      stun_message_builder_t *builder,
                                      stun_const_view_t integrity_key,
+                                     stun_transport_kind_t kind,
                                      size_t count,
                                      stun_attribute_t const attributes[]) {
+  assert(agent);
+  assert(transaction);
   assert(builder);
 
   auto result = stun_message_builder_write_all(builder, count, attributes);
@@ -196,7 +187,9 @@ stun_result_t stun_agent_send_finish(stun_agent_t *agent,
     return result;
   }
 
-  link(agent, transaction, builder);
+  transaction->message.size = builder->size;
+  transaction->transport = stun_transport_start(kind);
+  link_transaction(agent, transaction);
   return STUN_RESULT_OK;
 }
 
@@ -214,7 +207,7 @@ stun_result_t stun_agent_request(stun_agent_t *agent,
   }
 
   return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                count, attributes);
+                                STUN_TRANSPORT_RELIABLE, count, attributes);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,
@@ -231,7 +224,7 @@ stun_result_t stun_agent_indication(stun_agent_t *agent,
   }
 
   return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                count, attributes);
+                                STUN_TRANSPORT_ONCE, count, attributes);
 }
 
 stun_result_t stun_agent_success_response(stun_agent_t *agent,
@@ -256,7 +249,7 @@ stun_result_t stun_agent_success_response(stun_agent_t *agent,
   }
 
   return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                count, attributes);
+                                STUN_TRANSPORT_ONCE, count, attributes);
 }
 
 stun_result_t stun_agent_error_response(stun_agent_t *agent,
@@ -281,7 +274,7 @@ stun_result_t stun_agent_error_response(stun_agent_t *agent,
   }
 
   return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                count, attributes);
+                                STUN_TRANSPORT_ONCE, count, attributes);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {
@@ -313,32 +306,20 @@ stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
 
   stun_transaction_t *const first = agent->transactions;
   if (first) {
-    switch (stun_retransmit_update(&first->retransmit, now)) {
-    case STUN_RETRANSMIT_WAIT:
+    switch (stun_transport_update(&first->transport, now)) {
+    case STUN_TRANSPORT_WAIT:
       break;
-    case STUN_RETRANSMIT_SEND: {
-      stun_message_t header;
-      if (!stun_message_read_header(first->message.data, &header)) {
-        return (stun_optional_event_t){
-            .has_value = true,
-            .value = fail(agent, first, STUN_FAILURE_TIMEOUT),
-        };
-      }
-
+    case STUN_TRANSPORT_SEND:
       unlink_transaction(agent, first);
-      auto const send = (stun_event_t){
-          .type = STUN_EVENT_SEND,
-          .send = {.transaction = first},
-      };
-
-      // anything that isn't a request is sent once
-      if (header.message_class == STUN_CLASS_REQUEST) {
+      if (stun_transport_deadline(&first->transport).has_value) {
         link_transaction(agent, first);
       }
 
-      return (stun_optional_event_t){.has_value = true, .value = send};
-    }
-    case STUN_RETRANSMIT_DONE:
+      return (stun_optional_event_t){
+          .has_value = true,
+          .value = {.type = STUN_EVENT_SEND, .send = {.transaction = first}},
+      };
+    case STUN_TRANSPORT_FAIL:
       return (stun_optional_event_t){
           .has_value = true,
           .value = fail(agent, first, STUN_FAILURE_TIMEOUT),
@@ -357,8 +338,7 @@ stun_optional_time_ms_t stun_agent_deadline(stun_agent_t const *agent) {
     return (stun_optional_time_ms_t){};
   }
 
-  return (stun_optional_time_ms_t){.has_value = true,
-                                   .value = first->retransmit.next};
+  return stun_transport_deadline(&first->transport);
 }
 
 stun_optional_event_t stun_agent_receive(stun_agent_t *agent,

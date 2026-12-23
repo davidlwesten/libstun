@@ -42,7 +42,7 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
   }
 
   return stun_agent_send_finish(agent, transaction, &builder, client->password,
-                                count, attributes);
+                                STUN_TRANSPORT_RELIABLE, count, attributes);
 }
 
 stun_auth_verdict_t
@@ -253,8 +253,8 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
     return result;
   }
 
-  return stun_agent_send_finish(agent, transaction, &builder, key, count,
-                                attributes);
+  return stun_agent_send_finish(agent, transaction, &builder, key,
+                                STUN_TRANSPORT_RELIABLE, count, attributes);
 }
 
 stun_auth_verdict_t stun_auth_long_term_client_response(

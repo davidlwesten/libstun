@@ -12,7 +12,8 @@ stun_add_test_executable(unit_tests
   md5.c
   message.c
   nonce.c
-  retransmit.c)
+  retransmit.c
+  transport.c)
 
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/lib)
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/lib/auth)

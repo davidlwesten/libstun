@@ -32,6 +32,7 @@ function(stun_add_library target)
       integrity.c
       message.c
       retransmit.c
+      transport.c
       stun_wire_gen.c)
 
   target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}/include)

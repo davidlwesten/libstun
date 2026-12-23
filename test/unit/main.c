@@ -8,6 +8,7 @@ extern void crc32_tests();
 extern void hmac_sha1_tests();
 extern void message_tests();
 extern void retransmit_tests();
+extern void transport_tests();
 extern void agent_tests();
 extern void auth_filter_tests();
 extern void integrity_tests();
@@ -29,6 +30,7 @@ int main(int argc, char *argv[]) {
   hmac_sha1_tests();
   message_tests();
   retransmit_tests();
+  transport_tests();
   agent_tests();
   auth_filter_tests();
   integrity_tests();

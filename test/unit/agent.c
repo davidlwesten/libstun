@@ -1667,20 +1667,6 @@ static void test_agent_end_in_flight() {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(saved_buffer, buf, sizeof(saved_buffer));
 }
 
-static void test_transaction_corrupted_header_fails() {
-  begin();
-  stun_transaction_t *const t = request();
-  expect_send(0);
-
-  // corrupt the magic cookie (bytes 4..7) so the header won't decode
-  memset(t->message.data + 4, 0xFF, 4);
-
-  // at t=500 the retransmission is due; instead of a SEND it fails
-  expect_timeout_failure(500, t);
-  expect_idle(500);
-  stun_agent_end(agent);
-}
-
 static void test_transaction_changed_length_field_still_sends_correct_size() {
   begin();
   stun_transaction_t *const t = request();
@@ -2295,7 +2281,6 @@ void agent_tests() {
   RUN_TEST(test_agent_retransmits_attributes_unchanged);
   RUN_TEST(test_agent_rejects_attributes_it_cant_build);
   RUN_TEST(test_agent_rejects_requests_that_dont_fit);
-  RUN_TEST(test_transaction_corrupted_header_fails);
   RUN_TEST(test_transaction_changed_length_field_still_sends_correct_size);
   RUN_TEST(test_transaction_rebind_after_completion);
   RUN_TEST(test_transaction_buffer_stays_valid);
