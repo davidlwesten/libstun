@@ -342,6 +342,40 @@ stun_optional_time_ms_t stun_agent_deadline(stun_agent_t const *agent) {
   return earliest;
 }
 
+// requests and indications go to the application as they are
+static stun_event_t incoming(stun_agent_t *agent,
+                             stun_message_t const *message) {
+  if (message->message_class == STUN_CLASS_REQUEST) {
+    return (stun_event_t){
+        .type = STUN_EVENT_REQUEST,
+        .request = {.message = *message, .attributes = &agent->attributes},
+    };
+  }
+
+  return (stun_event_t){
+      .type = STUN_EVENT_INDICATION,
+      .indication = {.message = *message, .attributes = &agent->attributes},
+  };
+}
+
+// a late answer to a retransmission finds its transaction done or gone
+static stun_optional_event_t response(stun_agent_t *agent,
+                                      stun_message_t const *message) {
+  auto const transaction = find_transaction(agent, message);
+  if (!transaction) {
+    return (stun_optional_event_t){};
+  }
+
+  unlink_transaction(agent, transaction);
+  return (stun_optional_event_t){
+      .has_value = true,
+      .value = {.type = STUN_EVENT_RESPONSE,
+                .response = {.transaction = transaction,
+                             .message = *message,
+                             .attributes = &agent->attributes}},
+  };
+}
+
 stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
                                          stun_const_view_t data) {
   assert(agent);
@@ -351,36 +385,15 @@ stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
     return (stun_optional_event_t){};
   }
 
-  if (parsed.header.message_class == STUN_CLASS_INDICATION ||
-      parsed.header.message_class == STUN_CLASS_REQUEST) {
-    return (stun_optional_event_t){
-        .has_value = true,
-        .value =
-            parsed.header.message_class == STUN_CLASS_REQUEST
-                ? (stun_event_t){.type = STUN_EVENT_REQUEST,
-                                 .request = {.message = parsed.header,
-                                             .attributes = &agent->attributes}}
-                : (stun_event_t){
-                      .type = STUN_EVENT_INDICATION,
-                      .indication = {.message = parsed.header,
-                                     .attributes = &agent->attributes}}};
+  switch (parsed.header.message_class) {
+  case STUN_CLASS_REQUEST:
+  case STUN_CLASS_INDICATION:
+    return (stun_optional_event_t){.has_value = true,
+                                   .value = incoming(agent, &parsed.header)};
+  case STUN_CLASS_SUCCESS:
+  case STUN_CLASS_ERROR:
+    return response(agent, &parsed.header);
   }
 
-  // a late answer to a retransmission finds its transaction done or gone
-  auto const transaction = find_transaction(agent, &parsed.header);
-  if (!transaction) {
-    return (stun_optional_event_t){};
-  }
-
-  unlink_transaction(agent, transaction);
-  return (stun_optional_event_t){
-      .has_value = true,
-      .value =
-          (stun_event_t){
-              .type = STUN_EVENT_RESPONSE,
-              .response = {.transaction = transaction,
-                           .message = parsed.header,
-                           .attributes = &agent->attributes},
-          },
-  };
+  return (stun_optional_event_t){};
 }
