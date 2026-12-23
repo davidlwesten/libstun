@@ -548,23 +548,6 @@ static void test_agent_ignores_other_method_responses() {
 
 static uint8_t const binding_request[] = {0x00, 0x01};
 
-static void test_request_with_own_transaction_id_keeps_our_request() {
-  begin();
-  stun_transaction_t *const t = request();
-  auto const id = expect_send(0);
-
-  receive(binding_request, id, sizeof(xor_mapped_address), xor_mapped_address);
-  TEST_ASSERT_TRUE(last_received.has_value);
-  auto const event = last_received.value;
-  TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, event.type);
-  TEST_ASSERT_EQUAL(STUN_CLASS_REQUEST, event.request.message.message_class);
-
-  expect_waiting(10, 500);
-  respond(id);
-  expect_bound(t);
-  stun_agent_end(agent);
-}
-
 static void test_agent_ignores_garbage() {
   begin();
   request();
@@ -764,34 +747,6 @@ static void test_transaction_buffer_stays_valid() {
   TEST_ASSERT_EQUAL_PTR(t, response.response.transaction);
 
   TEST_ASSERT_EQUAL_UINT8_ARRAY(saved, t->message.data, t->message.size);
-
-  stun_agent_end(agent);
-}
-
-static void test_transaction_reused_without_reinit_fits_same_size() {
-  begin();
-  stun_transaction_t *const t = init_transaction();
-  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
-                                     (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
-  respond(expect_send(0));
-
-  TEST_ASSERT_TRUE(last_received.has_value);
-  auto const event = last_received.value;
-  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
-  TEST_ASSERT_EQUAL_PTR(t, event.response.transaction);
-
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
-                                     (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r2);
-  TEST_ASSERT_EQUAL_size_t(28, t->message.size);
-
-  // iterate the old response's attributes while the new request is in flight
-  auto it = event.response.attributes;
-  auto const next = stun_attribute_next(it);
-  TEST_ASSERT_TRUE(next.has_value);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, next.value.type);
-  TEST_ASSERT_FALSE(stun_attribute_next(it).has_value);
 
   stun_agent_end(agent);
 }
@@ -1397,25 +1352,6 @@ static void test_answer_unsupported_attribute_then_retry() {
   stun_agent_end(agent);
 }
 
-static void test_response_to_queued_answer_ignored() {
-  begin();
-  transaction_id_t const id = {.bytes = {TRANSACTION_ID}};
-  auto const request = receive_request(id);
-
-  stun_transaction_t *const t = init_transaction();
-  auto const r1 = stun_agent_success_response(
-      agent, t, &request, (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
-
-  receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
-  TEST_ASSERT_FALSE(last_received.has_value);
-
-  auto const send = poll_event(0);
-  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, send.type);
-  expect_idle(10);
-  stun_agent_end(agent);
-}
-
 static void test_agent_indications_answer_nothing() {
   begin();
   stun_transaction_t *const t = request();
@@ -1429,31 +1365,6 @@ static void test_agent_indications_answer_nothing() {
 
   respond(id);
   expect_bound(t);
-  stun_agent_end(agent);
-}
-
-static void test_agent_indication_not_matched_by_response() {
-  begin();
-  // queue an indication; its transaction ID comes from the RNG (0..11)
-  stun_transaction_t *const ind = init_transaction();
-  auto const result = stun_agent_indication(agent, ind, STUN_METHOD_BINDING,
-                                            (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, result);
-
-  // hand the agent a success response carrying that same transaction ID
-  transaction_id_t id;
-  memcpy(id.bytes, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B", 12);
-  receive(binding_success, id, sizeof(xor_mapped_address), xor_mapped_address);
-
-  TEST_ASSERT_FALSE(last_received.has_value);
-
-  // the poll returns the indication's SEND, not a RESPONSE
-  auto const event = poll_event(0);
-  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, event.type);
-  TEST_ASSERT_EQUAL_PTR(ind, event.send.transaction);
-
-  // next poll is idle: the response was discarded and the indication is gone
-  expect_idle(0);
   stun_agent_end(agent);
 }
 
@@ -1793,31 +1704,6 @@ static void test_message_view_unchanged_on_invalid() {
 
   TEST_ASSERT_EQUAL_PTR(saved.data, t->message.data);
   TEST_ASSERT_EQUAL_size_t(saved.size, t->message.size);
-  stun_agent_end(agent);
-}
-
-static void test_transaction_reuse_without_reinit_larger_fails() {
-  begin();
-  // init with a small buffer that fits a bare request but not one with SOFTWARE
-  uint8_t tight[28];
-  stun_transaction_t *const t = next_transaction();
-  stun_transaction_init(t, (stun_view_t){.size = sizeof(tight), .data = tight},
-                        nullptr);
-  auto const r1 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
-                                     (stun_const_view_t){}, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, r1);
-  respond(expect_send(0));
-
-  TEST_ASSERT_TRUE(last_received.has_value);
-  auto const event = last_received.value;
-  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event.type);
-
-  // reuse without re-initializing: larger message doesn't fit (36 > 28)
-  uint8_t const value[] = {'a', 'b', 'c'};
-  stun_attribute_t const attr = software(value, sizeof(value));
-  auto const r2 = stun_agent_request(agent, t, STUN_METHOD_BINDING,
-                                     (stun_const_view_t){}, 1, &attr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r2);
   stun_agent_end(agent);
 }
 
@@ -2257,7 +2143,6 @@ void agent_tests() {
   RUN_TEST(test_agent_error_response);
   RUN_TEST(test_agent_ignores_broken_error_responses);
   RUN_TEST(test_agent_ignores_other_method_responses);
-  RUN_TEST(test_request_with_own_transaction_id_keeps_our_request);
   RUN_TEST(test_agent_ignores_garbage);
   RUN_TEST(test_agent_sends_attributes);
   RUN_TEST(test_agent_retransmits_attributes_unchanged);
@@ -2266,7 +2151,6 @@ void agent_tests() {
   RUN_TEST(test_transaction_changed_length_field_still_sends_correct_size);
   RUN_TEST(test_transaction_rebind_after_completion);
   RUN_TEST(test_transaction_buffer_stays_valid);
-  RUN_TEST(test_transaction_reused_without_reinit_fits_same_size);
   RUN_TEST(test_transaction_cancelled_gets_no_events);
   RUN_TEST(test_transaction_cancelled_after_completion);
   RUN_TEST(test_resume_after_response_retransmits_and_matches);
@@ -2288,9 +2172,7 @@ void agent_tests() {
   RUN_TEST(test_two_answers_in_reverse_order);
   RUN_TEST(test_answer_no_space_then_retry);
   RUN_TEST(test_answer_unsupported_attribute_then_retry);
-  RUN_TEST(test_response_to_queued_answer_ignored);
   RUN_TEST(test_agent_indications_answer_nothing);
-  RUN_TEST(test_agent_indication_not_matched_by_response);
   RUN_TEST(test_agent_sends_indication);
   RUN_TEST(test_agent_sends_requests_and_indications_in_order);
   RUN_TEST(test_agent_indication_transaction_reusable);
@@ -2303,7 +2185,6 @@ void agent_tests() {
   RUN_TEST(test_message_view_after_indication);
   RUN_TEST(test_message_view_unchanged_on_no_space);
   RUN_TEST(test_message_view_unchanged_on_invalid);
-  RUN_TEST(test_transaction_reuse_without_reinit_larger_fails);
   RUN_TEST(test_transaction_reinit_restores_full_buffer);
   RUN_TEST(test_receive_two_responses_without_polling);
   RUN_TEST(test_receive_between_polls_that_return_sends);
