@@ -313,10 +313,10 @@ stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
 
   stun_transaction_t *const first = agent->transactions;
   if (first) {
-    switch (stun_retransmit_poll(&first->retransmit, now)) {
+    switch (stun_retransmit_update(&first->retransmit, now)) {
     case STUN_RETRANSMIT_WAIT:
       break;
-    case STUN_RETRANSMIT_DUE: {
+    case STUN_RETRANSMIT_SEND: {
       stun_message_t header;
       if (!stun_message_read_header(first->message.data, &header)) {
         return (stun_optional_event_t){
@@ -333,13 +333,12 @@ stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
 
       // anything that isn't a request is sent once
       if (header.message_class == STUN_CLASS_REQUEST) {
-        stun_retransmit_advance(&first->retransmit, now);
         link_transaction(agent, first);
       }
 
       return (stun_optional_event_t){.has_value = true, .value = send};
     }
-    case STUN_RETRANSMIT_GAVE_UP:
+    case STUN_RETRANSMIT_DONE:
       return (stun_optional_event_t){
           .has_value = true,
           .value = fail(agent, first, STUN_FAILURE_TIMEOUT),
