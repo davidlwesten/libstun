@@ -351,23 +351,6 @@ static void test_deadline_moves_when_the_earliest_is_answered() {
   stun_agent_end(agent);
 }
 
-static void test_new_message_goes_out_before_an_older_retransmission() {
-  begin();
-  auto const a = request();
-  expect_send(0);
-
-  auto const b = request();
-
-  auto const first = poll_event(500);
-  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, first.type);
-  TEST_ASSERT_EQUAL_PTR(b, first.send.transaction);
-
-  auto const second = poll_event(500);
-  TEST_ASSERT_EQUAL(STUN_EVENT_SEND, second.type);
-  TEST_ASSERT_EQUAL_PTR(a, second.send.transaction);
-  stun_agent_end(agent);
-}
-
 static void test_deadline_moves_when_the_earliest_is_cancelled() {
   begin();
   auto const a = request();
@@ -2265,7 +2248,6 @@ void agent_tests() {
   RUN_TEST(test_deadline_follows_the_earliest_transaction);
   RUN_TEST(test_deadline_moves_when_the_earliest_is_answered);
   RUN_TEST(test_deadline_moves_when_the_earliest_is_cancelled);
-  RUN_TEST(test_new_message_goes_out_before_an_older_retransmission);
   RUN_TEST(test_agent_ignores_unknown_transactions);
   RUN_TEST(test_agent_first_address_counts);
   RUN_TEST(test_agent_skips_optional_attributes);

@@ -620,10 +620,10 @@ typedef struct stun_optional_event {
  * @brief Advance the agent and get the next event
  *
  * Returns STUN_EVENT_SEND, or STUN_EVENT_FAILURE for a request nobody answered.
- * Messages not sent yet come first, in the order of their send calls, then
- * whatever is due. Call this until it returns nothing whenever something
- * happens: a send call, a datagram or the deadline passing. Then wait until
- * stun_agent_deadline or the next datagram.
+ * Due messages come in the order of their send calls, whether they're going
+ * out for the first time or again. Call this until it returns nothing whenever
+ * something happens: a send call, a datagram or the deadline passing. Then wait
+ * until stun_agent_deadline or the next datagram.
  *
  * @param[in] agent The agent to advance
  * @param[in] now   The current time

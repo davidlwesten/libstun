@@ -91,13 +91,12 @@ static void unlink_transaction(stun_agent_t *agent,
   }
 }
 
-// Links before the first transaction due later, so those due at the same time
-// keep the order they were queued in
+// at the end, so the poll goes through the transactions in the order they
+// were sent
 static void link_transaction(stun_agent_t *agent,
                              stun_transaction_t *transaction) {
   stun_transaction_t **link = &agent->transactions;
-  while (*link && (*link)->transport.schedule.next <=
-                      transaction->transport.schedule.next) {
+  while (*link) {
     link = &(*link)->next;
   }
 
@@ -304,25 +303,23 @@ static stun_event_t fail(stun_agent_t *agent,
 stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
   assert(agent);
 
-  stun_transaction_t *const first = agent->transactions;
-  if (first) {
-    switch (stun_transport_update(&first->transport, now)) {
+  for (stun_transaction_t *t = agent->transactions; t; t = t->next) {
+    switch (stun_transport_update(&t->transport, now)) {
     case STUN_TRANSPORT_WAIT:
-      break;
+      continue;
     case STUN_TRANSPORT_SEND:
-      unlink_transaction(agent, first);
-      if (stun_transport_deadline(&first->transport).has_value) {
-        link_transaction(agent, first);
+      if (!stun_transport_deadline(&t->transport).has_value) {
+        unlink_transaction(agent, t);
       }
 
       return (stun_optional_event_t){
           .has_value = true,
-          .value = {.type = STUN_EVENT_SEND, .send = {.transaction = first}},
+          .value = {.type = STUN_EVENT_SEND, .send = {.transaction = t}},
       };
     case STUN_TRANSPORT_FAIL:
       return (stun_optional_event_t){
           .has_value = true,
-          .value = fail(agent, first, STUN_FAILURE_TIMEOUT),
+          .value = fail(agent, t, STUN_FAILURE_TIMEOUT),
       };
     }
   }
@@ -333,12 +330,16 @@ stun_optional_event_t stun_agent_poll(stun_agent_t *agent, stun_time_ms_t now) {
 stun_optional_time_ms_t stun_agent_deadline(stun_agent_t const *agent) {
   assert(agent);
 
-  stun_transaction_t const *const first = agent->transactions;
-  if (!first) {
-    return (stun_optional_time_ms_t){};
+  stun_optional_time_ms_t earliest = {};
+  for (stun_transaction_t const *t = agent->transactions; t; t = t->next) {
+    auto const deadline = stun_transport_deadline(&t->transport);
+    if (deadline.has_value &&
+        (!earliest.has_value || deadline.value < earliest.value)) {
+      earliest = deadline;
+    }
   }
 
-  return stun_transport_deadline(&first->transport);
+  return earliest;
 }
 
 stun_optional_event_t stun_agent_receive(stun_agent_t *agent,
