@@ -128,7 +128,8 @@ static void short_term_request(stun_event_t const *event, app_t *app) {
   }
 
   auto const result = stun_auth_server_reject(
-      app->agent, &app->exchange.transaction, &event->request.message,
+      app->agent, &app->exchange.transaction, &app->exchange.body,
+      &event->request.message,
       known ? STUN_ERROR_CODE_UNAUTHENTICATED : STUN_ERROR_CODE_BAD_REQUEST);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "stun_auth_server_reject: %s\n", result_name(result));
@@ -164,7 +165,7 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
 
   auto const result = stun_auth_long_term_reject(
       &app->long_term.server, app->agent, &app->exchange.transaction,
-      &event->request.message, verdict, current);
+      &app->exchange.body, &event->request.message, verdict, current);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "stun_auth_long_term_reject: %s\n", result_name(result));
   }

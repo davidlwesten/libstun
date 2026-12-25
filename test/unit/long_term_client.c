@@ -113,8 +113,10 @@ static void end() {
   stun_agent_end(server_agent);
 }
 
-static void init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
-  stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes}, nullptr);
+static stun_message_builder_t
+init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
+  return stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes},
+                               nullptr);
 }
 
 // the first SEND of `transaction` on `from`, copied onto a wire
@@ -183,10 +185,11 @@ static stun_const_view_t make_nonce(uint8_t bytes[STUN_AUTH_NONCE_SIZE],
 // the server's side of a request it was answered with an error: the
 // check's verdict turned into the reject
 static void server_reject(stun_auth_verdict_t outcome) {
-  init(&answer, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_reject(
-                                        &LONG_TERM, server_agent, &answer,
-                                        &last_request, outcome, NOW));
+  auto answer_body = init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_long_term_reject(&LONG_TERM, server_agent,
+                                               &answer, &answer_body,
+                                               &last_request, outcome, NOW));
 }
 
 // the server's side of a request it accepts: a signed success

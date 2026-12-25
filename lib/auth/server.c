@@ -1,7 +1,6 @@
 #include <byo/stun/auth.h>
 
 #include "../agent.h"
-#include "../message.h"
 #include "internal.h"
 #include "nonce.h"
 
@@ -44,18 +43,19 @@ bool stun_auth_request_check([[maybe_unused]] stun_message_t message,
 
 stun_result_t stun_auth_server_reject(stun_agent_t *agent,
                                       stun_transaction_t *transaction,
+                                      stun_message_builder_t *body,
                                       stun_message_t const *message,
                                       uint16_t error) {
   assert(agent);
   assert(transaction);
+  assert(body);
   assert(message);
 
-  auto body = stun_message_builder_reset(transaction->message);
   stun_attribute_t const error_code = {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = error,
   };
-  auto const result = stun_message_builder_write(&body, &error_code);
+  auto const result = stun_message_builder_write(body, &error_code);
   if (result != STUN_RESULT_OK) {
     return result;
   }
@@ -63,7 +63,7 @@ stun_result_t stun_auth_server_reject(stun_agent_t *agent,
   // unsigned: signing an answer speaks with an established identity, and
   // a rejected request established none
   return stun_agent_error_response(agent, transaction, message,
-                                   (stun_const_view_t){}, &body);
+                                   (stun_const_view_t){}, body);
 }
 
 bool stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
@@ -125,12 +125,14 @@ stun_result_t
 stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
                            stun_agent_t *agent,
                            stun_transaction_t *transaction,
+                           stun_message_builder_t *body,
                            stun_message_t const *message,
                            stun_auth_verdict_t outcome,
                            stun_time_ms_t now) {
   assert(server);
   assert(agent);
   assert(transaction);
+  assert(body);
   assert(message);
 
   uint16_t error;
@@ -149,12 +151,11 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
     return STUN_RESULT_INVALID;
   }
 
-  auto body = stun_message_builder_reset(transaction->message);
   stun_attribute_t const error_code = {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = error,
   };
-  auto result = stun_message_builder_write(&body, &error_code);
+  auto result = stun_message_builder_write(body, &error_code);
   if (result != STUN_RESULT_OK) {
     return result;
   }
@@ -163,7 +164,7 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
   // a rejected request established none
   if (outcome == STUN_AUTH_BAD_REQUEST) {
     return stun_agent_error_response(agent, transaction, message,
-                                     (stun_const_view_t){}, &body);
+                                     (stun_const_view_t){}, body);
   }
 
   // the challenge needs a nonce still good where it lands, and a server
@@ -192,7 +193,7 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
       .type = STUN_ATTRIBUTE_REALM,
       .realm = server->realm,
   };
-  result = stun_message_builder_write(&body, &realm);
+  result = stun_message_builder_write(body, &realm);
   if (result != STUN_RESULT_OK) {
     return result;
   }
@@ -201,11 +202,11 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
       .type = STUN_ATTRIBUTE_NONCE,
       .nonce = {.size = sizeof(nonce_bytes), .data = nonce_bytes},
   };
-  result = stun_message_builder_write(&body, &nonce);
+  result = stun_message_builder_write(body, &nonce);
   if (result != STUN_RESULT_OK) {
     return result;
   }
 
   return stun_agent_error_response(agent, transaction, message,
-                                   (stun_const_view_t){}, &body);
+                                   (stun_const_view_t){}, body);
 }

@@ -122,8 +122,10 @@ static void end() {
   stun_agent_end(server);
 }
 
-static void init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
-  stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes}, nullptr);
+static stun_message_builder_t
+init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
+  return stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes},
+                               nullptr);
 }
 
 // the first SEND of `transaction` on `from`, copied onto the wire
@@ -230,10 +232,12 @@ static stun_event_t client_receive_answer() {
 }
 
 static stun_event_t reject_answer(stun_auth_verdict_t outcome) {
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_reject(
-                                        &LONG_TERM, server, &answer_transaction,
-                                        &last_request, outcome, NOW));
+  auto answer_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_auth_long_term_reject(&LONG_TERM, server, &answer_transaction,
+                                 &answer_body, &last_request, outcome, NOW));
   return client_receive_answer();
 }
 
@@ -599,11 +603,12 @@ static void test_secretless_server() {
                                               key_for(USER, REALM, PASSWORD),
                                               NOW));
 
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  auto bare_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_auth_long_term_reject(
-                        &SECRETLESS, server, &answer_transaction, &last_request,
-                        STUN_AUTH_UNAUTHENTICATED, NOW));
+                        &SECRETLESS, server, &answer_transaction, &bare_body,
+                        &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
 
   // even a fully signed request with a nonce that is somebody's falls at
   // the nonce check: no secret made it for this server
@@ -621,11 +626,12 @@ static void test_secretless_server() {
                                 signed_request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
 
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_INVALID,
-      stun_auth_long_term_reject(&SECRETLESS, server, &answer_transaction,
-                                 &last_request, STUN_AUTH_STALE_NONCE, NOW));
+  auto signed_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_auth_long_term_reject(
+                        &SECRETLESS, server, &answer_transaction, &signed_body,
+                        &last_request, STUN_AUTH_STALE_NONCE, NOW));
 
   // and neither rejection sent anything: there was no challenge to send
   TEST_ASSERT_FALSE(stun_agent_poll(server, NOW).has_value);
@@ -639,11 +645,12 @@ static void test_reject_accepted_refused() {
   send_request(EMPTY, 0, nullptr);
   server_receive_request();
 
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_INVALID,
-      stun_auth_long_term_reject(&LONG_TERM, server, &answer_transaction,
-                                 &last_request, STUN_AUTH_ACCEPTED, NOW));
+  auto answer_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_auth_long_term_reject(
+                        &LONG_TERM, server, &answer_transaction, &answer_body,
+                        &last_request, STUN_AUTH_ACCEPTED, NOW));
 
   // an accepted request is answered through the core calls, so nothing
   // went out and nothing is in flight
@@ -672,25 +679,28 @@ static void test_zero_lifetime() {
                                 request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
 
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_INVALID,
-      stun_auth_long_term_reject(&ZERO_LIFE, server, &answer_transaction,
-                                 &last_request, STUN_AUTH_STALE_NONCE, NOW));
-
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  auto stale_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_auth_long_term_reject(
-                        &ZERO_LIFE, server, &answer_transaction, &last_request,
-                        STUN_AUTH_UNAUTHENTICATED, NOW));
+                        &ZERO_LIFE, server, &answer_transaction, &stale_body,
+                        &last_request, STUN_AUTH_STALE_NONCE, NOW));
+
+  auto unauth_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_auth_long_term_reject(
+                        &ZERO_LIFE, server, &answer_transaction, &unauth_body,
+                        &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
 
   // only the challenge is out of reach: a malformed request still gets
   // its 400, which names no nonce
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_OK,
-      stun_auth_long_term_reject(&ZERO_LIFE, server, &answer_transaction,
-                                 &last_request, STUN_AUTH_BAD_REQUEST, NOW));
+  auto malformed_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_reject(
+                                        &ZERO_LIFE, server, &answer_transaction,
+                                        &malformed_body, &last_request,
+                                        STUN_AUTH_BAD_REQUEST, NOW));
 
   end();
 }
@@ -709,11 +719,12 @@ static void test_huge_lifetime() {
   send_request(EMPTY, 0, nullptr);
   server_receive_request();
 
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  auto answer_body =
+      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_long_term_reject(
-                        &forever, server, &answer_transaction, &last_request,
-                        STUN_AUTH_UNAUTHENTICATED, NOW));
+                        &forever, server, &answer_transaction, &answer_body,
+                        &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
 
   auto const answer = client_receive_answer();
   stun_const_view_t challenged = EMPTY;

@@ -103,8 +103,10 @@ static void end() {
   stun_agent_end(server);
 }
 
-static void init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
-  stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes}, nullptr);
+static stun_message_builder_t
+init(stun_transaction_t *t, uint8_t bytes[], size_t size) {
+  return stun_transaction_init(t, (stun_view_t){.size = size, .data = bytes},
+                               nullptr);
 }
 
 // the first SEND of `transaction` on `from`, copied onto the wire
@@ -591,9 +593,9 @@ static void test_reject_unsigned_error() {
   TEST_ASSERT_FALSE(stun_auth_request_username(
       request.request.message, request.request.attributes, &name));
 
-  init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  auto b17 = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_server_reject(server, &answer_transaction,
+                    stun_auth_server_reject(server, &answer_transaction, &b17,
                                             &request.request.message,
                                             STUN_ERROR_CODE_BAD_REQUEST));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
@@ -604,6 +606,43 @@ static void test_reject_unsigned_error() {
                                      STUN_ATTRIBUTE_MESSAGE_INTEGRITY));
 
   stun_attribute_iterator_t walk = *response.response.attributes;
+  auto const error = next_attribute(&walk);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, error.type);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_BAD_REQUEST, error.error_code);
+
+  end();
+}
+
+// a rejection answers with the attributes the caller wrote, before its
+// ERROR-CODE
+static void test_reject_carries_callers_attribute() {
+  begin();
+
+  send_plain(EMPTY, 0, nullptr);
+
+  auto const request = server_receive_request(request_size, request_wire);
+
+  auto b18 = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  stun_attribute_t const software = {
+      .type = STUN_ATTRIBUTE_SOFTWARE,
+      .software = {.size = 3, .data = (uint8_t const *)"abc"},
+  };
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&b18, &software));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_server_reject(server, &answer_transaction, &b18,
+                                            &request.request.message,
+                                            STUN_ERROR_CODE_BAD_REQUEST));
+  send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
+
+  auto const response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+
+  stun_attribute_iterator_t walk = *response.response.attributes;
+  auto const carried = next_attribute(&walk);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, carried.type);
+  TEST_ASSERT_EQUAL_size_t(3, carried.software.size);
+  TEST_ASSERT_EQUAL_MEMORY("abc", carried.software.data, 3);
   auto const error = next_attribute(&walk);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, error.type);
   TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_BAD_REQUEST, error.error_code);
@@ -774,6 +813,7 @@ void auth_filter_tests() {
   RUN_TEST(test_first_username_counts);
   RUN_TEST(test_request_check_keys);
   RUN_TEST(test_reject_unsigned_error);
+  RUN_TEST(test_reject_carries_callers_attribute);
   RUN_TEST(test_client_and_server_one_agent);
   RUN_TEST(test_client_request_limits);
   RUN_TEST(test_walked_request_checks_nothing);

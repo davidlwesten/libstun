@@ -180,11 +180,16 @@ stun_auth_request_check(stun_message_t message,
  *
  * For the requests the two checks above turned down, with 400 or 401:
  * signing an answer speaks with an established identity, which a rejected
- * request established none. The answer carries ERROR-CODE `error` and
- * nothing else.
+ * request established none. ERROR-CODE is written after the body's
+ * attributes, and the answer goes out unsigned. The body may carry
+ * attributes of the caller's own, e.g. a SOFTWARE, but not an ERROR-CODE:
+ * a requester processes only the first copy of a repeated attribute, so it
+ * would read the body's and miss `error`.
  *
  * @param[in]     agent       The agent the request came in on
  * @param[in,out] transaction A transaction that isn't in flight
+ * @param[in,out] body        The body stun_transaction_init returned for
+ *                            `transaction`
  * @param[in]     message     The request to answer, from its event
  * @param[in]     error       The ERROR-CODE to answer with
  *
@@ -193,6 +198,7 @@ stun_auth_request_check(stun_message_t message,
 STUN_NODISCARD stun_result_t
 stun_auth_server_reject(stun_agent_t *agent,
                         stun_transaction_t *transaction,
+                        stun_message_builder_t *body,
                         stun_message_t const *message,
                         uint16_t error);
 
@@ -291,10 +297,17 @@ stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
  * ERROR-CODE 400 alone; UNAUTHENTICATED and STALE_NONCE with 401 and
  * 438, each carrying the server's REALM and a fresh NONCE that expires
  * at `now` plus the server's lifetime, so the requester can start over.
+ * ERROR-CODE, REALM and NONCE are written after the body's attributes.
+ * The body may carry attributes of the caller's own, e.g. a SOFTWARE,
+ * but not an ERROR-CODE, REALM or NONCE: a requester processes only the
+ * first copy of a repeated attribute, so it would start over under the
+ * body's realm and nonce.
  *
  * @param[in]     server      The long-term server the request came in on
  * @param[in]     agent       The agent the request came in on
  * @param[in,out] transaction A transaction that isn't in flight
+ * @param[in,out] body        The body stun_transaction_init returned for
+ *                            `transaction`
  * @param[in]     message     The request to answer, from its event
  * @param[in]     outcome     The check's verdict, other than ACCEPTED
  * @param[in]     now         The current time, the agent's clock, for the
@@ -309,6 +322,7 @@ STUN_NODISCARD stun_result_t
 stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
                            stun_agent_t *agent,
                            stun_transaction_t *transaction,
+                           stun_message_builder_t *body,
                            stun_message_t const *message,
                            stun_auth_verdict_t outcome,
                            stun_time_ms_t now);
