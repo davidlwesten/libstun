@@ -71,13 +71,17 @@ answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
     result = stun_agent_error_response(app->agent, &app->exchange.transaction,
                                        &event->request.message, key, 2, attrs);
   } else {
-    stun_attribute_t attribute = {
-        .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
-        .xor_mapped_address = {.port = ntohs(app->exchange.peer.sin6_port)},
+    stun_socket_address_t source = {
+        .port = ntohs(app->exchange.peer.sin6_port),
     };
-    memcpy(attribute.xor_mapped_address.ip.addr,
-           app->exchange.peer.sin6_addr.s6_addr,
-           sizeof(attribute.xor_mapped_address.ip.addr));
+    memcpy(source.ip.addr, app->exchange.peer.sin6_addr.s6_addr,
+           sizeof(source.ip.addr));
+
+    stun_attribute_t const attribute = {
+        .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+        .xor_mapped_address = stun_xor_address_encode(
+            source, event->request.message.transaction_id),
+    };
     result = stun_agent_success_response(app->agent, &app->exchange.transaction,
                                          &event->request.message, key, 1,
                                          &attribute);

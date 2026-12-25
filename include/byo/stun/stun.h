@@ -64,6 +64,34 @@ typedef struct stun_socket_address {
   stun_port_t port;
 } stun_socket_address_t;
 
+typedef struct stun_transaction_id {
+  uint8_t bytes[12];
+} stun_transaction_id_t;
+
+/**
+ * @brief An XOR-MAPPED-ADDRESS value in wire form, see
+ * stun_xor_address_encode and stun_xor_address_decode
+ */
+typedef struct stun_xor_address {
+  uint8_t value[20];
+} stun_xor_address_t;
+
+/**
+ * @brief The wire value for `address` in a message with `id`
+ *
+ * An IPv4-mapped address goes out as IPv4, any other as IPv6.
+ */
+stun_xor_address_t stun_xor_address_encode(stun_socket_address_t address,
+                                           stun_transaction_id_t id);
+
+/**
+ * @brief The address `address` carries in a message with `id`
+ *
+ * A value that isn't one gives the zero address.
+ */
+stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
+                                              stun_transaction_id_t id);
+
 /**
  * @brief The types of attribute we know
  *
@@ -125,7 +153,8 @@ typedef struct stun_attribute {
       /// True if the type is comprehension-required (below 0x8000)
       bool required;
     } unknown;
-    stun_socket_address_t xor_mapped_address;
+    /// See stun_xor_address_t
+    stun_xor_address_t xor_mapped_address;
     stun_socket_address_t mapped_address;
     /// 300 to 699, without the reason phrase
     uint16_t error_code;
@@ -208,10 +237,6 @@ typedef enum stun_class {
   STUN_CLASS_SUCCESS = 2,
   STUN_CLASS_ERROR = 3,
 } stun_class_t;
-
-typedef struct stun_transaction_id {
-  uint8_t bytes[12];
-} stun_transaction_id_t;
 
 /**
  * @brief What a message is, without its attributes

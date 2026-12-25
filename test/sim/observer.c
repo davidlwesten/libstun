@@ -96,7 +96,8 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
        next = stun_attribute_next(attrs)) {
     if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       found_address = true;
-      mapped_address = next.value.xor_mapped_address;
+      mapped_address = stun_xor_address_decode(next.value.xor_mapped_address,
+                                               message->transaction_id);
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       error_code = next.value.error_code;
     }

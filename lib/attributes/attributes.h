@@ -57,29 +57,26 @@ stun_attribute_parse_mapped_address(stun_wire_attribute_t const *attribute,
                                     stun_attribute_reader_t const *reader);
 
 /**
- * @brief Parse an XOR-MAPPED-ADDRESS, which the transaction ID in the
- *        header partly hides
+ * @brief Parse an XOR-MAPPED-ADDRESS, keeping its value in wire form
  */
 stun_attribute_read_result_t
 stun_attribute_parse_xor_mapped_address(stun_wire_attribute_t const *attribute,
                                         stun_attribute_reader_t const *reader);
 
 /**
- * @brief Build an XOR-MAPPED-ADDRESS's value, which the message's transaction
- *        ID partly hides
+ * @brief Build an XOR-MAPPED-ADDRESS's value, without its attribute header
+ *        or padding
  *
- * An IPv4-mapped address goes out as IPv4, any other as IPv6.
+ * @param[in]  xor_address The value in wire form, as stun_xor_address_encode
+ *                         makes it
+ * @param[out] out         Where the value goes
  *
- * @param[in]  address        The mapped address and port
- * @param[in]  transaction_id The transaction ID of the message it goes into
- * @param[out] out            Where the value goes
- *
- * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the family is neither IPv4
+ *          nor IPv6, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
  */
-stun_attribute_write_result_t stun_attribute_build_xor_mapped_address(
-    stun_socket_address_t const *address,
-    stun_transaction_id_t const *transaction_id,
-    stun_view_t out);
+stun_attribute_write_result_t
+stun_attribute_build_xor_mapped_address(stun_xor_address_t const *xor_address,
+                                        stun_view_t out);
 
 /**
  * @brief Parse a SOFTWARE

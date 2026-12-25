@@ -1,5 +1,6 @@
 #include "server.h"
 
+#include "attributes/attributes.h"
 #include "crc32.h"
 #include "stun_wire_gen.h"
 
@@ -123,34 +124,18 @@ void sim_server_on_datagram(sim_server_t *server,
 
   case SIM_SERVER_ANSWER: {
     ++server->stats.answers;
-    uint16_t const xor_port =
-        server->source.port ^ (uint16_t)(STUN_WIRE_MAGIC_COOKIE >> 16);
-    struct stun_wire_address addr = {
-        .family = STUN_WIRE_FAMILY_IPV4,
-        .port = xor_port,
-        .address.ipv4 = {.addr =
-                             {
-                                 server->source.ip.addr[12] ^
-                                     (uint8_t)(STUN_WIRE_MAGIC_COOKIE >> 24),
-                                 server->source.ip.addr[13] ^
-                                     (uint8_t)(STUN_WIRE_MAGIC_COOKIE >> 16),
-                                 server->source.ip.addr[14] ^
-                                     (uint8_t)(STUN_WIRE_MAGIC_COOKIE >> 8),
-                                 server->source.ip.addr[15] ^
-                                     (uint8_t)(STUN_WIRE_MAGIC_COOKIE >> 0),
-                             }},
-    };
+    stun_transaction_id_t id = {};
+    memcpy(id.bytes, msg.transaction_id, sizeof(msg.transaction_id));
+    auto const xor_value = stun_xor_address_encode(server->source, id);
 
-    uint8_t xor_body[8];
-    size_t body_size = 0;
-    TEST_ASSERT_EQUAL(STUN_WIRE_OK,
-                      stun_wire_address_encode(&addr, xor_body,
-                                               sizeof(xor_body), &body_size));
-    TEST_ASSERT_EQUAL_size_t(8, body_size);
+    uint8_t xor_body[STUN_WIRE_ADDRESS_MAX_SIZE];
+    auto const xor_built = stun_attribute_build_xor_mapped_address(
+        &xor_value, (stun_view_t){.data = xor_body, .size = sizeof(xor_body)});
+    TEST_ASSERT_EQUAL(STUN_WIRE_OK, xor_built.status);
 
     struct stun_wire_attribute items[] = {
         {.type = STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS,
-         .value = {.ptr = xor_body, .len = 8}},
+         .value = {.ptr = xor_body, .len = xor_built.written}},
     };
     build_response(msg.transaction_id, 2 /* success */, items, 1, out_size,
                    out);

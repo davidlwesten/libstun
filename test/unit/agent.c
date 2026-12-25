@@ -176,9 +176,10 @@ static void expect_bound(stun_transaction_t *expected_transaction) {
   TEST_ASSERT_EQUAL_PTR(expected_transaction, event.response.transaction);
   TEST_ASSERT_EQUAL(STUN_CLASS_SUCCESS, event.response.message.message_class);
 
-  auto const address = expect_attribute(event.response.attributes,
-                                        STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
-                           .xor_mapped_address;
+  auto const attribute = expect_attribute(event.response.attributes,
+                                          STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+  auto const address = stun_xor_address_decode(
+      attribute.xor_mapped_address, event.response.message.transaction_id);
   uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, address.ip.addr, sizeof(ip));
   TEST_ASSERT_EQUAL_UINT16(32853, address.port);
@@ -1759,9 +1760,10 @@ static void test_receive_two_responses_without_polling() {
   auto const event1 = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event1.type);
   TEST_ASSERT_EQUAL_PTR(t1, event1.response.transaction);
-  auto const addr1 = expect_attribute(event1.response.attributes,
-                                      STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
-                         .xor_mapped_address;
+  auto const attribute1 = expect_attribute(event1.response.attributes,
+                                           STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+  auto const addr1 = stun_xor_address_decode(
+      attribute1.xor_mapped_address, event1.response.message.transaction_id);
 
   receive(binding_success, id2, sizeof(other_xor_mapped_address),
           other_xor_mapped_address);
@@ -1769,9 +1771,10 @@ static void test_receive_two_responses_without_polling() {
   auto const event2 = last_received.value;
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, event2.type);
   TEST_ASSERT_EQUAL_PTR(t2, event2.response.transaction);
-  auto const addr2 = expect_attribute(event2.response.attributes,
-                                      STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
-                         .xor_mapped_address;
+  auto const attribute2 = expect_attribute(event2.response.attributes,
+                                           STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+  auto const addr2 = stun_xor_address_decode(
+      attribute2.xor_mapped_address, event2.response.message.transaction_id);
 
   uint8_t const ip1[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
   uint8_t const ip2[16] = {[10] = 0xFF, 0xFF, 203, 0, 113, 1};
@@ -1824,9 +1827,10 @@ static void test_response_attributes_valid_after_poll() {
   auto const polled = stun_agent_poll(agent, 10);
   TEST_ASSERT_FALSE(polled.has_value);
 
-  auto const address = expect_attribute(event.response.attributes,
-                                        STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS)
-                           .xor_mapped_address;
+  auto const attribute = expect_attribute(event.response.attributes,
+                                          STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS);
+  auto const address = stun_xor_address_decode(
+      attribute.xor_mapped_address, event.response.message.transaction_id);
   uint8_t const expected_ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_ip, address.ip.addr,
                                 sizeof(expected_ip));
@@ -1857,17 +1861,17 @@ static void test_agent_passes_on_signed_request() {
   // the event's message summarizes what parsing found: SOFTWARE, PRIORITY
   // and ICE-CONTROLLED as unknown, USERNAME, MESSAGE-INTEGRITY and
   // FINGERPRINT, and PRIORITY as the only comprehension-required unknown
-  uint32_t const expected_present =
-      (1u << STUN_ATTRIBUTE_SOFTWARE) | (1u << STUN_ATTRIBUTE_UNKNOWN) |
-      (1u << STUN_ATTRIBUTE_USERNAME) |
-      (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY) |
-      (1u << STUN_ATTRIBUTE_FINGERPRINT);
+  uint32_t const expected_present = (1u << STUN_ATTRIBUTE_SOFTWARE) |
+                                    (1u << STUN_ATTRIBUTE_UNKNOWN) |
+                                    (1u << STUN_ATTRIBUTE_USERNAME) |
+                                    (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY) |
+                                    (1u << STUN_ATTRIBUTE_FINGERPRINT);
   TEST_ASSERT_EQUAL_UINT32(expected_present,
                            last_received.value.request.message.present);
   TEST_ASSERT_EQUAL_size_t(1,
                            last_received.value.request.message.unknown.count);
-  TEST_ASSERT_EQUAL_HEX16(
-      0x0024, last_received.value.request.message.unknown.types[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x0024,
+                          last_received.value.request.message.unknown.types[0]);
 
   // whether it's signed with the right key is for the application to judge
   auto const integrity =

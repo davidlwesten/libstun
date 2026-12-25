@@ -62,9 +62,10 @@ static void answer_one(sim_agent_server_t *server, size_t index) {
                                       .data = server->buffers[index]},
                         nullptr);
 
-  stun_attribute_t attr = {
+  stun_attribute_t const attr = {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
-      .xor_mapped_address = server->source,
+      .xor_mapped_address =
+          stun_xor_address_encode(server->source, request->transaction_id),
   };
 
   auto const result =

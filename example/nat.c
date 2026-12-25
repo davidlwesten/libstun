@@ -66,7 +66,8 @@ static void record_response(stun_message_t const *message,
       probe->unknown_required_type = next.value.unknown.wire_type;
     } else if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS &&
                probe->success) {
-      probe->mapped = next.value.xor_mapped_address;
+      probe->mapped = stun_xor_address_decode(next.value.xor_mapped_address,
+                                              message->transaction_id);
       probe->answered = true;
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       probe->error_code = next.value.error_code;

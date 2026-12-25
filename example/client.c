@@ -53,7 +53,8 @@ static bool print_response(stun_message_t const *message,
        next = stun_attribute_next(attributes)) {
     if (success && next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       found = true;
-      mapped = next.value.xor_mapped_address;
+      mapped = stun_xor_address_decode(next.value.xor_mapped_address,
+                                       message->transaction_id);
     } else if (!success && next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       found = true;
       error_code = next.value.error_code;

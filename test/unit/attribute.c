@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include "attribute.h"
+#include "attributes/attributes.h"
 #include "runner.h"
 #include "samples.h"
 #include "stun_wire_gen.h"
@@ -108,10 +109,10 @@ static void test_reader_rejects_bad_framing() {
 
 static void test_reader_unknown_types() {
   // every unknown type is yielded as `unknown` with its wire type
-  uint8_t const all[] = {0x00, 0x00, 0, 0,    // lowest comprehension-required
-                         0x7F, 0xFF, 0, 0,    // highest comprehension-required
-                         0x80, 0x00, 0, 0,    // lowest optional
-                         0xFF, 0xFF, 0, 0};   // highest optional
+  uint8_t const all[] = {0x00, 0x00, 0, 0,  // lowest comprehension-required
+                         0x7F, 0xFF, 0, 0,  // highest comprehension-required
+                         0x80, 0x00, 0, 0,  // lowest optional
+                         0xFF, 0xFF, 0, 0}; // highest optional
   auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(all), all);
   expect_unknown(read_attribute(&it), 0x0000);
   expect_unknown(read_attribute(&it), 0x7FFF);
@@ -180,14 +181,41 @@ static void test_attribute_mapped_address_invalid() {
                     read_request(sizeof(unknown_family), unknown_family));
 }
 
+// 192.0.2.1:32853 and [2001:db8:1234:5678:11:2233:4455:6677]:32853, as
+// RFC 5769's responses carry them for the sample transaction ID
+static uint8_t const xor_v4_value[8] = {0x00, 0x01, 0xA1, 0x47,
+                                        0xE1, 0x12, 0xA6, 0x43};
+static uint8_t const xor_v6_value[20] = {
+    0x00, 0x02, 0xA1, 0x47, 0x01, 0x13, 0xA9, 0xFA, 0xA5, 0xD3,
+    0xF1, 0x79, 0xBC, 0x25, 0xF4, 0xB5, 0xBE, 0xD2, 0xB9, 0xD9};
+static stun_socket_address_t const v4_socket = {
+    .ip = {{[10] = 0xFF, 0xFF, 192, 0, 2, 1}},
+    .port = 32853,
+};
+static stun_socket_address_t const v6_socket = {
+    .ip = {{0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22,
+            0x33, 0x44, 0x55, 0x66, 0x77}},
+    .port = 32853,
+};
+static stun_transaction_id_t const sample_id = {{TRANSACTION_ID}};
+
+// build a stored value's bytes into `out`
+static stun_attribute_write_result_t
+build_xor(stun_xor_address_t const *value,
+          uint8_t out[static STUN_WIRE_ADDRESS_MAX_SIZE]) {
+  return stun_attribute_build_xor_mapped_address(
+      value, (stun_view_t){.data = out, .size = STUN_WIRE_ADDRESS_MAX_SIZE});
+}
+
 static void test_attribute_xor_mapped_address_v4() {
   uint8_t const data[] = {XOR_MAPPED_ADDRESS_V4};
   auto const attribute =
       parse_one(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, sizeof(data), data);
 
-  uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, attribute.xor_mapped_address.ip.addr, 16);
-  TEST_ASSERT_EQUAL_UINT16(32853, attribute.xor_mapped_address.port);
+  auto const address =
+      stun_xor_address_decode(attribute.xor_mapped_address, sample_id);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(v4_socket.ip.addr, address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(v4_socket.port, address.port);
 }
 
 static void test_attribute_xor_mapped_address_v6() {
@@ -195,10 +223,52 @@ static void test_attribute_xor_mapped_address_v6() {
   auto const attribute =
       parse_one(STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS, sizeof(data), data);
 
-  uint8_t const ip[16] = {0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78,
-                          0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77};
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, attribute.xor_mapped_address.ip.addr, 16);
-  TEST_ASSERT_EQUAL_UINT16(32853, attribute.xor_mapped_address.port);
+  auto const address =
+      stun_xor_address_decode(attribute.xor_mapped_address, sample_id);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(v6_socket.ip.addr, address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(v6_socket.port, address.port);
+}
+
+static void test_attribute_xor_address_encode() {
+  uint8_t buffer[STUN_WIRE_ADDRESS_MAX_SIZE];
+
+  auto const value = stun_xor_address_encode(v6_socket, sample_id);
+  auto const built = build_xor(&value, buffer);
+  TEST_ASSERT_EQUAL(STUN_WIRE_OK, built.status);
+  TEST_ASSERT_EQUAL_size_t(sizeof(xor_v6_value), built.written);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(xor_v6_value, buffer, sizeof(xor_v6_value));
+
+  // an IPv4-mapped address goes out as IPv4
+  auto const mapped_value = stun_xor_address_encode(v4_socket, sample_id);
+  auto const mapped_built = build_xor(&mapped_value, buffer);
+  TEST_ASSERT_EQUAL(STUN_WIRE_OK, mapped_built.status);
+  TEST_ASSERT_EQUAL_size_t(sizeof(xor_v4_value), mapped_built.written);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(xor_v4_value, buffer, sizeof(xor_v4_value));
+}
+
+static void test_attribute_xor_address_decode() {
+  auto const v4 = stun_xor_address_decode(
+      stun_xor_address_encode(v4_socket, sample_id), sample_id);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(v4_socket.ip.addr, v4.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(v4_socket.port, v4.port);
+
+  auto const v6 = stun_xor_address_decode(
+      stun_xor_address_encode(v6_socket, sample_id), sample_id);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(v6_socket.ip.addr, v6.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(v6_socket.port, v6.port);
+}
+
+static void test_attribute_xor_address_zeroed() {
+  stun_xor_address_t const zero = {};
+
+  uint8_t buffer[STUN_WIRE_ADDRESS_MAX_SIZE];
+  auto const built = build_xor(&zero, buffer);
+  TEST_ASSERT_EQUAL(STUN_WIRE_INVALID, built.status);
+
+  stun_socket_address_t const none = {};
+  auto const address = stun_xor_address_decode(zero, sample_id);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(none.ip.addr, address.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(none.port, address.port);
 }
 
 static void test_attribute_xor_mapped_address_invalid() {
@@ -308,8 +378,8 @@ static void test_attribute_realm() {
   TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
                         attribute.realm.data);
   TEST_ASSERT_EQUAL_size_t(11, attribute.realm.size);
-  uint8_t const expected[] = {'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'o',
-                              'r', 'g'};
+  uint8_t const expected[] = {'e', 'x', 'a', 'm', 'p', 'l',
+                              'e', '.', 'o', 'r', 'g'};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, attribute.realm.data, 11);
 }
 
@@ -318,8 +388,7 @@ static void test_attribute_realm_length() {
   uint8_t data[4 + 763 + 1] = {0x00, 0x14, (763 >> 8) & 0xFF, 763 & 0xFF};
   memset(data + 4, 'x', 763);
   TEST_ASSERT_EQUAL_size_t(
-      763,
-      parse_one(STUN_ATTRIBUTE_REALM, sizeof(data), data).realm.size);
+      763, parse_one(STUN_ATTRIBUTE_REALM, sizeof(data), data).realm.size);
 
   // and one byte more, padded to 768 so it still frames, which the decoder
   // rejects
@@ -335,10 +404,9 @@ static void test_attribute_nonce() {
   TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
                         attribute.nonce.data);
   TEST_ASSERT_EQUAL_size_t(28, attribute.nonce.size);
-  uint8_t const expected[] = {'f', '/', '/', '4', '9', '9', 'k', '9', '5',
-                              '4', 'd', '6', 'O', 'L', '3', '4', 'o', 'L',
-                              '9', 'F', 'S', 'T', 'v', 'y', '6', '4', 's',
-                              'A'};
+  uint8_t const expected[] = {'f', '/', '/', '4', '9', '9', 'k', '9', '5', '4',
+                              'd', '6', 'O', 'L', '3', '4', 'o', 'L', '9', 'F',
+                              'S', 'T', 'v', 'y', '6', '4', 's', 'A'};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, attribute.nonce.data, 28);
 }
 
@@ -347,8 +415,7 @@ static void test_attribute_nonce_length() {
   uint8_t data[4 + 763 + 1] = {0x00, 0x15, (763 >> 8) & 0xFF, 763 & 0xFF};
   memset(data + 4, 'x', 763);
   TEST_ASSERT_EQUAL_size_t(
-      763,
-      parse_one(STUN_ATTRIBUTE_NONCE, sizeof(data), data).nonce.size);
+      763, parse_one(STUN_ATTRIBUTE_NONCE, sizeof(data), data).nonce.size);
 
   // and one byte more, padded to 768 so it still frames, which the decoder
   // rejects
@@ -398,8 +465,8 @@ static void test_attribute_unknown_attributes_keeps_the_first_eight() {
 
 static void test_attribute_unknown_attributes_invalid() {
   // an odd length can't be a list of 16-bit types
-  uint8_t const odd[] = {0x00, 0x0A, 0, 5, 0x00, 0x32, 0x80, 0x00,
-                         0x00, 0,    0,   0};
+  uint8_t const odd[] = {0x00, 0x0A, 0,    5, 0x00, 0x32,
+                         0x80, 0x00, 0x00, 0, 0,    0};
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
                     read_request(sizeof(odd), odd));
 }
@@ -522,6 +589,9 @@ void attribute_tests() {
   RUN_TEST(test_attribute_xor_mapped_address_v4);
   RUN_TEST(test_attribute_xor_mapped_address_v6);
   RUN_TEST(test_attribute_xor_mapped_address_invalid);
+  RUN_TEST(test_attribute_xor_address_encode);
+  RUN_TEST(test_attribute_xor_address_decode);
+  RUN_TEST(test_attribute_xor_address_zeroed);
   RUN_TEST(test_attribute_error_code);
   RUN_TEST(test_attribute_error_code_invalid);
   RUN_TEST(test_attribute_software);
