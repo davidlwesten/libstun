@@ -53,31 +53,29 @@ typedef struct stun_auth_client {
  * @brief Send a request carrying `client`'s USERNAME, signed with its
  *        password
  *
- * The request carries USERNAME, then the caller's attributes. Its answer
+ * USERNAME is written after the body's attributes, and the request goes
+ * out signed. The body must not carry a USERNAME of its own: a server
+ * processes only the first copy of a repeated attribute, so it would
+ * look up the body's and the request would fail its check. Its answer
  * may not be used until stun_auth_client_response says it may.
- *
- * The attributes are read only during the call, and the transaction's
- * buffer is their only limit, as in stun_agent_request.
  *
  * @param[in]     client      The credential to send and sign with
  * @param[in]     agent       The agent to send through
  * @param[in,out] transaction An initialized transaction that isn't in flight
  * @param[in]     method      The request's method
- * @param[in]     count       How many attributes, 0 with `attributes` null
- * @param[in]     attributes  The attributes to send
+ * @param[in,out] body        The body, begun from `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: the password is empty, which could sign
  *            nothing worth checking
- *          - as stun_agent_request otherwise
+ *          - as stun_message_builder_write and stun_agent_request otherwise
  */
 STUN_NODISCARD stun_result_t
 stun_auth_client_request(stun_auth_client_t const *client,
                          stun_agent_t *agent,
                          stun_transaction_t *transaction,
                          stun_method_type_t method,
-                         size_t count,
-                         stun_attribute_t const attributes[]);
+                         stun_message_builder_t *body);
 
 /** @brief What one of the auth calls made of the credentials a message
  *        carries */
@@ -344,36 +342,38 @@ typedef struct stun_auth_long_term_client {
 } stun_auth_long_term_client_t;
 
 /**
- * @brief Send a request with long-term credentials, or bare until the
- *        server has said what they're under
+ * @brief Send a request with long-term credentials, or the body as it
+ *        stands until the server has said what they're under
  *
- * With nothing learned the request goes out unsigned, so its 401 can
- * teach the realm and nonce. With them the request carries USERNAME,
- * the learned REALM and NONCE, then the caller's attributes, signed
- * with stun_long_term_key(username, realm, password) — of each of the
- * three attributes the first is what a server processes, so the
- * caller's own are along for the ride.
+ * With nothing learned the body goes out as it is, unsigned, so its 401
+ * can teach the realm and nonce. With them USERNAME, the learned REALM
+ * and the learned NONCE are written after the body's attributes, and the
+ * request goes out signed with stun_long_term_key(username, realm,
+ * password). The body must not carry a USERNAME, REALM or NONCE of its
+ * own: a server processes only the first copy of a repeated attribute,
+ * so it would use the body's and the request would fail its check.
+ *
+ * To retry, re-initialize the transaction and begin a new body with the
+ * same attributes.
  *
  * @param[in]     client      The credentials and what's been learned
  * @param[in]     agent       The agent to send through
  * @param[in,out] transaction An initialized transaction that isn't in flight
  * @param[in]     method      The request's method
- * @param[in]     count       How many attributes, 0 with `attributes` null
- * @param[in]     attributes  The caller's attributes, after the credentials
+ * @param[in,out] body        The body, begun from `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: the password is empty, which could sign
  *            nothing worth checking; the request goes nowhere, bare
  *            included
- *          - as stun_agent_request otherwise
+ *          - as stun_message_builder_write and stun_agent_request otherwise
  */
 STUN_NODISCARD stun_result_t
 stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
                                    stun_agent_t *agent,
                                    stun_transaction_t *transaction,
                                    stun_method_type_t method,
-                                   size_t count,
-                                   stun_attribute_t const attributes[]);
+                                   stun_message_builder_t *body);
 
 /**
  * @brief What a response means to a long-term client

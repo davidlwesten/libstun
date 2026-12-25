@@ -127,8 +127,9 @@ static stun_result_t long_term_send(long_term_t *long_term,
                                     stun_transaction_t *transaction,
                                     stun_agent_t *agent) {
   stun_transaction_init(transaction, long_term->buffer, long_term);
+  auto body = stun_message_builder_begin(transaction);
   return stun_auth_long_term_client_request(
-      &long_term->client, agent, transaction, STUN_METHOD_BINDING, 0, nullptr);
+      &long_term->client, agent, transaction, STUN_METHOD_BINDING, &body);
 }
 
 // send again with what the challenge taught
@@ -298,8 +299,9 @@ int main(int argc, char *argv[]) {
 
     stun_transaction_init(&transaction, buffer, &client);
     app.on_response = short_term_response;
+    auto body = stun_message_builder_begin(&transaction);
     result = stun_auth_client_request(&client, agent, &transaction,
-                                      STUN_METHOD_BINDING, 0, nullptr);
+                                      STUN_METHOD_BINDING, &body);
   } else {
     stun_transaction_init(&transaction, buffer, nullptr);
     auto const body = stun_message_builder_begin(&transaction);

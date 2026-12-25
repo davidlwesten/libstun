@@ -79,28 +79,6 @@ stun_message_builder_header(stun_message_builder_t *builder,
                             stun_transaction_id_t const *transaction_id);
 
 /**
- * @brief Append attributes to the message, in order
- *
- * As writing them one at a time with stun_message_builder_write, for a
- * caller that builds its message from more than one set of them.
- *
- * @param[in,out] builder    The message being written
- * @param[in]     count      How many attributes there are
- * @param[in]     attributes The attributes to write, read only during the
- *                           call and none allowed to point into the
- *                           builder's buffer
- *
- * @returns STUN_RESULT_OK if all were written; STUN_RESULT_INVALID if one's
- *          type has no build function or its value can't be built, or
- *          STUN_RESULT_NO_SPACE if one doesn't fit, in which case the ones
- *          before it are written
- */
-stun_result_t
-stun_message_builder_write_all(stun_message_builder_t *builder,
-                               size_t count,
-                               stun_attribute_t const attributes[]);
-
-/**
  * @brief End a message: append its trailing attributes and set its length
  *
  * With a key, MESSAGE-INTEGRITY goes after the attributes written so far,

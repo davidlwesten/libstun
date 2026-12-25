@@ -10,11 +10,11 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
                                        stun_agent_t *agent,
                                        stun_transaction_t *transaction,
                                        stun_method_type_t method,
-                                       size_t count,
-                                       stun_attribute_t const attributes[]) {
+                                       stun_message_builder_t *body) {
   assert(client);
   assert(agent);
   assert(transaction);
+  assert(body);
 
   if (client->password.size == 0) {
     // an empty key is "don't sign" to the builder, and nothing could check
@@ -27,22 +27,14 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
       .username = client->username,
   };
 
-  // USERNAME first, then the caller's attributes, signed with the password
-  // as the message ends
-  stun_message_builder_t builder;
-  auto result = stun_agent_send_start(agent, transaction, STUN_CLASS_REQUEST,
-                                      method, nullptr, &builder);
+  // USERNAME after the caller's attributes, signed with the password as
+  // the message ends
+  auto const result = stun_message_builder_write(body, &username);
   if (result != STUN_RESULT_OK) {
     return result;
   }
 
-  result = stun_message_builder_write(&builder, &username);
-  if (result != STUN_RESULT_OK) {
-    return result;
-  }
-
-  return stun_agent_send_finish(agent, transaction, &builder, client->password,
-                                STUN_TRANSPORT_RELIABLE, count, attributes);
+  return stun_agent_request(agent, transaction, method, client->password, body);
 }
 
 stun_auth_verdict_t
@@ -185,11 +177,11 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
                                    stun_agent_t *agent,
                                    stun_transaction_t *transaction,
                                    stun_method_type_t method,
-                                   size_t count,
-                                   stun_attribute_t const attributes[]) {
+                                   stun_message_builder_t *body) {
   assert(client);
   assert(agent);
   assert(transaction);
+  assert(body);
 
   if (client->password.size == 0) {
     // an empty key is "don't sign" to the builder, and nothing could check
@@ -198,16 +190,10 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
   }
 
   if (client->realm_size == 0 || client->nonce_size == 0) {
-    // nothing learned yet: bare, so the 401 has something to teach
-    auto body = stun_message_builder_begin(transaction);
-    auto const result =
-        stun_message_builder_write_all(&body, count, attributes);
-    if (result != STUN_RESULT_OK) {
-      return result;
-    }
-
+    // nothing learned yet: the body goes out as it is, so the 401 has
+    // something to teach
     return stun_agent_request(agent, transaction, method, (stun_const_view_t){},
-                              &body);
+                              body);
   }
 
   stun_const_view_t const realm = {
@@ -247,21 +233,16 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
       },
   };
 
-  stun_message_builder_t builder;
-  auto result = stun_agent_send_start(agent, transaction, STUN_CLASS_REQUEST,
-                                      method, nullptr, &builder);
-  if (result != STUN_RESULT_OK) {
-    return result;
+  // the credentials after the caller's attributes, signed as the message
+  // ends
+  for (size_t i = 0; i < sizeof(credentials) / sizeof(credentials[0]); ++i) {
+    auto const result = stun_message_builder_write(body, &credentials[i]);
+    if (result != STUN_RESULT_OK) {
+      return result;
+    }
   }
 
-  result = stun_message_builder_write_all(
-      &builder, sizeof(credentials) / sizeof(credentials[0]), credentials);
-  if (result != STUN_RESULT_OK) {
-    return result;
-  }
-
-  return stun_agent_send_finish(agent, transaction, &builder, key,
-                                STUN_TRANSPORT_RELIABLE, count, attributes);
+  return stun_agent_request(agent, transaction, method, key, body);
 }
 
 stun_auth_verdict_t stun_auth_long_term_client_response(

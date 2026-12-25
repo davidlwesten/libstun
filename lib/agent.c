@@ -117,34 +117,6 @@ static stun_result_t new_id(stun_agent_t *agent, stun_transaction_id_t *id) {
   return STUN_RESULT_OK;
 }
 
-stun_result_t stun_agent_send_start(stun_agent_t *agent,
-                                    stun_transaction_t *transaction,
-                                    stun_class_t message_class,
-                                    stun_method_type_t method,
-                                    stun_transaction_id_t const *id,
-                                    stun_message_builder_t *builder) {
-  assert(agent);
-  assert(transaction);
-  assert(builder);
-
-  if (method > STUN_MESSAGE_METHOD_MAX) {
-    return STUN_RESULT_INVALID;
-  }
-
-  // a null id is a request's or indication's, a response's is its request's
-  stun_transaction_id_t drawn;
-  if (!id) {
-    auto const result = new_id(agent, &drawn);
-    if (result != STUN_RESULT_OK) {
-      return result;
-    }
-    id = &drawn;
-  }
-
-  *builder = stun_message_builder_begin(transaction);
-  return stun_message_builder_header(builder, message_class, method, id);
-}
-
 // end a headed message and put its transaction in flight
 static stun_result_t finish(stun_agent_t *agent,
                             stun_transaction_t *transaction,
@@ -192,25 +164,6 @@ static stun_result_t send(stun_agent_t *agent,
   }
 
   return finish(agent, transaction, &message, integrity_key, kind);
-}
-
-stun_result_t stun_agent_send_finish(stun_agent_t *agent,
-                                     stun_transaction_t *transaction,
-                                     stun_message_builder_t *builder,
-                                     stun_const_view_t integrity_key,
-                                     stun_transport_kind_t kind,
-                                     size_t count,
-                                     stun_attribute_t const attributes[]) {
-  assert(transaction);
-  assert(builder);
-
-  auto const result =
-      stun_message_builder_write_all(builder, count, attributes);
-  if (result != STUN_RESULT_OK) {
-    return result;
-  }
-
-  return finish(agent, transaction, builder, integrity_key, kind);
 }
 
 stun_result_t stun_agent_request(stun_agent_t *agent,
