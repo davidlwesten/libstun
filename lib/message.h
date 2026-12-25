@@ -58,54 +58,25 @@ bool stun_message_read_header(
     uint8_t const data[static STUN_WIRE_HEADER_MIN_SIZE],
     stun_message_t *out);
 
-/**
- * @brief A message being written into a buffer that was handed over
- */
-typedef struct stun_message_builder {
-  /// Where the message is written
-  stun_view_t buffer;
-  /// How far into `buffer`, header included
-  size_t size;
-} stun_message_builder_t;
-
 /** @brief The largest method value that fits in the 12-bit wire field */
 static constexpr uint16_t STUN_MESSAGE_METHOD_MAX = 0xFFF;
 
 /**
- * @brief Start writing a message, which leaves its buffer holding the header
+ * @brief Write the header of the message whose body `builder` holds,
+ *        over the space stun_message_builder_begin left
  *
- * @param[in] buffer         At least STUN_WIRE_HEADER_MIN_SIZE (20) bytes.
- *                           More than the header's 16-bit length field can
- *                           describe is only used up to that limit
- * @param[in] message_class  The message's class
- * @param[in] method         The message's method, at most
- *                           STUN_MESSAGE_METHOD_MAX
- * @param[in] transaction_id The message's transaction ID
+ * Its length starts at 0: stun_message_builder_end sets it once the message
+ * is complete.
+ *
+ * @returns STUN_RESULT_OK, STUN_RESULT_INVALID if `method` is above
+ *          STUN_MESSAGE_METHOD_MAX, or STUN_RESULT_NO_SPACE if the buffer
+ *          is smaller than a header
  */
-stun_message_builder_t
-stun_message_builder_begin(stun_view_t buffer,
-                           stun_class_t message_class,
-                           stun_method_type_t method,
-                           stun_transaction_id_t const *transaction_id);
-
-/**
- * @brief Append an attribute to the message
- *
- * The attribute goes in the order it's written, before the MESSAGE-INTEGRITY
- * and FINGERPRINT that `end` appends. Its value is borrowed for the call, and
- * must not point into the builder's buffer, since writing copies it there.
- *
- * @param[in,out] builder   The message being written
- * @param[in]     attribute The attribute to write
- *
- * @returns STUN_RESULT_OK if the attribute was written; STUN_RESULT_INVALID
- *          if its type has no build function or its value can't be built, or
- *          STUN_RESULT_NO_SPACE if it doesn't fit in the buffer. If it
- *          wasn't written the builder's size is unchanged, but bytes past
- *          the message may have been written.
- */
-stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
-                                         stun_attribute_t const *attribute);
+stun_result_t
+stun_message_builder_header(stun_message_builder_t *builder,
+                            stun_class_t message_class,
+                            stun_method_type_t method,
+                            stun_transaction_id_t const *transaction_id);
 
 /**
  * @brief Append attributes to the message, in order

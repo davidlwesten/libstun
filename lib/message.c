@@ -137,13 +137,11 @@ stun_message_parse(stun_const_view_t datagram,
 }
 
 stun_message_builder_t
-stun_message_builder_begin(stun_view_t buffer,
-                           stun_class_t message_class,
-                           stun_method_type_t method,
-                           stun_transaction_id_t const *transaction_id) {
-  assert(buffer.data);
-  assert(buffer.size >= STUN_WIRE_HEADER_MIN_SIZE);
-  assert(transaction_id);
+stun_message_builder_begin(stun_transaction_t *transaction) {
+  assert(transaction);
+  assert(transaction->message.data);
+
+  auto buffer = transaction->message;
 
   // the header's length field is 16 bits, so no more of the buffer can be used
   if (buffer.size > STUN_WIRE_MESSAGE_MAX_SIZE) {
@@ -154,11 +152,33 @@ stun_message_builder_begin(stun_view_t buffer,
   // buffer starts out zeroed rather than each attribute padding its own excess
   memset(buffer.data, 0, buffer.size);
 
-  // the header alone, whose length `end` sets once it knows how big the
-  // message is
+  // the header the send call writes, whose space the body starts after
+  return (stun_message_builder_t){
+      .buffer = buffer,
+      .size = STUN_WIRE_HEADER_MIN_SIZE,
+  };
+}
+
+stun_result_t
+stun_message_builder_header(stun_message_builder_t *builder,
+                            stun_class_t message_class,
+                            stun_method_type_t method,
+                            stun_transaction_id_t const *transaction_id) {
+  assert(builder);
+  assert(transaction_id);
+
+  if (method > STUN_MESSAGE_METHOD_MAX) {
+    return STUN_RESULT_INVALID;
+  }
+
+  auto const buffer = builder->buffer;
+  if (buffer.size < STUN_WIRE_HEADER_MIN_SIZE) {
+    return STUN_RESULT_NO_SPACE;
+  }
+
   auto const c = (unsigned)message_class;
   auto const m = (uint16_t)method;
-  struct stun_wire_message wire = {
+  struct stun_wire_header wire = {
       .method_high = (uint8_t)(m >> METHOD_HIGH_SHIFT),
       .class_high = (uint8_t)(c >> 1),
       .method_mid = (uint8_t)(m >> METHOD_MID_SHIFT & METHOD_MID_MASK),
@@ -169,14 +189,10 @@ stun_message_builder_begin(stun_view_t buffer,
          sizeof(wire.transaction_id));
 
   size_t written = 0;
-  [[maybe_unused]] auto const status =
-      stun_wire_message_encode(&wire, buffer.data, buffer.size, &written);
+  [[maybe_unused]] auto const status = stun_wire_header_encode(
+      &wire, buffer.data, STUN_WIRE_HEADER_MIN_SIZE, &written);
   assert(status == STUN_WIRE_OK);
-
-  return (stun_message_builder_t){
-      .buffer = buffer,
-      .size = written,
-  };
+  return STUN_RESULT_OK;
 }
 
 stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
@@ -333,11 +349,17 @@ stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
 
   // the length counts the FINGERPRINT, and the CRC covers the message as it
   // will be sent, so it's set before the CRC is computed
-  auto const length =
+  struct stun_wire_header wire;
+  [[maybe_unused]] auto const decoded =
+      stun_wire_header_decode(&wire, buffer.data, STUN_WIRE_HEADER_MIN_SIZE);
+  assert(decoded == STUN_WIRE_OK);
+  wire.length =
       (uint16_t)(size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE -
                  STUN_WIRE_HEADER_MIN_SIZE);
-  buffer.data[2] = (uint8_t)(length >> 8);
-  buffer.data[3] = (uint8_t)length;
+  size_t header_written = 0;
+  [[maybe_unused]] auto const encoded = stun_wire_header_encode(
+      &wire, buffer.data, STUN_WIRE_HEADER_MIN_SIZE, &header_written);
+  assert(encoded == STUN_WIRE_OK);
 
   write_attribute_header(buffer.data + size,
                          STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT,

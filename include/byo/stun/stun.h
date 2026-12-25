@@ -409,6 +409,55 @@ void stun_transaction_init(stun_transaction_t *transaction,
                            void *ctx);
 
 /**
+ * @brief A message body, being built in a transaction's buffer
+ *
+ * stun_message_builder_begin reserves the space for the 20-byte header the
+ * send call writes, stun_message_builder_write appends attributes after it.
+ * The send call adds the header, MESSAGE-INTEGRITY and FINGERPRINT.
+ */
+typedef struct stun_message_builder {
+  /// The buffer, capped at the largest message
+  stun_view_t buffer;
+  /// How far into `buffer`, the reserved header included
+  size_t size;
+} stun_message_builder_t;
+
+/**
+ * @brief Start a message body in a transaction's buffer
+ *
+ * The body is built in the buffer the finished message goes into, see
+ * stun_transaction_t for how it is lent.
+ *
+ * @param[in] transaction The initialized transaction whose buffer to use
+ */
+stun_message_builder_t
+stun_message_builder_begin(stun_transaction_t *transaction);
+
+/**
+ * @brief Append an attribute to a message body
+ *
+ * The attribute is copied into the buffer, read only during the call, and
+ * none may point into it. The types a body can hold are SOFTWARE, USERNAME,
+ * REALM, NONCE, XOR-MAPPED-ADDRESS (value in wire form, see
+ * stun_xor_address_encode), ERROR-CODE and UNKNOWN-ATTRIBUTES.
+ *
+ * @param[in,out] builder   The body being built
+ * @param[in]     attribute The attribute to append
+ *
+ * @returns STUN_RESULT_OK, or
+ *          - STUN_RESULT_INVALID: a type a body can't hold, or a value that
+ *            can't be built: an ERROR-CODE outside 300 to 699, a value
+ *            longer than its limit, an XOR-MAPPED-ADDRESS family that is
+ *            neither IPv4 nor IPv6
+ *          - STUN_RESULT_NO_SPACE: it doesn't fit in the buffer
+ *
+ * A body that wasn't written is unchanged, but bytes past it may have been.
+ */
+STUN_NODISCARD stun_result_t
+stun_message_builder_write(stun_message_builder_t *builder,
+                           stun_attribute_t const *attribute);
+
+/**
  * @brief Send a request
  *
  * Builds the request with a new random transaction ID. The next poll gives its

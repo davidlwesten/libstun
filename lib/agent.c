@@ -104,23 +104,6 @@ static void link_transaction(stun_agent_t *agent,
   *link = transaction;
 }
 
-// what every send checks before its buffer is written
-static stun_result_t prepare(stun_transaction_t *transaction,
-                             stun_method_type_t method) {
-  assert(transaction);
-  assert(transaction->message.data);
-
-  if (method > STUN_MESSAGE_METHOD_MAX) {
-    return STUN_RESULT_INVALID;
-  }
-
-  if (transaction->message.size < STUN_WIRE_HEADER_MIN_SIZE) {
-    return STUN_RESULT_NO_SPACE;
-  }
-
-  return STUN_RESULT_OK;
-}
-
 // requests and indications draw their transaction ID from the RNG
 static stun_result_t new_id(stun_agent_t *agent, stun_transaction_id_t *id) {
   assert(agent);
@@ -140,28 +123,42 @@ stun_result_t stun_agent_send_start(stun_agent_t *agent,
                                     stun_method_type_t method,
                                     stun_transaction_id_t const *id,
                                     stun_message_builder_t *builder) {
+  assert(agent);
+  assert(transaction);
   assert(builder);
 
-  auto result = prepare(transaction, method);
-  if (result != STUN_RESULT_OK) {
-    return result;
+  if (method > STUN_MESSAGE_METHOD_MAX) {
+    return STUN_RESULT_INVALID;
   }
 
   // a null id is a request's or indication's, a response's is its request's
   stun_transaction_id_t drawn;
   if (!id) {
-    result = new_id(agent, &drawn);
+    auto const result = new_id(agent, &drawn);
     if (result != STUN_RESULT_OK) {
       return result;
     }
     id = &drawn;
   }
 
-  *builder = stun_message_builder_begin(
-      (stun_view_t){.size = transaction->message.size,
-                    .data = transaction->message.data},
-      message_class, method, id);
+  *builder = stun_message_builder_begin(transaction);
+  return stun_message_builder_header(builder, message_class, method, id);
+}
 
+// end a built message and put its transaction in flight
+static stun_result_t send(stun_agent_t *agent,
+                          stun_transaction_t *transaction,
+                          stun_message_builder_t *builder,
+                          stun_const_view_t integrity_key,
+                          stun_transport_kind_t kind) {
+  auto const result = stun_message_builder_end(builder, integrity_key);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  transaction->message.size = builder->size;
+  transaction->transport = stun_transport_start(kind);
+  link_transaction(agent, transaction);
   return STUN_RESULT_OK;
 }
 
@@ -172,24 +169,16 @@ stun_result_t stun_agent_send_finish(stun_agent_t *agent,
                                      stun_transport_kind_t kind,
                                      size_t count,
                                      stun_attribute_t const attributes[]) {
-  assert(agent);
   assert(transaction);
   assert(builder);
 
-  auto result = stun_message_builder_write_all(builder, count, attributes);
+  auto const result =
+      stun_message_builder_write_all(builder, count, attributes);
   if (result != STUN_RESULT_OK) {
     return result;
   }
 
-  result = stun_message_builder_end(builder, integrity_key);
-  if (result != STUN_RESULT_OK) {
-    return result;
-  }
-
-  transaction->message.size = builder->size;
-  transaction->transport = stun_transport_start(kind);
-  link_transaction(agent, transaction);
-  return STUN_RESULT_OK;
+  return send(agent, transaction, builder, integrity_key, kind);
 }
 
 stun_result_t stun_agent_request(stun_agent_t *agent,
@@ -205,8 +194,13 @@ stun_result_t stun_agent_request(stun_agent_t *agent,
     return result;
   }
 
-  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                STUN_TRANSPORT_RELIABLE, count, attributes);
+  result = stun_message_builder_write_all(&builder, count, attributes);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return send(agent, transaction, &builder, integrity_key,
+              STUN_TRANSPORT_RELIABLE);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,
@@ -222,8 +216,12 @@ stun_result_t stun_agent_indication(stun_agent_t *agent,
     return result;
   }
 
-  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                STUN_TRANSPORT_ONCE, count, attributes);
+  result = stun_message_builder_write_all(&builder, count, attributes);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return send(agent, transaction, &builder, integrity_key, STUN_TRANSPORT_ONCE);
 }
 
 stun_result_t stun_agent_success_response(stun_agent_t *agent,
@@ -247,8 +245,12 @@ stun_result_t stun_agent_success_response(stun_agent_t *agent,
     return result;
   }
 
-  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                STUN_TRANSPORT_ONCE, count, attributes);
+  result = stun_message_builder_write_all(&builder, count, attributes);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return send(agent, transaction, &builder, integrity_key, STUN_TRANSPORT_ONCE);
 }
 
 stun_result_t stun_agent_error_response(stun_agent_t *agent,
@@ -272,8 +274,12 @@ stun_result_t stun_agent_error_response(stun_agent_t *agent,
     return result;
   }
 
-  return stun_agent_send_finish(agent, transaction, &builder, integrity_key,
-                                STUN_TRANSPORT_ONCE, count, attributes);
+  result = stun_message_builder_write_all(&builder, count, attributes);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return send(agent, transaction, &builder, integrity_key, STUN_TRANSPORT_ONCE);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {

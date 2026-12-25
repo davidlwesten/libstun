@@ -26,11 +26,26 @@ static stun_message_parse_result_t parse(size_t size, uint8_t const data[]) {
 
 static stun_transaction_id_t const transaction_id = {{TRANSACTION_ID}};
 
+// A body in `buffer`, with its header written, the way a send call has them
+static stun_message_builder_t begin(void *buffer,
+                                    size_t size,
+                                    stun_class_t message_class,
+                                    stun_method_type_t method) {
+  stun_transaction_t transaction;
+  stun_transaction_init(&transaction,
+                        (stun_view_t){.size = size, .data = buffer}, nullptr);
+
+  auto builder = stun_message_builder_begin(&transaction);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_header(&builder, message_class, method,
+                                                &transaction_id));
+  return builder;
+}
+
 static void test_message_build() {
   uint8_t buffer[32];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_end(&builder, (stun_const_view_t){}));
   TEST_ASSERT_EQUAL_size_t(28, builder.size);
@@ -62,15 +77,15 @@ static void test_message_build_interleaves_class_and_method() {
   uint8_t buffer[28];
   auto const dst = (stun_view_t){.size = sizeof(buffer), .data = buffer};
 
-  auto builder = stun_message_builder_begin(
-      dst, STUN_CLASS_ERROR, STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_end(&builder, (stun_const_view_t){}));
   TEST_ASSERT_EQUAL_HEX8(0x01, buffer[0]);
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 
-  builder = stun_message_builder_begin(dst, STUN_CLASS_INDICATION,
-                                       STUN_METHOD_BINDING, &transaction_id);
+  builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_INDICATION, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_end(&builder, (stun_const_view_t){}));
   TEST_ASSERT_EQUAL_HEX8(0x00, buffer[0]);
@@ -85,9 +100,8 @@ static void test_message_build_software() {
       .software = {sizeof(value), value},
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &software));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -127,9 +141,8 @@ static void test_message_build_username() {
       .username = {sizeof(value), value},
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &username));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -156,9 +169,8 @@ static void test_message_build_username_max_fits() {
   };
   uint8_t buffer[20 + 4 + 508 + 8];
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &username));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -182,9 +194,8 @@ static void test_message_build_realm() {
       .realm = {sizeof(value), value},
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &realm));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -212,9 +223,8 @@ static void test_message_build_realm_max_fits() {
   uint8_t buffer[20 + 4 + 763 + 1 +
                  8]; // header + attr header + value + padding + fingerprint
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &realm));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -239,9 +249,8 @@ static void test_message_build_realm_too_long() {
   };
   uint8_t buffer[20 + 4 + 764 + 8];
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &realm));
 }
@@ -256,9 +265,8 @@ static void test_message_build_nonce() {
       .nonce = {sizeof(value), value},
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &nonce));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -286,9 +294,8 @@ static void test_message_build_nonce_max_fits() {
   uint8_t buffer[20 + 4 + 763 + 1 +
                  8]; // header + attr header + value + padding + fingerprint
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &nonce));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -313,9 +320,8 @@ static void test_message_build_nonce_too_long() {
   };
   uint8_t buffer[20 + 4 + 764 + 8];
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &nonce));
 }
@@ -328,9 +334,8 @@ static void test_message_build_error_code() {
       .error_code = STUN_ERROR_CODE_BAD_REQUEST,
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &error));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -368,9 +373,8 @@ static void test_message_build_error_code_without_phrase() {
       .error_code = 499,
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &error));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -392,9 +396,8 @@ static void test_message_build_error_code_rejects_out_of_range() {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = 299,
   };
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &too_low));
 
@@ -402,9 +405,8 @@ static void test_message_build_error_code_rejects_out_of_range() {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = 700,
   };
-  builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
-      STUN_METHOD_BINDING, &transaction_id);
+  builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &too_high));
 }
@@ -420,9 +422,8 @@ static void test_message_build_unknown_attributes() {
       .unknown_attributes = {.count = 2, .types = {0x0020, 0x8022}},
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &error));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -462,9 +463,8 @@ static void test_message_build_unknown_attributes_rejects_too_many() {
       .unknown_attributes = {.count = 9},
   };
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_ERROR,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &unknown));
 }
@@ -484,9 +484,8 @@ static void test_message_build_xor_mapped_address_ipv4() {
   };
   auto const attribute = xor_mapped(address);
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_SUCCESS, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &attribute));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -510,9 +509,8 @@ static void test_message_build_xor_mapped_address_ipv6() {
   };
   auto const attribute = xor_mapped(address);
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_SUCCESS, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &attribute));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -538,9 +536,8 @@ static void test_message_build_xor_mapped_address_that_doesnt_fit() {
   };
   auto const attribute = xor_mapped(address);
 
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_SUCCESS, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_write(&builder, &attribute));
 
@@ -550,9 +547,8 @@ static void test_message_build_xor_mapped_address_that_doesnt_fit() {
 
 static void test_message_build_rejects_a_zeroed_xor_address() {
   uint8_t buffer[64];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_SUCCESS, STUN_METHOD_BINDING);
 
   stun_attribute_t const zeroed = {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
@@ -564,9 +560,8 @@ static void test_message_build_rejects_a_zeroed_xor_address() {
 
 static void test_message_build_write_rejects_unsupported_types() {
   uint8_t buffer[28];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
 
   stun_attribute_t const fingerprint = {
       .type = STUN_ATTRIBUTE_FINGERPRINT,
@@ -609,25 +604,22 @@ static void test_message_build_write_rejects_what_doesnt_fit() {
 
   // no room left for the attribute's header
   uint8_t small[23];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(small), .data = small}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(small, sizeof(small), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_write(&builder, &software));
 
   // the value fits, but its padding doesn't
   uint8_t tight[27];
-  builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(tight), .data = tight}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  builder =
+      begin(tight, sizeof(tight), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_write(&builder, &software));
 
   // room for the attribute's header and nothing else
   uint8_t header_only[24];
-  builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(header_only), .data = header_only},
-      STUN_CLASS_REQUEST, STUN_METHOD_BINDING, &transaction_id);
+  builder = begin(header_only, sizeof(header_only), STUN_CLASS_REQUEST,
+                  STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_write(&builder, &software));
 
@@ -636,18 +628,16 @@ static void test_message_build_write_rejects_what_doesnt_fit() {
       .port = 32853,
   };
   auto const xor = xor_mapped(address);
-  builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(header_only), .data = header_only},
-      STUN_CLASS_REQUEST, STUN_METHOD_BINDING, &transaction_id);
+  builder = begin(header_only, sizeof(header_only), STUN_CLASS_REQUEST,
+                  STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_write(&builder, &xor));
 }
 
 static void test_message_build_sign() {
   uint8_t buffer[64];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
 
   stun_const_view_t const key = {
       .size = sizeof(RFC5769_PASSWORD) - 1,
@@ -674,9 +664,7 @@ static void test_message_build_sign() {
       stun_integrity_check(&integrity.value.message_integrity, key));
 
   // room for FINGERPRINT but not MESSAGE-INTEGRITY too leaves it unchanged
-  builder = stun_message_builder_begin(
-      (stun_view_t){.size = 51, .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  builder = begin(buffer, 51, STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_end(&builder, key));
   TEST_ASSERT_EQUAL_size_t(20, builder.size);
@@ -685,9 +673,8 @@ static void test_message_build_sign() {
 static void test_message_build_rejects_a_message_that_doesnt_fit() {
   // the header fits, the FINGERPRINT doesn't
   uint8_t buffer[24];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
                     stun_message_builder_end(&builder, (stun_const_view_t){}));
   TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
@@ -695,9 +682,8 @@ static void test_message_build_rejects_a_message_that_doesnt_fit() {
 
 static void test_message_build_caps_a_large_buffer() {
   uint8_t buffer[STUN_WIRE_MESSAGE_MAX_SIZE + 16];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
 
   // only what the 16-bit length field can describe is used
   TEST_ASSERT_EQUAL_size_t(STUN_WIRE_MESSAGE_MAX_SIZE, builder.buffer.size);
@@ -742,9 +728,7 @@ static void test_message_parse_class_and_method() {
 
   // method 0xFFF builds and parses back
   uint8_t buffer[28];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      0xFFF, &transaction_id);
+  auto builder = begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, 0xFFF);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_end(&builder, (stun_const_view_t){}));
   uint8_t const fff_header[] = {0x3E, 0xEF};
@@ -754,9 +738,7 @@ static void test_message_parse_class_and_method() {
   TEST_ASSERT_EQUAL_UINT16(0xFFF, parsed.header.method);
 
   // method 0x0A5 exercises each of the three method parts differently
-  builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_REQUEST,
-      0x0A5, &transaction_id);
+  builder = begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, 0x0A5);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_end(&builder, (stun_const_view_t){}));
   uint8_t const a5_header[] = {0x02, 0x45};
@@ -1069,9 +1051,8 @@ static void test_message_ignores_attributes_after_integrity() {
 static void test_message_broken_by_attribute_after_fingerprint() {
   // build a Binding success with XOR-MAPPED-ADDRESS
   uint8_t buffer[64];
-  auto builder = stun_message_builder_begin(
-      (stun_view_t){.size = sizeof(buffer), .data = buffer}, STUN_CLASS_SUCCESS,
-      STUN_METHOD_BINDING, &transaction_id);
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_SUCCESS, STUN_METHOD_BINDING);
   stun_socket_address_t const address = {
       .ip = {{[10] = 0xFF, 0xFF, 192, 0, 2, 1}},
       .port = 32853,
