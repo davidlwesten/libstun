@@ -11,6 +11,18 @@
 #include "nonce.h"
 #include "runner.h"
 
+// a body for a send through `transaction`, with `attributes` written
+static stun_message_builder_t body(stun_transaction_t *transaction,
+                                   size_t count,
+                                   stun_attribute_t const attributes[]) {
+  auto builder = stun_message_builder_begin(transaction);
+  for (size_t i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                      stun_message_builder_write(&builder, &attributes[i]));
+  }
+  return builder;
+}
+
 static stun_agent_t *client_agent;
 static stun_agent_t *server_agent;
 
@@ -179,10 +191,10 @@ static void server_reject(stun_auth_verdict_t outcome) {
 // the server's side of a request it accepts: a signed success
 static void server_succeed() {
   init(&answer, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_OK,
-      stun_agent_success_response(server_agent, &answer, &last_request,
-                                  key_for(USER, REALM, PASSWORD), 0, nullptr));
+  auto const b1 = body(&answer, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_success_response(
+                                        server_agent, &answer, &last_request,
+                                        key_for(USER, REALM, PASSWORD), &b1));
 }
 
 // the first exchange over which the client learns the realm and nonce
@@ -326,9 +338,10 @@ static void test_long_term_challenge_unchanged() {
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto const b2 = body(&answer, 3, repeat);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server_agent, &answer,
-                                              &last_request, EMPTY, 3, repeat));
+                                              &last_request, EMPTY, &b2));
 
   auto const refused = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
@@ -411,9 +424,10 @@ static void test_long_term_two_in_flight() {
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto const b3 = body(&answer, 3, stale);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server_agent, &answer,
-                                              &last_request, EMPTY, 3, stale));
+                                              &last_request, EMPTY, &b3));
   send_to_wire(server_agent, &answer, first_answer, &first_answer_size);
 
   init(&second, second_bytes, sizeof(second_bytes));
@@ -539,9 +553,10 @@ static void test_long_term_two_bare_in_flight() {
       .data = (uint8_t const[STUN_LONG_TERM_KEY_SIZE]){0},
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_success_response(
-                                        server_agent, &answer, &last_request,
-                                        zero, 0, nullptr));
+  auto const b4 = body(&answer, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_success_response(server_agent, &answer,
+                                                &last_request, zero, &b4));
 
   auto const success = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
@@ -635,9 +650,10 @@ static void test_long_term_empty_challenge() {
   server_receive();
 
   init(&answer, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_error_response(
-                                        server_agent, &answer, &last_request,
-                                        EMPTY, 3, empty_realm));
+  auto const b5 = body(&answer, 3, empty_realm);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, &b5));
 
   auto const challenged = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
@@ -672,9 +688,10 @@ static void test_long_term_empty_challenge() {
   server_receive();
 
   init(&answer, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_error_response(
-                                        server_agent, &answer, &last_request,
-                                        EMPTY, 3, empty_nonce));
+  auto const b6 = body(&answer, 3, empty_nonce);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_error_response(server_agent, &answer,
+                                              &last_request, EMPTY, &b6));
 
   auto const stale = client_receive();
   TEST_ASSERT_EQUAL(
@@ -718,9 +735,10 @@ static void test_long_term_new_realm() {
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto const b7 = body(&answer, 3, moved);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server_agent, &answer,
-                                              &last_request, EMPTY, 3, moved));
+                                              &last_request, EMPTY, &b7));
 
   auto const challenged = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
@@ -782,9 +800,10 @@ static void test_long_term_stale_repeat() {
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto const b8 = body(&answer, 3, repeat);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server_agent, &answer,
-                                              &last_request, EMPTY, 3, repeat));
+                                              &last_request, EMPTY, &b8));
 
   auto const refused = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
@@ -822,9 +841,10 @@ static void test_long_term_stale_repeat() {
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto const b9 = body(&answer, 3, moved);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server_agent, &answer,
-                                              &last_request, EMPTY, 3, moved));
+                                              &last_request, EMPTY, &b9));
 
   auto const challenged = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,

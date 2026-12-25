@@ -62,15 +62,21 @@ static void answer_one(sim_agent_server_t *server, size_t index) {
                                       .data = server->buffers[index]},
                         nullptr);
 
+  auto body = stun_message_builder_begin(&server->transactions[index]);
+
   stun_attribute_t const attr = {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
       .xor_mapped_address =
           stun_xor_address_encode(server->source, request->transaction_id),
   };
+  auto const written = stun_message_builder_write(&body, &attr);
+  TEST_ASSERT_EQUAL_MESSAGE(
+      STUN_RESULT_OK, written,
+      "agent server failed to write the answer's address");
 
   auto const result =
       stun_agent_success_response(server->agent, &server->transactions[index],
-                                  request, (stun_const_view_t){}, 1, &attr);
+                                  request, (stun_const_view_t){}, &body);
   TEST_ASSERT_EQUAL_MESSAGE(STUN_RESULT_OK, result,
                             "agent server failed to answer a request");
 }

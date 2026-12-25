@@ -302,8 +302,9 @@ int main(int argc, char *argv[]) {
                                       STUN_METHOD_BINDING, 0, nullptr);
   } else {
     stun_transaction_init(&transaction, buffer, nullptr);
+    auto const body = stun_message_builder_begin(&transaction);
     result = stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,
-                                (stun_const_view_t){}, 0, nullptr);
+                                (stun_const_view_t){}, &body);
   }
 
   if (result != STUN_RESULT_OK) {

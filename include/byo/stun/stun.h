@@ -458,30 +458,27 @@ stun_message_builder_write(stun_message_builder_t *builder,
                            stun_attribute_t const *attribute);
 
 /**
- * @brief Send a request
+ * @brief Send a request whose body the caller built
  *
- * Builds the request with a new random transaction ID. The next poll gives its
- * first SEND, and it's retransmitted until a RESPONSE ends it, or a FAILURE
- * 39.5 s after the first SEND.
+ * The body was begun from this transaction, and the request's header goes
+ * over its reserved space with a new random transaction ID. The next poll
+ * gives its first SEND, and it's retransmitted until a RESPONSE ends it, or
+ * a FAILURE 39.5 s after the first SEND.
  *
- * The attributes are sent in the order given and only read during the call,
- * and none may point into the transaction's buffer, since building copies them
- * into it. See stun_transaction_t for how the transaction and its buffer are
- * lent.
+ * MESSAGE-INTEGRITY, when `integrity_key` isn't empty, and FINGERPRINT go
+ * after the body's attributes. The body is read during the call and left
+ * as it is.
  *
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   An initialized transaction that isn't in flight
  * @param[in]     method        The request's method
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     count         How many attributes, 0 with `attributes` null
- * @param[in]     attributes    The attributes to send
+ * @param[in]     body          The body, begun from `transaction`
  *
  * @returns STUN_RESULT_OK, or
- *          - STUN_RESULT_INVALID: `method` doesn't fit in 12 bits, or an
- *            attribute is one the agent can't build
- *          - STUN_RESULT_NO_SPACE: the request doesn't fit in the transaction's
- *            buffer
+ *          - STUN_RESULT_INVALID: `method` doesn't fit in 12 bits
+ *          - STUN_RESULT_NO_SPACE: the message doesn't fit in the buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
 STUN_NODISCARD stun_result_t
@@ -489,11 +486,10 @@ stun_agent_request(stun_agent_t *agent,
                    stun_transaction_t *transaction,
                    stun_method_type_t method,
                    stun_const_view_t integrity_key,
-                   size_t count,
-                   stun_attribute_t const attributes[]);
+                   stun_message_builder_t const *body);
 
 /**
- * @brief Send an indication
+ * @brief Send an indication whose body the caller built
  *
  * As stun_agent_request, but the indication gets one SEND and nothing else:
  * no retransmission, RESPONSE or FAILURE. Canceling it before that SEND means
@@ -504,8 +500,7 @@ stun_agent_request(stun_agent_t *agent,
  * @param[in]     method        The indication's method
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     count         How many attributes, 0 with `attributes` null
- * @param[in]     attributes    The attributes to send
+ * @param[in]     body          The body, begun from `transaction`
  *
  * @returns As stun_agent_request
  */
@@ -514,33 +509,30 @@ stun_agent_indication(stun_agent_t *agent,
                       stun_transaction_t *transaction,
                       stun_method_type_t method,
                       stun_const_view_t integrity_key,
-                      size_t count,
-                      stun_attribute_t const attributes[]);
+                      stun_message_builder_t const *body);
 
 /**
  * @brief Answer a received request with a success response
  *
- * Builds the answer with `request`'s method and transaction ID, so a kept copy
- * of the request's message answers it as well as the event's own. The agent
- * doesn't check that the attributes make a valid answer, e.g. that a Binding
+ * The header takes `request`'s method and transaction ID, so a kept copy of
+ * the request's message answers it as well as the event's own. The agent
+ * doesn't check that the body makes a valid answer, e.g. that a Binding
  * success response has an XOR-MAPPED-ADDRESS.
  *
  * Like an indication, the answer gets one SEND and is never retransmitted: if
- * it's lost, the client retransmits its request. The attributes are passed as
- * for stun_agent_request.
+ * it's lost, the client retransmits its request. The body is passed as for
+ * stun_agent_request.
  *
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   An initialized transaction that isn't in flight
  * @param[in]     request       The received request to answer
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     count         How many attributes, 0 with `attributes` null
- * @param[in]     attributes    The attributes to send
+ * @param[in]     body          The body, begun from `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `request`'s method doesn't fit in 12 bits,
- *            `request` isn't a request, or an attribute is one the agent
- *            can't build
+ *            or `request` isn't a request
  *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the transaction's
  *            buffer
  */
@@ -549,8 +541,7 @@ stun_agent_success_response(stun_agent_t *agent,
                             stun_transaction_t *transaction,
                             stun_message_t const *request,
                             stun_const_view_t integrity_key,
-                            size_t count,
-                            stun_attribute_t const attributes[]);
+                            stun_message_builder_t const *body);
 
 /**
  * @brief Answer a received request with an error response
@@ -562,8 +553,7 @@ stun_agent_success_response(stun_agent_t *agent,
  * @param[in]     request       The received request to answer
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     count         How many attributes, 0 with `attributes` null
- * @param[in]     attributes    The attributes to send
+ * @param[in]     body          The body, begun from `transaction`
  *
  * @returns As stun_agent_success_response
  */
@@ -572,8 +562,7 @@ stun_agent_error_response(stun_agent_t *agent,
                           stun_transaction_t *transaction,
                           stun_message_t const *request,
                           stun_const_view_t integrity_key,
-                          size_t count,
-                          stun_attribute_t const attributes[]);
+                          stun_message_builder_t const *body);
 
 /**
  * @brief Take a transaction out of flight

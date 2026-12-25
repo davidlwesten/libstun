@@ -193,9 +193,10 @@ static int classify(int fd,
                           (stun_view_t){.size = sizeof(probes[i].buffer),
                                         .data = probes[i].buffer},
                           &probes[i]);
+    auto const body = stun_message_builder_begin(&probes[i].transaction);
     auto const result =
         stun_agent_request(agent, &probes[i].transaction, STUN_METHOD_BINDING,
-                           (stun_const_view_t){}, 0, nullptr);
+                           (stun_const_view_t){}, &body);
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
       exit(EXIT_FAILURE);

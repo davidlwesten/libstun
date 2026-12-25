@@ -11,6 +11,18 @@
 #include "message.h"
 #include "runner.h"
 
+// a body for a send through `transaction`, with `attributes` written
+static stun_message_builder_t body(stun_transaction_t *transaction,
+                                   size_t count,
+                                   stun_attribute_t const attributes[]) {
+  auto builder = stun_message_builder_begin(transaction);
+  for (size_t i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                      stun_message_builder_write(&builder, &attributes[i]));
+  }
+  return builder;
+}
+
 static stun_agent_t *client;
 static stun_agent_t *server;
 
@@ -140,10 +152,10 @@ static void send_plain(stun_const_view_t key,
                        size_t count,
                        stun_attribute_t const attributes[]) {
   init(&client_transaction, client_bytes, sizeof(client_bytes));
+  auto const b1 = body(&client_transaction, count, attributes);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_request(client, &client_transaction,
-                                       STUN_METHOD_BINDING, key, count,
-                                       attributes));
+                                       STUN_METHOD_BINDING, key, &b1));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 }
 
@@ -191,9 +203,10 @@ static void answer_success(stun_message_t const *request,
       .software = {.size = 3, .data = (uint8_t const *)"abc"},
   };
 
+  auto const b2 = body(&answer_transaction, 1, &software);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_success_response(server, &answer_transaction,
-                                                request, key, 1, &software));
+                                                request, key, &b2));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 }
 
@@ -207,9 +220,10 @@ static void answer_forged() {
       .error_code = 487,
   };
 
+  auto const b3 = body(&answer_transaction, 1, &error);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server, &answer_transaction,
-                                              &last_request, EMPTY, 1, &error));
+                                              &last_request, EMPTY, &b3));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 }
 
@@ -630,9 +644,10 @@ static void test_client_and_server_one_agent() {
       .type = STUN_ATTRIBUTE_SOFTWARE,
       .software = {.size = 3, .data = (uint8_t const *)"abc"},
   };
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_success_response(
-                                        client, &reply_transaction,
-                                        &peer_request, peer_key, 1, &software));
+  auto const b4 = body(&reply_transaction, 1, &software);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_agent_success_response(client, &reply_transaction,
+                                                &peer_request, peer_key, &b4));
   send_to_wire(client, &reply_transaction, reply_wire, &reply_size);
 
   auto const reply = receive_on(server, reply_size, reply_wire);

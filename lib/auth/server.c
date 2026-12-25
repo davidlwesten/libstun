@@ -49,15 +49,20 @@ stun_result_t stun_auth_server_reject(stun_agent_t *agent,
   assert(transaction);
   assert(message);
 
+  auto body = stun_message_builder_begin(transaction);
   stun_attribute_t const error_code = {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = error,
   };
+  auto const result = stun_message_builder_write(&body, &error_code);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
 
   // unsigned: signing an answer speaks with an established identity, and
   // a rejected request established none
   return stun_agent_error_response(agent, transaction, message,
-                                   (stun_const_view_t){}, 1, &error_code);
+                                   (stun_const_view_t){}, &body);
 }
 
 bool stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
@@ -143,16 +148,21 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
     return STUN_RESULT_INVALID;
   }
 
+  auto body = stun_message_builder_begin(transaction);
   stun_attribute_t const error_code = {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = error,
   };
+  auto result = stun_message_builder_write(&body, &error_code);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
 
   // unsigned: signing an answer speaks with an established identity, and
   // a rejected request established none
   if (outcome == STUN_AUTH_BAD_REQUEST) {
     return stun_agent_error_response(agent, transaction, message,
-                                     (stun_const_view_t){}, 1, &error_code);
+                                     (stun_const_view_t){}, &body);
   }
 
   // the challenge needs a nonce still good where it lands, and a server
@@ -167,29 +177,34 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
   stun_time_ms_t const expiry =
       server->lifetime > UINT64_MAX - now ? UINT64_MAX : now + server->lifetime;
 
-  // the challenge: what to authenticate under, and a fresh NONCE to do
-  // it with, good for the server's lifetime
   uint8_t nonce_bytes[STUN_AUTH_NONCE_SIZE];
-  auto const result = stun_auth_nonce_make(
+  result = stun_auth_nonce_make(
       server->secret, expiry, stun_agent_rng(agent),
       (stun_view_t){.size = sizeof(nonce_bytes), .data = nonce_bytes});
   if (result != STUN_RESULT_OK) {
     return result;
   }
 
-  stun_attribute_t const attributes[] = {
-      error_code,
-      {
-          .type = STUN_ATTRIBUTE_REALM,
-          .realm = server->realm,
-      },
-      {
-          .type = STUN_ATTRIBUTE_NONCE,
-          .nonce = {.size = sizeof(nonce_bytes), .data = nonce_bytes},
-      },
+  // the challenge: what to authenticate under, and a fresh NONCE to do
+  // it with, good for the server's lifetime
+  stun_attribute_t const realm = {
+      .type = STUN_ATTRIBUTE_REALM,
+      .realm = server->realm,
   };
+  result = stun_message_builder_write(&body, &realm);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
 
-  return stun_agent_error_response(
-      agent, transaction, message, (stun_const_view_t){},
-      sizeof(attributes) / sizeof(attributes[0]), attributes);
+  stun_attribute_t const nonce = {
+      .type = STUN_ATTRIBUTE_NONCE,
+      .nonce = {.size = sizeof(nonce_bytes), .data = nonce_bytes},
+  };
+  result = stun_message_builder_write(&body, &nonce);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return stun_agent_error_response(agent, transaction, message,
+                                   (stun_const_view_t){}, &body);
 }

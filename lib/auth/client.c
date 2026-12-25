@@ -199,8 +199,15 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
 
   if (client->realm_size == 0 || client->nonce_size == 0) {
     // nothing learned yet: bare, so the 401 has something to teach
+    auto body = stun_message_builder_begin(transaction);
+    auto const result =
+        stun_message_builder_write_all(&body, count, attributes);
+    if (result != STUN_RESULT_OK) {
+      return result;
+    }
+
     return stun_agent_request(agent, transaction, method, (stun_const_view_t){},
-                              count, attributes);
+                              &body);
   }
 
   stun_const_view_t const realm = {

@@ -11,6 +11,18 @@
 #include "nonce.h"
 #include "runner.h"
 
+// a body for a send through `transaction`, with `attributes` written
+static stun_message_builder_t body(stun_transaction_t *transaction,
+                                   size_t count,
+                                   stun_attribute_t const attributes[]) {
+  auto builder = stun_message_builder_begin(transaction);
+  for (size_t i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                      stun_message_builder_write(&builder, &attributes[i]));
+  }
+  return builder;
+}
+
 static stun_agent_t *client;
 static stun_agent_t *server;
 
@@ -133,10 +145,10 @@ static void send_request(stun_const_view_t key,
                          size_t count,
                          stun_attribute_t const attributes[]) {
   init(&request_transaction, request_bytes, sizeof(request_bytes));
+  auto const b1 = body(&request_transaction, count, attributes);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_request(client, &request_transaction,
-                                       STUN_METHOD_BINDING, key, count,
-                                       attributes));
+                                       STUN_METHOD_BINDING, key, &b1));
   send_to_wire(client, &request_transaction, request_wire, &request_size);
 }
 

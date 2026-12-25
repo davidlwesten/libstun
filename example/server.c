@@ -56,20 +56,26 @@ typedef struct app {
 // answer a request that passed its checks, signed with `key`
 static void
 answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
+  auto body = stun_message_builder_begin(&app->exchange.transaction);
   stun_result_t result;
+
   if (event->request.message.unknown.count > 0) {
-    stun_attribute_t const attrs[] = {
-        {
-            .type = STUN_ATTRIBUTE_ERROR_CODE,
-            .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
-        },
-        {
-            .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
-            .unknown_attributes = event->request.message.unknown,
-        },
+    stun_attribute_t const error_code = {
+        .type = STUN_ATTRIBUTE_ERROR_CODE,
+        .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
     };
-    result = stun_agent_error_response(app->agent, &app->exchange.transaction,
-                                       &event->request.message, key, 2, attrs);
+    stun_attribute_t const unknown_attributes = {
+        .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
+        .unknown_attributes = event->request.message.unknown,
+    };
+    result = stun_message_builder_write(&body, &error_code);
+    if (result == STUN_RESULT_OK) {
+      result = stun_message_builder_write(&body, &unknown_attributes);
+    }
+    if (result == STUN_RESULT_OK) {
+      result = stun_agent_error_response(app->agent, &app->exchange.transaction,
+                                         &event->request.message, key, &body);
+    }
   } else {
     stun_socket_address_t source = {
         .port = ntohs(app->exchange.peer.sin6_port),
@@ -82,9 +88,12 @@ answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
         .xor_mapped_address = stun_xor_address_encode(
             source, event->request.message.transaction_id),
     };
-    result = stun_agent_success_response(app->agent, &app->exchange.transaction,
-                                         &event->request.message, key, 1,
-                                         &attribute);
+    result = stun_message_builder_write(&body, &attribute);
+    if (result == STUN_RESULT_OK) {
+      result =
+          stun_agent_success_response(app->agent, &app->exchange.transaction,
+                                      &event->request.message, key, &body);
+    }
   }
 
   if (result != STUN_RESULT_OK) {
