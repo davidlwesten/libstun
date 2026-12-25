@@ -1,6 +1,7 @@
 #include <byo/stun/auth.h>
 
 #include "../agent.h"
+#include "../message.h"
 #include "internal.h"
 #include "nonce.h"
 
@@ -49,7 +50,7 @@ stun_result_t stun_auth_server_reject(stun_agent_t *agent,
   assert(transaction);
   assert(message);
 
-  auto body = stun_message_builder_begin(transaction);
+  auto body = stun_message_builder_reset(transaction->message);
   stun_attribute_t const error_code = {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = error,
@@ -148,7 +149,7 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
     return STUN_RESULT_INVALID;
   }
 
-  auto body = stun_message_builder_begin(transaction);
+  auto body = stun_message_builder_reset(transaction->message);
   stun_attribute_t const error_code = {
       .type = STUN_ATTRIBUTE_ERROR_CODE,
       .error_code = error,

@@ -50,14 +50,14 @@ peer_t server = {/* resolve the server's address into it */};
 
 stun_transaction_t transaction;
 uint8_t buffer[256];
-stun_transaction_init(&transaction,
-                      (stun_view_t){.size = sizeof(buffer), .data = buffer},
-                      &server);
+stun_message_builder_t body = stun_transaction_init(
+    &transaction, (stun_view_t){.size = sizeof(buffer), .data = buffer},
+    &server);
 
-// with the attributes to send, in order; none here
+// with the attributes to send, in order, each written with
+// stun_message_builder_write; none here
 stun_result_t const result = stun_agent_request(
-    agent, &transaction, STUN_METHOD_BINDING, (stun_const_view_t){}, 0,
-    nullptr);
+    agent, &transaction, STUN_METHOD_BINDING, (stun_const_view_t){}, &body);
 if (result != STUN_RESULT_OK) {
   // STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE or STUN_RESULT_CALLBACK
 }
@@ -136,13 +136,13 @@ case STUN_EVENT_REQUEST: {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
       .xor_mapped_address = {/* the client's address and port */},
   };
-  stun_transaction_init(&answer,
-                        (stun_view_t){.size = sizeof(answer_buffer),
-                                      .data = answer_buffer},
-                        &client);
+  stun_message_builder_t body = stun_transaction_init(
+      &answer, (stun_view_t){.size = sizeof(answer_buffer),
+                             .data = answer_buffer},
+      &client);
+  stun_message_builder_write(&body, &mapped);
   stun_result_t const answered = stun_agent_success_response(
-      agent, &answer, &event->request.message, (stun_const_view_t){}, 1,
-      &mapped);
+      agent, &answer, &event->request.message, (stun_const_view_t){}, &body);
   if (answered != STUN_RESULT_OK) {
     // STUN_RESULT_INVALID or STUN_RESULT_NO_SPACE
   }

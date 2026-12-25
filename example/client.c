@@ -126,8 +126,7 @@ static constexpr int MAX_RETRIES = 5;
 static stun_result_t long_term_send(long_term_t *long_term,
                                     stun_transaction_t *transaction,
                                     stun_agent_t *agent) {
-  stun_transaction_init(transaction, long_term->buffer, long_term);
-  auto body = stun_message_builder_begin(transaction);
+  auto body = stun_transaction_init(transaction, long_term->buffer, long_term);
   return stun_auth_long_term_client_request(
       &long_term->client, agent, transaction, STUN_METHOD_BINDING, &body);
 }
@@ -297,14 +296,12 @@ int main(int argc, char *argv[]) {
         .password = view_of(credentials.password),
     };
 
-    stun_transaction_init(&transaction, buffer, &client);
+    auto body = stun_transaction_init(&transaction, buffer, &client);
     app.on_response = short_term_response;
-    auto body = stun_message_builder_begin(&transaction);
     result = stun_auth_client_request(&client, agent, &transaction,
                                       STUN_METHOD_BINDING, &body);
   } else {
-    stun_transaction_init(&transaction, buffer, nullptr);
-    auto const body = stun_message_builder_begin(&transaction);
+    auto const body = stun_transaction_init(&transaction, buffer, nullptr);
     result = stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,
                                 (stun_const_view_t){}, &body);
   }

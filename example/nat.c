@@ -189,11 +189,11 @@ static int classify(int fd,
     probes[i].peer = endpoints[i].address;
     probes[i].peer_length = endpoints[i].length;
 
-    stun_transaction_init(&probes[i].transaction,
-                          (stun_view_t){.size = sizeof(probes[i].buffer),
-                                        .data = probes[i].buffer},
-                          &probes[i]);
-    auto const body = stun_message_builder_begin(&probes[i].transaction);
+    auto const body =
+        stun_transaction_init(&probes[i].transaction,
+                              (stun_view_t){.size = sizeof(probes[i].buffer),
+                                            .data = probes[i].buffer},
+                              &probes[i]);
     auto const result =
         stun_agent_request(agent, &probes[i].transaction, STUN_METHOD_BINDING,
                            (stun_const_view_t){}, &body);

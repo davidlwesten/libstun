@@ -57,12 +57,11 @@ static void drain_sends(sim_agent_server_t *server, stun_time_ms_t now) {
 static void answer_one(sim_agent_server_t *server, size_t index) {
   stun_message_t const *request = &server->kept_messages[index];
 
-  stun_transaction_init(&server->transactions[index],
-                        (stun_view_t){.size = SIM_AGENT_SERVER_BUFFER_SIZE,
-                                      .data = server->buffers[index]},
-                        nullptr);
-
-  auto body = stun_message_builder_begin(&server->transactions[index]);
+  auto body =
+      stun_transaction_init(&server->transactions[index],
+                            (stun_view_t){.size = SIM_AGENT_SERVER_BUFFER_SIZE,
+                                          .data = server->buffers[index]},
+                            nullptr);
 
   stun_attribute_t const attr = {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,

@@ -136,13 +136,7 @@ stun_message_parse(stun_const_view_t datagram,
   };
 }
 
-stun_message_builder_t
-stun_message_builder_begin(stun_transaction_t *transaction) {
-  assert(transaction);
-  assert(transaction->message.data);
-
-  auto buffer = transaction->message;
-
+stun_message_builder_t stun_message_builder_reset(stun_view_t buffer) {
   // the header's length field is 16 bits, so no more of the buffer can be used
   if (buffer.size > STUN_WIRE_MESSAGE_MAX_SIZE) {
     buffer.size = STUN_WIRE_MESSAGE_MAX_SIZE;

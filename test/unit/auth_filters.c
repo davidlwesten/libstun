@@ -15,7 +15,8 @@
 static stun_message_builder_t body(stun_transaction_t *transaction,
                                    size_t count,
                                    stun_attribute_t const attributes[]) {
-  auto builder = stun_message_builder_begin(transaction);
+  auto builder = stun_transaction_init(transaction, transaction->message,
+                                       transaction->ctx);
   for (size_t i = 0; i < count; ++i) {
     TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                       stun_message_builder_write(&builder, &attributes[i]));
@@ -357,7 +358,7 @@ static void test_client_empty_password_refused() {
   init(&client_transaction, client_bytes, sizeof(client_bytes));
 
   stun_auth_client_t const empty = {.username = USER, .password = EMPTY};
-  auto b11 = stun_message_builder_begin(&client_transaction);
+  auto b11 = body(&client_transaction, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_auth_client_request(&empty, client,
                                              &client_transaction,
@@ -617,7 +618,7 @@ static void test_client_and_server_one_agent() {
 
   // a request from the peer, on its own client filter
   init(&second_transaction, second_bytes, sizeof(second_bytes));
-  auto b14 = stun_message_builder_begin(&second_transaction);
+  auto b14 = body(&second_transaction, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_client_request(&second_client, server,
                                              &second_transaction,
@@ -687,7 +688,7 @@ static void test_client_request_limits() {
   // exactly enough without one
   stun_transaction_t bare;
   init(&bare, exact, sizeof(exact));
-  auto b16 = stun_message_builder_begin(&bare);
+  auto b16 = body(&bare, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_client_request(&user_client, client, &bare,
                                              STUN_METHOD_BINDING, &b16));
@@ -698,7 +699,7 @@ static void test_client_request_limits() {
   uint8_t roomy[128];
   stun_transaction_t broken;
   init(&broken, roomy, sizeof(roomy));
-  auto broken_body = stun_message_builder_begin(&broken);
+  auto broken_body = body(&broken, 0, nullptr);
   TEST_ASSERT_EQUAL(
       STUN_RESULT_INVALID,
       stun_message_builder_write(

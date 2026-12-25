@@ -394,26 +394,12 @@ typedef struct stun_transaction {
 } stun_transaction_t;
 
 /**
- * @brief Prepare a transaction for a send call
- *
- * Sets `message` to `buffer` and stores `ctx`, zeroing the rest. Call it
- * before every send call, never while the transaction is in flight, see
- * stun_transaction_t.
- *
- * @param[out] transaction The transaction to initialize
- * @param[in]  buffer      The space to build the message into
- * @param[in]  ctx         Stored in `ctx` for the caller
- */
-void stun_transaction_init(stun_transaction_t *transaction,
-                           stun_view_t buffer,
-                           void *ctx);
-
-/**
  * @brief A message body, being built in a transaction's buffer
  *
- * stun_message_builder_begin reserves the space for the 20-byte header the
- * send call writes, stun_message_builder_write appends attributes after it.
- * The send call adds the header, MESSAGE-INTEGRITY and FINGERPRINT.
+ * stun_transaction_init returns one, whose space starts after the room left
+ * for the 20-byte header the send call writes.
+ * stun_message_builder_write appends attributes after it, and the send call
+ * writes the header and adds MESSAGE-INTEGRITY and FINGERPRINT.
  */
 typedef struct stun_message_builder {
   /// The buffer, capped at the largest message
@@ -423,15 +409,20 @@ typedef struct stun_message_builder {
 } stun_message_builder_t;
 
 /**
- * @brief Start a message body in a transaction's buffer
+ * @brief Prepare a transaction for its next message
  *
- * The body is built in the buffer the finished message goes into, see
- * stun_transaction_t for how it is lent.
+ * Sets `message` to `buffer` and stores `ctx`, zeroing the rest, and returns
+ * the body for the message about to be sent through `transaction`. A send
+ * call takes the body returned for that transaction. Never call it while the
+ * transaction is in flight, see stun_transaction_t.
  *
- * @param[in] transaction The initialized transaction whose buffer to use
+ * @param[out] transaction The transaction to initialize
+ * @param[in]  buffer      The space to build the message into
+ * @param[in]  ctx         Stored in `ctx` for the caller
  */
-stun_message_builder_t
-stun_message_builder_begin(stun_transaction_t *transaction);
+stun_message_builder_t stun_transaction_init(stun_transaction_t *transaction,
+                                             stun_view_t buffer,
+                                             void *ctx);
 
 /**
  * @brief Append an attribute to a message body
@@ -460,8 +451,8 @@ stun_message_builder_write(stun_message_builder_t *builder,
 /**
  * @brief Send a request whose body the caller built
  *
- * The body was begun from this transaction, and the request's header goes
- * over its reserved space with a new random transaction ID. The next poll
+ * The request's header goes over the body's reserved space with a new random
+ * transaction ID. The next poll
  * gives its first SEND, and it's retransmitted until a RESPONSE ends it, or
  * a FAILURE 39.5 s after the first SEND.
  *
@@ -470,11 +461,12 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * as it is.
  *
  * @param[in]     agent         The agent to send through
- * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     method        The request's method
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     body          The body, begun from `transaction`
+ * @param[in]     body          The body stun_transaction_init returned for
+ *                              `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `method` doesn't fit in 12 bits
@@ -496,11 +488,12 @@ stun_agent_request(stun_agent_t *agent,
  * it isn't sent.
  *
  * @param[in]     agent         The agent to send through
- * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     method        The indication's method
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     body          The body, begun from `transaction`
+ * @param[in]     body          The body stun_transaction_init returned for
+ *                              `transaction`
  *
  * @returns As stun_agent_request
  */
@@ -524,11 +517,12 @@ stun_agent_indication(stun_agent_t *agent,
  * stun_agent_request.
  *
  * @param[in]     agent         The agent to send through
- * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     request       The received request to answer
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     body          The body, begun from `transaction`
+ * @param[in]     body          The body stun_transaction_init returned for
+ *                              `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `request`'s method doesn't fit in 12 bits,
@@ -549,11 +543,12 @@ stun_agent_success_response(stun_agent_t *agent,
  * As stun_agent_success_response, with an error response instead.
  *
  * @param[in]     agent         The agent to send through
- * @param[in,out] transaction   An initialized transaction that isn't in flight
+ * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     request       The received request to answer
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
- * @param[in]     body          The body, begun from `transaction`
+ * @param[in]     body          The body stun_transaction_init returned for
+ *                              `transaction`
  *
  * @returns As stun_agent_success_response
  */

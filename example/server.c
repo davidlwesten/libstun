@@ -32,6 +32,8 @@ typedef void (*request_handler)(stun_event_t const *event, app_t *app);
 typedef struct exchange {
   struct sockaddr_in6 peer;
   stun_transaction_t transaction;
+  /// the body of the answer, from stun_transaction_init
+  stun_message_builder_t body;
   uint8_t buffer[256];
 } exchange_t;
 
@@ -56,7 +58,7 @@ typedef struct app {
 // answer a request that passed its checks, signed with `key`
 static void
 answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
-  auto body = stun_message_builder_begin(&app->exchange.transaction);
+  auto body = app->exchange.body;
   stun_result_t result;
 
   if (event->request.message.unknown.count > 0) {
@@ -176,10 +178,11 @@ static void handle_event(stun_event_t const *event, app_t *app) {
       break;
     }
 
-    stun_transaction_init(&app->exchange.transaction,
-                          (stun_view_t){.size = sizeof(app->exchange.buffer),
-                                        .data = app->exchange.buffer},
-                          nullptr);
+    app->exchange.body = stun_transaction_init(
+        &app->exchange.transaction,
+        (stun_view_t){.size = sizeof(app->exchange.buffer),
+                      .data = app->exchange.buffer},
+        nullptr);
     app->on_request(event, app);
     break;
   }

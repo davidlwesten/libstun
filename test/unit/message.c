@@ -32,10 +32,8 @@ static stun_message_builder_t begin(void *buffer,
                                     stun_class_t message_class,
                                     stun_method_type_t method) {
   stun_transaction_t transaction;
-  stun_transaction_init(&transaction,
-                        (stun_view_t){.size = size, .data = buffer}, nullptr);
-
-  auto builder = stun_message_builder_begin(&transaction);
+  auto builder = stun_transaction_init(
+      &transaction, (stun_view_t){.size = size, .data = buffer}, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_header(&builder, message_class, method,
                                                 &transaction_id));

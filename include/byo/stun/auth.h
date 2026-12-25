@@ -61,9 +61,10 @@ typedef struct stun_auth_client {
  *
  * @param[in]     client      The credential to send and sign with
  * @param[in]     agent       The agent to send through
- * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in,out] transaction A transaction that isn't in flight
  * @param[in]     method      The request's method
- * @param[in,out] body        The body, begun from `transaction`
+ * @param[in,out] body        The body stun_transaction_init returned for
+ *                            `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: the password is empty, which could sign
@@ -183,7 +184,7 @@ stun_auth_request_check(stun_message_t message,
  * nothing else.
  *
  * @param[in]     agent       The agent the request came in on
- * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in,out] transaction A transaction that isn't in flight
  * @param[in]     message     The request to answer, from its event
  * @param[in]     error       The ERROR-CODE to answer with
  *
@@ -293,7 +294,7 @@ stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
  *
  * @param[in]     server      The long-term server the request came in on
  * @param[in]     agent       The agent the request came in on
- * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in,out] transaction A transaction that isn't in flight
  * @param[in]     message     The request to answer, from its event
  * @param[in]     outcome     The check's verdict, other than ACCEPTED
  * @param[in]     now         The current time, the agent's clock, for the
@@ -353,14 +354,14 @@ typedef struct stun_auth_long_term_client {
  * own: a server processes only the first copy of a repeated attribute,
  * so it would use the body's and the request would fail its check.
  *
- * To retry, re-initialize the transaction and begin a new body with the
- * same attributes.
+ * To retry, call stun_transaction_init again and write the same attributes.
  *
  * @param[in]     client      The credentials and what's been learned
  * @param[in]     agent       The agent to send through
- * @param[in,out] transaction An initialized transaction that isn't in flight
+ * @param[in,out] transaction A transaction that isn't in flight
  * @param[in]     method      The request's method
- * @param[in,out] body        The body, begun from `transaction`
+ * @param[in,out] body        The body stun_transaction_init returned for
+ *                            `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: the password is empty, which could sign

@@ -62,8 +62,17 @@ bool stun_message_read_header(
 static constexpr uint16_t STUN_MESSAGE_METHOD_MAX = 0xFFF;
 
 /**
+ * @brief The body of a fresh message in `buffer`, as stun_transaction_init
+ *        returns it
+ *
+ * The buffer is capped at the largest message and zeroed, and the space for
+ * the header a send call writes is reserved.
+ */
+stun_message_builder_t stun_message_builder_reset(stun_view_t buffer);
+
+/**
  * @brief Write the header of the message whose body `builder` holds,
- *        over the space stun_message_builder_begin left
+ *        over the space stun_message_builder_reset left
  *
  * Its length starts at 0: stun_message_builder_end sets it once the message
  * is complete.

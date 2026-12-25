@@ -76,7 +76,8 @@ static stun_transaction_t *init_transaction() {
 static stun_message_builder_t body(stun_transaction_t *transaction,
                                    size_t count,
                                    stun_attribute_t const attributes[]) {
-  auto builder = stun_message_builder_begin(transaction);
+  auto builder = stun_transaction_init(transaction, transaction->message,
+                                       transaction->ctx);
   for (size_t i = 0; i < count; ++i) {
     TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                       stun_message_builder_write(&builder, &attributes[i]));
@@ -1286,7 +1287,7 @@ static void test_answer_no_space_then_retry() {
                                               (stun_const_view_t){}, &b22);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, r1);
 
-  // retried without it on the same transaction, no reinit
+  // retried without it on the same transaction
   auto const b23 = body(t, 0, nullptr);
   auto const r2 = stun_agent_success_response(agent, t, &request,
                                               (stun_const_view_t){}, &b23);
@@ -1307,7 +1308,7 @@ static void test_answer_unsupported_attribute_then_retry() {
   stun_transaction_t *const t = init_transaction();
   stun_attribute_t const bad_attr = {.type = STUN_ATTRIBUTE_FINGERPRINT,
                                      .fingerprint = 0};
-  auto b24 = stun_message_builder_begin(t);
+  auto b24 = body(t, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&b24, &bad_attr));
 
@@ -1481,7 +1482,7 @@ static void test_agent_indication_rejects() {
 
   // an attribute the agent can't build
   stun_transaction_t *const t2 = init_transaction();
-  auto b31 = stun_message_builder_begin(t2);
+  auto b31 = body(t2, 0, nullptr);
   stun_attribute_t const fingerprint = {
       .type = STUN_ATTRIBUTE_FINGERPRINT,
       .fingerprint = 0,

@@ -15,7 +15,8 @@
 static stun_message_builder_t body(stun_transaction_t *transaction,
                                    size_t count,
                                    stun_attribute_t const attributes[]) {
-  auto builder = stun_message_builder_begin(transaction);
+  auto builder = stun_transaction_init(transaction, transaction->message,
+                                       transaction->ctx);
   for (size_t i = 0; i < count; ++i) {
     TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                       stun_message_builder_write(&builder, &attributes[i]));

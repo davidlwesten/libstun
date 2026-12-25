@@ -19,14 +19,15 @@ struct stun_agent {
   stun_transaction_t *transactions;
 };
 
-void stun_transaction_init(stun_transaction_t *transaction,
-                           stun_view_t buffer,
-                           void *ctx) {
+stun_message_builder_t stun_transaction_init(stun_transaction_t *transaction,
+                                             stun_view_t buffer,
+                                             void *ctx) {
   assert(transaction);
   *transaction = (stun_transaction_t){
       .ctx = ctx,
       .message = buffer,
   };
+  return stun_message_builder_reset(buffer);
 }
 
 static void *default_alloc(void * /*ctx*/, size_t size) { return malloc(size); }

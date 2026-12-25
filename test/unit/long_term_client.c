@@ -15,7 +15,8 @@
 static stun_message_builder_t body(stun_transaction_t *transaction,
                                    size_t count,
                                    stun_attribute_t const attributes[]) {
-  auto builder = stun_message_builder_begin(transaction);
+  auto builder = stun_transaction_init(transaction, transaction->message,
+                                       transaction->ctx);
   for (size_t i = 0; i < count; ++i) {
     TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                       stun_message_builder_write(&builder, &attributes[i]));
@@ -201,7 +202,7 @@ static void server_succeed() {
 static void learn(stun_auth_long_term_client_t *client,
                   stun_transaction_t *transaction) {
   init(transaction, first_bytes, sizeof(first_bytes));
-  auto b10 = stun_message_builder_begin(transaction);
+  auto b10 = body(transaction, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         client, client_agent, transaction,
                                         STUN_METHOD_BINDING, &b10));
@@ -319,7 +320,7 @@ static void test_long_term_challenge_unchanged() {
   // the signed request goes out, and comes back refused by a server
   // repeating its challenge verbatim: same realm, same nonce
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b13 = stun_message_builder_begin(&second);
+  auto b13 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b13));
@@ -370,7 +371,7 @@ static void test_long_term_no_space() {
   client.realm.size = 4;
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b14 = stun_message_builder_begin(&first);
+  auto b14 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b14));
@@ -406,7 +407,7 @@ static void test_long_term_two_in_flight() {
   size_t first_answer_size;
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b15 = stun_message_builder_begin(&first);
+  auto b15 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b15));
@@ -437,7 +438,7 @@ static void test_long_term_two_in_flight() {
   send_to_wire(server_agent, &answer, first_answer, &first_answer_size);
 
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b16 = stun_message_builder_begin(&second);
+  auto b16 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b16));
@@ -472,7 +473,7 @@ static void test_long_term_unsigned_answer() {
   stun_auth_long_term_client_t client = make_client();
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b17 = stun_message_builder_begin(&first);
+  auto b17 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b17));
@@ -499,7 +500,7 @@ static void test_long_term_bad_request() {
   // a 400 to the signed request: the server calls it malformed, and a
   // retry of a well-formed request changes nothing
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b18 = stun_message_builder_begin(&second);
+  auto b18 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b18));
@@ -527,7 +528,7 @@ static void test_long_term_two_bare_in_flight() {
   stun_auth_long_term_client_t client = make_client();
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b19 = stun_message_builder_begin(&first);
+  auto b19 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b19));
@@ -542,7 +543,7 @@ static void test_long_term_two_bare_in_flight() {
   uint8_t second_wire[512];
   size_t second_size;
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b20 = stun_message_builder_begin(&second);
+  auto b20 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b20));
@@ -589,7 +590,7 @@ static void test_long_term_wrong_password() {
   client.password = WRONG;
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b21 = stun_message_builder_begin(&first);
+  auto b21 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b21));
@@ -604,7 +605,7 @@ static void test_long_term_wrong_password() {
                         challenge.response.attributes));
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b22 = stun_message_builder_begin(&first);
+  auto b22 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b22));
@@ -656,7 +657,7 @@ static void test_long_term_empty_challenge() {
   };
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b23 = stun_message_builder_begin(&first);
+  auto b23 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b23));
@@ -695,7 +696,7 @@ static void test_long_term_empty_challenge() {
   };
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b24 = stun_message_builder_begin(&first);
+  auto b24 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &first,
                                         STUN_METHOD_BINDING, &b24));
@@ -728,7 +729,7 @@ static void test_long_term_new_realm() {
   // the signed request meets a 401 under another realm: what the request
   // authenticates under changed, which is news enough for a retry
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b25 = stun_message_builder_begin(&second);
+  auto b25 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b25));
@@ -776,7 +777,7 @@ static void test_long_term_empty_password() {
   client.password = EMPTY;
 
   init(&first, first_bytes, sizeof(first_bytes));
-  auto b26 = stun_message_builder_begin(&first);
+  auto b26 = body(&first, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID, stun_auth_long_term_client_request(
                                              &client, client_agent, &first,
                                              STUN_METHOD_BINDING, &b26));
@@ -796,7 +797,7 @@ static void test_long_term_stale_repeat() {
   // one that was just sent: answering again with it would earn the same
   // refusal, forever, so this is the end rather than a retry
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b27 = stun_message_builder_begin(&second);
+  auto b27 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b27));
@@ -837,7 +838,7 @@ static void test_long_term_stale_repeat() {
   memcpy(old_nonce, nonce_buf, sizeof(old_nonce));
 
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b28 = stun_message_builder_begin(&second);
+  auto b28 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b28));
@@ -885,7 +886,7 @@ static void test_long_term_answer_walked_iterator() {
   learn(&client, &first);
 
   init(&second, second_bytes, sizeof(second_bytes));
-  auto b29 = stun_message_builder_begin(&second);
+  auto b29 = body(&second, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
                                         &client, client_agent, &second,
                                         STUN_METHOD_BINDING, &b29));

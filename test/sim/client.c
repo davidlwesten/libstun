@@ -60,7 +60,8 @@ stun_result_t sim_client_request(sim_client_t *client,
     return STUN_RESULT_INVALID;
   }
 
-  auto const body = stun_message_builder_begin(transaction);
+  auto const body = stun_transaction_init(transaction, transaction->message,
+                                          transaction->ctx);
   auto const result =
       stun_agent_request(client->agent, transaction, STUN_METHOD_BINDING,
                          (stun_const_view_t){}, &body);
@@ -82,7 +83,8 @@ stun_result_t sim_client_indication(sim_client_t *client,
     return STUN_RESULT_INVALID;
   }
 
-  auto const body = stun_message_builder_begin(transaction);
+  auto const body = stun_transaction_init(transaction, transaction->message,
+                                          transaction->ctx);
   auto const result =
       stun_agent_indication(client->agent, transaction, STUN_METHOD_BINDING,
                             (stun_const_view_t){}, &body);
