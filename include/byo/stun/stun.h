@@ -147,7 +147,6 @@ typedef struct stun_attribute {
     /// Comprehension-required types the agent answering 420 didn't
     /// understand; a longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX
     stun_unknown_attributes_t unknown_attributes;
-    /// As on the wire: the CRC-32 of the message before it
     uint32_t fingerprint;
     /// The HMAC and the covered portion of the message
     stun_message_integrity_t message_integrity;
@@ -224,23 +223,19 @@ typedef struct stun_message {
   stun_class_t message_class;
   stun_method_type_t method;
   stun_transaction_id_t transaction_id;
-  /// Bit `1u << type` set for each stun_attribute_type_t the iterator yields,
-  /// STUN_ATTRIBUTE_UNKNOWN included for any unknown type. Attributes the
-  /// reader skips, anything after MESSAGE-INTEGRITY other than FINGERPRINT,
-  /// don't count. Parsing fills it; a message built by the application or the
-  /// agent leaves it zero.
+  /// The types the iterator yields, read with stun_message_has
   uint32_t present;
   /// The comprehension-required unknown wire types, each once, in order of
   /// first appearance, keeping the first STUN_UNKNOWN_ATTRIBUTES_MAX: what a
-  /// 420 answer lists. Same skip rule as `present`. Zero unless parsed.
+  /// 420 answer lists. Same rule as stun_message_has.
   stun_unknown_attributes_t unknown;
 } stun_message_t;
 
 /** @brief Whether a message has an attribute of `type`
  *
- * Only what the iterator yields counts, so an attribute skipped after
- * MESSAGE-INTEGRITY isn't there. A message that wasn't parsed has no
- * attributes at all.
+ * Only what the iterator yields counts, STUN_ATTRIBUTE_UNKNOWN for any
+ * unknown type, so an attribute after MESSAGE-INTEGRITY other than
+ * FINGERPRINT isn't there. A message that wasn't parsed has no attributes.
  */
 static inline bool stun_message_has(stun_message_t const *message,
                                     stun_attribute_type_t type) {
@@ -255,9 +250,7 @@ typedef struct stun_allocator {
 
 typedef struct stun_rng {
   /// Fills `data` with random bytes, or returns false if it can't. They have
-  /// to be cryptographically secure, e.g. from getrandom or arc4random_buf:
-  /// they make up the transaction IDs, which keep others from forging
-  /// responses.
+  /// to be cryptographically secure, e.g. from getrandom or arc4random_buf.
   bool (*fill)(void *ctx, size_t size, uint8_t data[]);
   void *ctx;
 } stun_rng_t;
@@ -298,10 +291,6 @@ typedef struct stun_agent stun_agent_t;
 /**
  * @brief Create a STUN agent
  *
- * The agent sends the application's messages, handles the responses to its
- * requests, and passes on the requests and indications it receives. The
- * application answers the requests.
- *
  * `config.rng` is required. If `config.allocator` is left zeroed, malloc and
  * free are used.
  *
@@ -319,29 +308,19 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
  */
 void stun_agent_end(stun_agent_t *agent);
 
-/**
- * @brief When to send a request again
- *
- * Starts zeroed, with the first transmission due right away. After that the
- * agent waits 500 ms, doubling every time, and gives up 8 s after the seventh,
- * 39.5 s after the first.
- */
+/** @brief The agent's, part of stun_transaction_t */
 typedef struct stun_retransmit {
-  /// Transmissions so far
   uint32_t count;
-  /// The next transmission, or when to give up after the last one
   stun_time_ms_t next;
 } stun_retransmit_t;
 
-/** @brief How a transaction's message is sent */
+/** @brief The agent's, part of stun_transaction_t */
 typedef enum stun_transport_kind {
-  /// Sent again on a stun_retransmit_t schedule until something ends it
   STUN_TRANSPORT_RELIABLE,
-  /// Sent once
   STUN_TRANSPORT_ONCE,
 } stun_transport_kind_t;
 
-/** @brief When a transaction's message goes out */
+/** @brief The agent's, part of stun_transaction_t */
 typedef struct stun_transport {
   stun_transport_kind_t kind;
   stun_retransmit_t schedule;
@@ -362,10 +341,9 @@ typedef struct stun_transport {
  *
  * While it's in flight, the transaction must stay where it is, since the agent
  * links to it by address, and only `ctx` may be changed. Changing the buffer's
- * bytes gives an unspecified outcome, though nothing outside `message` is ever
- * read or sent; changing any other member is undefined, and so is lending the
- * transaction to a second agent. One buffer can't be bound to two transactions
- * in flight at the same time.
+ * bytes gives an unspecified outcome; changing any other member is undefined,
+ * and so is lending the transaction to a second agent. One buffer can't be
+ * bound to two transactions in flight at the same time.
  *
  * Once out of flight, `message` and its bytes stay as the agent left them, so
  * a send still in progress (e.g. on another thread) can finish. The caller
@@ -380,8 +358,9 @@ typedef struct stun_transaction {
   /// The caller's own. The agent never reads or writes it, and the caller may
   /// change it at any time.
   void *ctx;
-  /// Links the transactions in flight, used by the agent
+  /// The agent's
   struct stun_transaction *next;
+  /// The agent's
   stun_transport_t transport;
   /// The buffer after stun_transaction_init, the built message after a
   /// successful send call. The caller may read it; only stun_transaction_init
@@ -408,8 +387,8 @@ void stun_transaction_init(stun_transaction_t *transaction,
  * @brief Send a request
  *
  * Builds the request with a new random transaction ID. The next poll gives its
- * first SEND, and it's retransmitted until a RESPONSE or FAILURE ends it, see
- * stun_retransmit_t. Requests don't wait for each other.
+ * first SEND, and it's retransmitted until a RESPONSE ends it, or a FAILURE
+ * 39.5 s after the first SEND.
  *
  * The attributes are sent in the order given and only read during the call,
  * and none may point into the transaction's buffer, since building copies them
@@ -536,9 +515,8 @@ void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction);
 /**
  * @brief Put a request that a RESPONSE ended back in flight
  *
- * The receive unlinks the transaction its response matched; this lands it
- * back where it was: same message, transaction ID and schedule, so
- * retransmission carries on and a later answer matches it again.
+ * It keeps its message, transaction ID and schedule, so retransmission
+ * carries on and a later answer matches it again.
  *
  * Only for a transaction whose RESPONSE was the last event it gave, before
  * it is stun_transaction_init'd again or used for anything else. The agent
@@ -620,8 +598,7 @@ typedef struct stun_optional_event {
  * @brief Advance the agent and get the next event
  *
  * Returns STUN_EVENT_SEND, or STUN_EVENT_FAILURE for a request nobody answered.
- * Due messages come in the order of their send calls, whether they're going
- * out for the first time or again. Call this until it returns nothing whenever
+ * Call this until it returns nothing whenever
  * something happens: a send call, a datagram or the deadline passing. Then wait
  * until stun_agent_deadline or the next datagram.
  *
@@ -638,10 +615,9 @@ STUN_NODISCARD stun_optional_event_t stun_agent_poll(stun_agent_t *agent,
  *
  * Gives STUN_EVENT_REQUEST or STUN_EVENT_INDICATION for a valid request or
  * indication, and STUN_EVENT_RESPONSE for an answer to a request in flight.
- * A broken message is ignored whatever its class: one that doesn't frame, whose
- * FINGERPRINT doesn't match, or with a known attribute that doesn't parse. So
- * is an answer to no request in flight. Answers are matched by transaction ID
- * and method, whatever their source, and the first one ends the request.
+ * A broken message is ignored, and so is an answer to no request in flight.
+ * Answers are matched by transaction ID and method, whatever their source, and
+ * the first one ends the request.
  *
  * May be called at any time, any number of times between polls. Receive every
  * datagram that's waiting before polling, so that an answer already there
@@ -676,8 +652,6 @@ stun_agent_deadline(stun_agent_t const *agent);
 
 /**
  * @brief Check a MESSAGE-INTEGRITY attribute's HMAC against the key
- *
- * The comparison takes the same time wherever the HMACs differ.
  *
  * @param[in] integrity The attribute, as received
  * @param[in] key       The key the sender used
