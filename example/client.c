@@ -224,6 +224,93 @@ static void usage(char const *program) {
           "       realm, and a challenge naming another fails\n");
 }
 
+// drive the agent until the exchange the mode started ends
+static state_t run(app_t *app) {
+  while (app->state == WAITING) {
+    static uint8_t data[1500];
+    size_t size;
+    if (wait_readable(app->socket, stun_agent_deadline(app->agent)) &&
+        read_datagram(app->socket, sizeof(data), data, &size)) {
+      auto const event = stun_agent_receive(
+          app->agent, (stun_const_view_t){.size = size, .data = data});
+      if (event.has_value) {
+        handle_event(&event.value, app);
+      }
+    }
+
+    stun_optional_event_t event;
+    while ((event = stun_agent_poll(app->agent, now())).has_value) {
+      handle_event(&event.value, app);
+    }
+  }
+
+  return app->state;
+}
+
+// run the exchange the first request started, or report why it didn't
+static state_t start(app_t *app, stun_result_t result) {
+  if (result != STUN_RESULT_OK) {
+    fprintf(stderr, "request: %s\n", result_name(result));
+    return FAILED;
+  }
+
+  return run(app);
+}
+
+static state_t
+plain_mode(app_t *app, stun_transaction_t *transaction, stun_view_t buffer) {
+  auto const body = stun_transaction_init(transaction, buffer, nullptr);
+  app->on_response = plain_response;
+  return start(app,
+               stun_agent_request(app->agent, transaction, STUN_METHOD_BINDING,
+                                  (stun_const_view_t){}, &body));
+}
+
+static state_t short_term_mode(app_t *app,
+                               credentials_t const *credentials,
+                               stun_transaction_t *transaction,
+                               stun_view_t buffer) {
+  stun_auth_short_term_client_t client = {
+      .username = view_of(credentials->user),
+      .password = view_of(credentials->password),
+  };
+
+  auto body = stun_transaction_init(transaction, buffer, &client);
+  app->on_response = short_term_response;
+  return start(
+      app, stun_auth_short_term_client_request(&client, app->agent, transaction,
+                                               STUN_METHOD_BINDING, &body));
+}
+
+static state_t long_term_mode(app_t *app,
+                              credentials_t const *credentials,
+                              stun_transaction_t *transaction,
+                              stun_view_t buffer) {
+  long_term_t long_term = {
+      .client =
+          {
+              .username = view_of(credentials->user),
+              .password = view_of(credentials->password),
+              .realm_buffer =
+                  {
+                      .size = sizeof(long_term.realm_storage),
+                      .data = long_term.realm_storage,
+                  },
+              .nonce_buffer =
+                  {
+                      .size = sizeof(long_term.nonce_storage),
+                      .data = long_term.nonce_storage,
+                  },
+          },
+      .expected_realm = view_of(credentials->realm),
+      .buffer = buffer,
+  };
+
+  // the first request goes out bare: the 401 says what to sign under
+  app->on_response = long_term_response;
+  return start(app, long_term_send(&long_term, transaction, app->agent));
+}
+
 int main(int argc, char *argv[]) {
   credentials_t credentials;
   if (!parse_credentials(argc, argv, &credentials) || argc - optind != 1) {
@@ -261,74 +348,18 @@ int main(int argc, char *argv[]) {
       .socket = fd,
       .state = WAITING,
       .agent = agent,
-      .on_response = plain_response,
   };
 
-  stun_auth_short_term_client_t client = {};
-  long_term_t long_term = {};
-  stun_result_t result;
-
+  state_t state;
   if (credentials.realm != nullptr) {
-    long_term = (long_term_t){
-        .client =
-            {
-                .username = view_of(credentials.user),
-                .password = view_of(credentials.password),
-                .realm_buffer =
-                    {
-                        .size = sizeof(long_term.realm_storage),
-                        .data = long_term.realm_storage,
-                    },
-                .nonce_buffer = {.size = sizeof(long_term.nonce_storage),
-                                 .data = long_term.nonce_storage},
-            },
-        .expected_realm = view_of(credentials.realm),
-        .buffer = buffer,
-    };
-
-    // the first request goes out bare: the 401 says what to sign under
-    app.on_response = long_term_response;
-    result = long_term_send(&long_term, &transaction, agent);
+    state = long_term_mode(&app, &credentials, &transaction, buffer);
   } else if (credentials.password != nullptr) {
-    client = (stun_auth_short_term_client_t){
-        .username = view_of(credentials.user),
-        .password = view_of(credentials.password),
-    };
-
-    auto body = stun_transaction_init(&transaction, buffer, &client);
-    app.on_response = short_term_response;
-    result = stun_auth_short_term_client_request(&client, agent, &transaction,
-                                                 STUN_METHOD_BINDING, &body);
+    state = short_term_mode(&app, &credentials, &transaction, buffer);
   } else {
-    auto const body = stun_transaction_init(&transaction, buffer, nullptr);
-    result = stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,
-                                (stun_const_view_t){}, &body);
-  }
-
-  if (result != STUN_RESULT_OK) {
-    fprintf(stderr, "request: %s\n", result_name(result));
-    return EXIT_FAILURE;
-  }
-
-  while (app.state == WAITING) {
-    static uint8_t data[1500];
-    size_t size;
-    if (wait_readable(fd, stun_agent_deadline(agent)) &&
-        read_datagram(fd, sizeof(data), data, &size)) {
-      auto const event = stun_agent_receive(
-          agent, (stun_const_view_t){.size = size, .data = data});
-      if (event.has_value) {
-        handle_event(&event.value, &app);
-      }
-    }
-
-    stun_optional_event_t event;
-    while ((event = stun_agent_poll(agent, now())).has_value) {
-      handle_event(&event.value, &app);
-    }
+    state = plain_mode(&app, &transaction, buffer);
   }
 
   stun_agent_end(agent);
   close(fd);
-  return app.state == SUCCEEDED ? EXIT_SUCCESS : EXIT_FAILURE;
+  return state == SUCCEEDED ? EXIT_SUCCESS : EXIT_FAILURE;
 }
