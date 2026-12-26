@@ -227,7 +227,7 @@ static void usage(char const *program) {
 // drive the agent until the exchange the mode started ends
 static state_t run(app_t *app) {
   while (app->state == WAITING) {
-    static uint8_t data[1500];
+    static uint8_t data[MAX_DATAGRAM_SIZE];
     size_t size;
     if (wait_readable(app->socket, stun_agent_deadline(app->agent)) &&
         read_datagram(app->socket, sizeof(data), data, &size)) {

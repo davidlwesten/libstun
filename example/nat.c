@@ -206,7 +206,7 @@ static int classify(int fd,
   }
 
   while (probes[0].running || probes[1].running) {
-    static uint8_t data[1500];
+    static uint8_t data[MAX_DATAGRAM_SIZE];
     size_t size;
     if (wait_readable(fd, stun_agent_deadline(agent)) &&
         read_datagram(fd, sizeof(data), data, &size)) {

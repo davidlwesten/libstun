@@ -319,7 +319,7 @@ int main(int argc, char *argv[]) {
     };
   }
 
-  static uint8_t data[1500];
+  static uint8_t data[MAX_DATAGRAM_SIZE];
   while (true) {
     socklen_t peer_length = sizeof(app.exchange.peer);
     ssize_t const size =

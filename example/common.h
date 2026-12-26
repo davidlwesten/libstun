@@ -7,6 +7,11 @@
 #include <stdint.h>
 #include <sys/socket.h>
 
+// The largest datagram the examples read, an Ethernet MTU's worth: more
+// than they send, since what arrives isn't theirs to size. A longer one
+// is cut short and fails to parse
+static constexpr size_t MAX_DATAGRAM_SIZE = 1500;
+
 // Monotonic milliseconds, the clock the agent runs on
 stun_time_ms_t now(void);
 
