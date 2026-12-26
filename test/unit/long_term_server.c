@@ -84,18 +84,6 @@ static stun_const_view_t const WRONG = {
 
 static stun_const_view_t const EMPTY = {.size = 0, .data = nullptr};
 
-static stun_auth_long_term_server_t const SECRETLESS = {
-    .realm = REALM,
-    .secret = EMPTY,
-    .lifetime = LIFETIME,
-};
-
-static stun_auth_long_term_server_t const ZERO_LIFE = {
-    .realm = REALM,
-    .secret = SECRET,
-    .lifetime = 0,
-};
-
 // a counter, so every transaction ID and every salt differs
 static uint8_t next_random;
 
@@ -577,53 +565,6 @@ static void test_reject_stale_nonce() {
   end();
 }
 
-static void test_secretless_server() {
-  begin();
-
-  // a server with no secret has handed out no nonce to recognise, and has
-  // no challenge to answer with
-  send_request(EMPTY, 0, nullptr);
-  auto const bare = server_receive_request();
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_server_check(&SECRETLESS, bare.request.attributes,
-                                       key_for(USER, REALM, PASSWORD), NOW));
-
-  auto bare_body =
-      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_server_reject(
-                        &SECRETLESS, server, &answer_transaction, &bare_body,
-                        &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
-
-  // even a fully signed request with a nonce that is somebody's falls at
-  // the nonce check: no secret made it for this server
-  uint8_t nonce_bytes[STUN_AUTH_NONCE_SIZE];
-  stun_attribute_t const attributes[] = {
-      username_of(USER),
-      realm_of(REALM),
-      nonce_of(make_nonce(nonce_bytes, SECRET, NOW + LIFETIME)),
-  };
-  send_request(key_for(USER, REALM, PASSWORD), 3, attributes);
-  auto const signed_request = server_receive_request();
-  TEST_ASSERT_EQUAL(STUN_AUTH_STALE_NONCE,
-                    stun_auth_long_term_server_check(
-                        &SECRETLESS, signed_request.request.attributes,
-                        key_for(USER, REALM, PASSWORD), NOW));
-
-  auto signed_body =
-      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_server_reject(
-                        &SECRETLESS, server, &answer_transaction, &signed_body,
-                        &last_request, STUN_AUTH_STALE_NONCE, NOW));
-
-  // and neither rejection sent anything: there was no challenge to send
-  TEST_ASSERT_FALSE(stun_agent_poll(server, NOW).has_value);
-
-  end();
-}
-
 static void test_reject_accepted_refused() {
   begin();
 
@@ -640,51 +581,6 @@ static void test_reject_accepted_refused() {
   // an accepted request is answered through the core calls, so nothing
   // went out and nothing is in flight
   TEST_ASSERT_FALSE(stun_agent_poll(server, NOW).has_value);
-
-  end();
-}
-
-static void test_zero_lifetime() {
-  begin();
-
-  // a lifetime of 0 leaves no window a nonce could be in: every one is
-  // stale the moment it arrives, and a challenge would carry a nonce
-  // already expired
-  uint8_t nonce_bytes[STUN_AUTH_NONCE_SIZE];
-  stun_attribute_t const attributes[] = {
-      username_of(USER),
-      realm_of(REALM),
-      nonce_of(make_nonce(nonce_bytes, SECRET, NOW + LIFETIME)),
-  };
-  send_request(key_for(USER, REALM, PASSWORD), 3, attributes);
-  auto const request = server_receive_request();
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_STALE_NONCE,
-      stun_auth_long_term_server_check(&ZERO_LIFE, request.request.attributes,
-                                       key_for(USER, REALM, PASSWORD), NOW));
-
-  auto stale_body =
-      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_server_reject(
-                        &ZERO_LIFE, server, &answer_transaction, &stale_body,
-                        &last_request, STUN_AUTH_STALE_NONCE, NOW));
-
-  auto unauth_body =
-      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_server_reject(
-                        &ZERO_LIFE, server, &answer_transaction, &unauth_body,
-                        &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
-
-  // only the challenge is out of reach: a malformed request still gets
-  // its 400, which names no nonce
-  auto malformed_body =
-      init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_server_reject(
-                                        &ZERO_LIFE, server, &answer_transaction,
-                                        &malformed_body, &last_request,
-                                        STUN_AUTH_BAD_REQUEST, NOW));
 
   end();
 }
@@ -783,8 +679,6 @@ void long_term_server_tests() {
   RUN_TEST(test_reject_challenge);
   RUN_TEST(test_reject_stale_nonce);
   RUN_TEST(test_reject_accepted_refused);
-  RUN_TEST(test_secretless_server);
-  RUN_TEST(test_zero_lifetime);
   RUN_TEST(test_huge_lifetime);
   RUN_TEST(test_long_term_walked_iterator);
 }

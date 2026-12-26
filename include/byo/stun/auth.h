@@ -217,11 +217,10 @@ typedef struct stun_auth_long_term_server {
   /// The REALM this server's challenges carry
   stun_const_view_t realm;
   /// The random bytes its NONCEs are made and checked with, never a
-  /// credential
+  /// credential; must not be empty
   stun_const_view_t secret;
-  /// How long the NONCEs its challenges carry stay valid, and it must be
-  /// positive: at 0 every nonce is stale on arrival, and a reject has no
-  /// challenge to send
+  /// How long the NONCEs its challenges carry stay valid; must be
+  /// positive
   stun_time_ms_t lifetime;
 } stun_auth_long_term_server_t;
 
@@ -272,9 +271,7 @@ stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
  *          - STUN_AUTH_BAD_REQUEST: MESSAGE-INTEGRITY, but no USERNAME,
  *            REALM or NONCE to go with it
  *          - STUN_AUTH_STALE_NONCE: the NONCE isn't one made for the
- *            server's secret, garbled included, or has expired, and a
- *            server with no secret has made none; a lifetime of 0 makes
- *            every nonce stale on arrival
+ *            server's secret, garbled included, or has expired
  *          - STUN_AUTH_VERIFIED: it carries everything and it checks
  */
 STUN_NODISCARD stun_auth_verdict_t
@@ -308,9 +305,7 @@ stun_auth_long_term_server_check(stun_auth_long_term_server_t const *server,
  *                            NONCE's expiry
  *
  * @returns STUN_RESULT_INVALID for STUN_AUTH_VERIFIED, which answers
- *          nothing through here, or for a challenge a server with no
- *          secret, or a lifetime of 0, cannot make its NONCE with, or as
- *          stun_agent_error_response
+ *          nothing through here, or as stun_agent_error_response
  */
 STUN_NODISCARD stun_result_t
 stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,

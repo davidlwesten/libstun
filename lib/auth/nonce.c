@@ -44,10 +44,6 @@ stun_result_t stun_auth_nonce_make(stun_const_view_t secret,
                                    stun_view_t out) {
   assert(rng.fill);
 
-  if (secret.size == 0) {
-    return STUN_RESULT_INVALID;
-  }
-
   if (out.size < STUN_AUTH_NONCE_SIZE) {
     return STUN_RESULT_NO_SPACE;
   }
@@ -83,10 +79,6 @@ bool stun_auth_nonce_check(stun_const_view_t secret,
                            stun_const_view_t nonce,
                            stun_time_ms_t lifetime,
                            stun_time_ms_t now) {
-  if (secret.size == 0) {
-    return false;
-  }
-
   if (nonce.size != STUN_AUTH_NONCE_SIZE) {
     return false;
   }

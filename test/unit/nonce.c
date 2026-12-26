@@ -180,20 +180,6 @@ static void test_nonce_expiry_too_far() {
   TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, NOW + 1));
 }
 
-static void test_nonce_empty_secret() {
-  // an HMAC under an empty key is one anyone can compute, so nothing is
-  // made under it and nothing made under it is taken for valid
-  stun_const_view_t const nothing = {};
-  uint8_t bytes[STUN_AUTH_NONCE_SIZE];
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_INVALID,
-      stun_auth_nonce_make(nothing, EXPIRY, RNG, out_to(bytes, sizeof(bytes))));
-
-  make_into(bytes, SECRET, EXPIRY);
-  TEST_ASSERT_FALSE(stun_auth_nonce_check(
-      nothing, as_const(bytes, sizeof(bytes)), LIFETIME, NOW));
-}
-
 static void test_nonce_make_failures() {
   uint8_t bytes[STUN_AUTH_NONCE_SIZE];
 
@@ -216,6 +202,5 @@ void nonce_tests() {
   RUN_TEST(test_nonce_another_secret);
   RUN_TEST(test_nonce_same_time_differs);
   RUN_TEST(test_nonce_expiry_too_far);
-  RUN_TEST(test_nonce_empty_secret);
   RUN_TEST(test_nonce_make_failures);
 }

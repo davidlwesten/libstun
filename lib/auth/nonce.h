@@ -16,16 +16,12 @@ static constexpr size_t STUN_AUTH_NONCE_SIZE = 72;
  * 16 stand ahead of the HMAC's 40, and a check that fails the HMAC never
  * trusts the expiry it reads.
  *
- * An empty secret is refused, at both ends.
- *
- * @param[in]  secret The secret the server keeps for its nonces
+ * @param[in]  secret The secret the server keeps for its nonces, not empty
  * @param[in]  expiry When the nonce stops being valid
  * @param[in]  rng    The agent's RNG, for the salt
  * @param[out] out    At least STUN_AUTH_NONCE_SIZE bytes to write into
  *
  * @returns STUN_RESULT_OK, or
- *          - STUN_RESULT_INVALID: `secret` is empty, and an HMAC under an
- *            empty key is one anyone can compute
  *          - STUN_RESULT_NO_SPACE: `out` is smaller than
  *            STUN_AUTH_NONCE_SIZE
  *          - STUN_RESULT_CALLBACK: the RNG failed

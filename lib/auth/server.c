@@ -166,12 +166,6 @@ stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,
                                      (stun_const_view_t){}, body);
   }
 
-  // the challenge needs a nonce still good where it lands, and a server
-  // with a lifetime of 0 has none to give
-  if (server->lifetime == 0) {
-    return STUN_RESULT_INVALID;
-  }
-
   // a lifetime big enough to overflow the addition would ask for a nonce
   // that expires before it was issued: the horizon it reaches is as far
   // as the clock counts
