@@ -61,10 +61,10 @@ static stun_const_view_t const OTHER = {.size = 5,
                                         .data = (uint8_t const *)"other"};
 static stun_const_view_t const EMPTY = {.size = 0, .data = nullptr};
 
-static stun_auth_client_t const user_client = {.username = USER,
-                                               .password = PASSWORD};
-static stun_auth_client_t const second_client = {.username = SECOND,
-                                                 .password = OTHER};
+static stun_auth_short_term_client_t const user_client = {.username = USER,
+                                                          .password = PASSWORD};
+static stun_auth_short_term_client_t const second_client = {.username = SECOND,
+                                                            .password = OTHER};
 
 // the application's own table: PASSWORD for "user", OTHER for "second",
 // none for anyone else
@@ -125,7 +125,7 @@ static void send_to_wire(stun_agent_t *from,
 
 // A Binding request carrying a SOFTWARE attribute, authenticated with
 // `with`, up onto `wire`
-static void send_request(stun_auth_client_t const *with,
+static void send_request(stun_auth_short_term_client_t const *with,
                          stun_transaction_t *transaction,
                          uint8_t bytes[],
                          size_t size,
@@ -140,7 +140,7 @@ static void send_request(stun_auth_client_t const *with,
 
   auto b10 = body(transaction, 1, &software);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_client_request(
+                    stun_auth_short_term_client_request(
 
                         with, client, transaction, STUN_METHOD_BINDING, &b10));
   send_to_wire(client, transaction, wire, wire_size);
@@ -193,7 +193,8 @@ static stun_const_view_t accept(stun_event_t request) {
       stun_auth_request_username(request.request.attributes, &name));
 
   stun_const_view_t const key = key_for(name);
-  TEST_ASSERT_TRUE(stun_auth_request_check(request.request.attributes, key));
+  TEST_ASSERT_TRUE(
+      stun_auth_short_term_server_check(request.request.attributes, key));
   return key;
 }
 
@@ -263,9 +264,9 @@ static stun_attribute_t next_attribute(stun_attribute_iterator_t *walk) {
   return next.value;
 }
 
-static stun_auth_verdict_t verdict(stun_auth_client_t const *with,
+static stun_auth_verdict_t verdict(stun_auth_short_term_client_t const *with,
                                    stun_event_t response) {
-  return stun_auth_client_response(with, response.response.attributes);
+  return stun_auth_short_term_client_check(with, response.response.attributes);
 }
 
 // a resumed request comes back on the schedule it was already on
@@ -294,7 +295,8 @@ static void test_signed_request_verified() {
   TEST_ASSERT_EQUAL_MEMORY(USER.data, name.data, USER.size);
 
   stun_const_view_t const key = key_for(name);
-  TEST_ASSERT_TRUE(stun_auth_request_check(request.request.attributes, key));
+  TEST_ASSERT_TRUE(
+      stun_auth_short_term_server_check(request.request.attributes, key));
 
   // the checks walked copies, so the application's walk still starts at
   // its own attribute, before the USERNAME the filter added
@@ -356,12 +358,13 @@ static void test_client_empty_password_refused() {
 
   init(&client_transaction, client_bytes, sizeof(client_bytes));
 
-  stun_auth_client_t const empty = {.username = USER, .password = EMPTY};
+  stun_auth_short_term_client_t const empty = {.username = USER,
+                                               .password = EMPTY};
   auto b11 = body(&client_transaction, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_client_request(&empty, client,
-                                             &client_transaction,
-                                             STUN_METHOD_BINDING, &b11));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_INVALID,
+      stun_auth_short_term_client_request(&empty, client, &client_transaction,
+                                          STUN_METHOD_BINDING, &b11));
 
   end();
 }
@@ -396,7 +399,8 @@ static void test_empty_password_never_verifies() {
   TEST_ASSERT_TRUE(found);
   TEST_ASSERT_TRUE(stun_integrity_check(&forged, EMPTY));
 
-  stun_auth_client_t const empty = {.username = USER, .password = EMPTY};
+  stun_auth_short_term_client_t const empty = {.username = USER,
+                                               .password = EMPTY};
   TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&empty, response));
 
   end();
@@ -483,7 +487,7 @@ static void test_request_without_username() {
   TEST_ASSERT_FALSE(
       stun_auth_request_username(request.request.attributes, &name));
   TEST_ASSERT_FALSE(
-      stun_auth_request_check(request.request.attributes, PASSWORD));
+      stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
 
   end();
 }
@@ -502,7 +506,7 @@ static void test_request_without_integrity() {
   TEST_ASSERT_FALSE(
       stun_auth_request_username(request.request.attributes, &name));
   TEST_ASSERT_FALSE(
-      stun_auth_request_check(request.request.attributes, PASSWORD));
+      stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
 
   end();
 }
@@ -521,9 +525,9 @@ static void test_first_username_counts() {
   init(&client_transaction, client_bytes, sizeof(client_bytes));
   auto b12 = body(&client_transaction, 1, &another);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_client_request(&user_client, client,
-                                             &client_transaction,
-                                             STUN_METHOD_BINDING, &b12));
+                    stun_auth_short_term_client_request(
+                        &user_client, client, &client_transaction,
+                        STUN_METHOD_BINDING, &b12));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 
   auto const request = server_receive_request(request_size, request_wire);
@@ -532,7 +536,7 @@ static void test_first_username_counts() {
       stun_auth_request_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(SECOND.data, name.data, SECOND.size);
   TEST_ASSERT_TRUE(
-      stun_auth_request_check(request.request.attributes, PASSWORD));
+      stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
 
   answer_success(&request.request.message, PASSWORD);
   client_receive();
@@ -540,21 +544,21 @@ static void test_first_username_counts() {
   // the same request checked with the looked-up name's key: the
   // signature is real under "user"'s password, which is not what
   // "second" is keyed with, so the first USERNAME's key turns it down
-  stun_auth_client_t const misleading = {.username = USER,
-                                         .password = PASSWORD};
+  stun_auth_short_term_client_t const misleading = {.username = USER,
+                                                    .password = PASSWORD};
   init(&client_transaction, client_bytes, sizeof(client_bytes));
   auto b13 = body(&client_transaction, 1, &another);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_client_request(&misleading, client,
-                                             &client_transaction,
-                                             STUN_METHOD_BINDING, &b13));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_auth_short_term_client_request(
+          &misleading, client, &client_transaction, STUN_METHOD_BINDING, &b13));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 
   auto const later = server_receive_request(request_size, request_wire);
   TEST_ASSERT_TRUE(stun_auth_request_username(later.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(SECOND.data, name.data, SECOND.size);
-  TEST_ASSERT_FALSE(
-      stun_auth_request_check(later.request.attributes, key_for(name)));
+  TEST_ASSERT_FALSE(stun_auth_short_term_server_check(later.request.attributes,
+                                                      key_for(name)));
 
   end();
 }
@@ -569,10 +573,12 @@ static void test_request_check_keys() {
   TEST_ASSERT_TRUE(
       stun_auth_request_username(request.request.attributes, &name));
 
-  TEST_ASSERT_TRUE(
-      stun_auth_request_check(request.request.attributes, key_for(name)));
-  TEST_ASSERT_FALSE(stun_auth_request_check(request.request.attributes, OTHER));
-  TEST_ASSERT_FALSE(stun_auth_request_check(request.request.attributes, EMPTY));
+  TEST_ASSERT_TRUE(stun_auth_short_term_server_check(request.request.attributes,
+                                                     key_for(name)));
+  TEST_ASSERT_FALSE(
+      stun_auth_short_term_server_check(request.request.attributes, OTHER));
+  TEST_ASSERT_FALSE(
+      stun_auth_short_term_server_check(request.request.attributes, EMPTY));
 
   end();
 }
@@ -589,9 +595,9 @@ static void test_reject_unsigned_error() {
 
   auto b17 = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_server_reject(server, &answer_transaction, &b17,
-                                            &request.request.message,
-                                            STUN_ERROR_CODE_BAD_REQUEST));
+                    stun_auth_short_term_server_reject(
+                        server, &answer_transaction, &b17,
+                        &request.request.message, STUN_ERROR_CODE_BAD_REQUEST));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 
   auto const response = client_receive();
@@ -624,9 +630,9 @@ static void test_reject_carries_callers_attribute() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&b18, &software));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_server_reject(server, &answer_transaction, &b18,
-                                            &request.request.message,
-                                            STUN_ERROR_CODE_BAD_REQUEST));
+                    stun_auth_short_term_server_reject(
+                        server, &answer_transaction, &b18,
+                        &request.request.message, STUN_ERROR_CODE_BAD_REQUEST));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 
   auto const response = client_receive();
@@ -653,9 +659,9 @@ static void test_client_and_server_one_agent() {
   init(&second_transaction, second_bytes, sizeof(second_bytes));
   auto b14 = body(&second_transaction, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_client_request(&second_client, server,
-                                             &second_transaction,
-                                             STUN_METHOD_BINDING, &b14));
+                    stun_auth_short_term_client_request(
+                        &second_client, server, &second_transaction,
+                        STUN_METHOD_BINDING, &b14));
   send_to_wire(server, &second_transaction, second_wire, &second_size);
 
   // the same agent answers it as a server, before its own answer arrives:
@@ -667,7 +673,7 @@ static void test_client_and_server_one_agent() {
       stun_auth_request_username(incoming.request.attributes, &name));
   stun_const_view_t const peer_key = key_for(name);
   TEST_ASSERT_TRUE(
-      stun_auth_request_check(incoming.request.attributes, peer_key));
+      stun_auth_short_term_server_check(incoming.request.attributes, peer_key));
   stun_message_t const peer_request = incoming.request.message;
 
   auto const ours = server_receive_request(request_size, request_wire);
@@ -714,17 +720,17 @@ static void test_client_request_limits() {
       .software = {.size = 3, .data = (uint8_t const *)"abc"},
   };
   auto b15 = body(&tight, 1, &software);
-  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
-                    stun_auth_client_request(&user_client, client, &tight,
-                                             STUN_METHOD_BINDING, &b15));
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, stun_auth_short_term_client_request(
+                                              &user_client, client, &tight,
+                                              STUN_METHOD_BINDING, &b15));
 
   // exactly enough without one
   stun_transaction_t bare;
   init(&bare, exact, sizeof(exact));
   auto b16 = body(&bare, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_client_request(&user_client, client, &bare,
-                                             STUN_METHOD_BINDING, &b16));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_short_term_client_request(
+                                        &user_client, client, &bare,
+                                        STUN_METHOD_BINDING, &b16));
   send_to_wire(client, &bare, request_wire, &request_size);
   TEST_ASSERT_EQUAL_size_t(sizeof(exact), request_size);
 
@@ -761,7 +767,7 @@ static void test_walked_request_checks_nothing() {
 
   stun_const_view_t name;
   TEST_ASSERT_FALSE(stun_auth_request_username(&walked, &name));
-  TEST_ASSERT_FALSE(stun_auth_request_check(&walked, PASSWORD));
+  TEST_ASSERT_FALSE(stun_auth_short_term_server_check(&walked, PASSWORD));
 
   end();
 }
@@ -786,7 +792,7 @@ static void test_walked_response_checks_nothing() {
   // the answer was signed and came back, but with nothing collected
   // there is no HMAC to check, and that is INTEGRITY rather than a crash
   TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
-                    stun_auth_client_response(&user_client, &walked));
+                    stun_auth_short_term_client_check(&user_client, &walked));
 
   end();
 }

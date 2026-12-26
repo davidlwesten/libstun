@@ -120,18 +120,19 @@ static void short_term_request(stun_event_t const *event, app_t *app) {
   if (known) {
     stun_const_view_t const key =
         is_user(app, username) ? app->password : (stun_const_view_t){};
-    if (stun_auth_request_check(event->request.attributes, key)) {
+    if (stun_auth_short_term_server_check(event->request.attributes, key)) {
       answer(event, app, key);
       return;
     }
   }
 
-  auto const result = stun_auth_server_reject(
+  auto const result = stun_auth_short_term_server_reject(
       app->agent, &app->exchange.transaction, &app->exchange.body,
       &event->request.message,
       known ? STUN_ERROR_CODE_UNAUTHENTICATED : STUN_ERROR_CODE_BAD_REQUEST);
   if (result != STUN_RESULT_OK) {
-    fprintf(stderr, "stun_auth_server_reject: %s\n", result_name(result));
+    fprintf(stderr, "stun_auth_short_term_server_reject: %s\n",
+            result_name(result));
   }
 }
 
@@ -153,7 +154,7 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
   }
 
   stun_time_ms_t const current = now();
-  auto const verdict = stun_auth_long_term_check(
+  auto const verdict = stun_auth_long_term_server_check(
       &app->long_term.server, event->request.attributes, key, current);
 
   if (verdict == STUN_AUTH_VERIFIED) {
@@ -161,11 +162,12 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
     return;
   }
 
-  auto const result = stun_auth_long_term_reject(
+  auto const result = stun_auth_long_term_server_reject(
       &app->long_term.server, app->agent, &app->exchange.transaction,
       &app->exchange.body, &event->request.message, verdict, current);
   if (result != STUN_RESULT_OK) {
-    fprintf(stderr, "stun_auth_long_term_reject: %s\n", result_name(result));
+    fprintf(stderr, "stun_auth_long_term_server_reject: %s\n",
+            result_name(result));
   }
 }
 

@@ -94,10 +94,10 @@ static state_t plain_response(stun_event_t const *event,
 
 static state_t short_term_response(stun_event_t const *event,
                                    stun_agent_t *agent) {
-  stun_auth_client_t *const client =
-      (stun_auth_client_t *)event->response.transaction->ctx;
+  stun_auth_short_term_client_t *const client =
+      (stun_auth_short_term_client_t *)event->response.transaction->ctx;
 
-  if (stun_auth_client_response(client, event->response.attributes) !=
+  if (stun_auth_short_term_client_check(client, event->response.attributes) !=
       STUN_AUTH_VERIFIED) {
     fprintf(stderr, "the answer failed the credential check\n");
     return FAILED;
@@ -165,9 +165,9 @@ static state_t long_term_response(stun_event_t const *event,
   stun_transaction_t *const transaction = event->response.transaction;
   long_term_t *const long_term = (long_term_t *)transaction->ctx;
 
-  switch (stun_auth_long_term_client_response(&long_term->client, transaction,
-                                              event->response.message,
-                                              event->response.attributes)) {
+  switch (stun_auth_long_term_client_check(&long_term->client, transaction,
+                                           event->response.message,
+                                           event->response.attributes)) {
   case STUN_AUTH_RETRY:
     return long_term_retry(long_term, transaction, agent);
   case STUN_AUTH_VERIFIED:
@@ -264,7 +264,7 @@ int main(int argc, char *argv[]) {
       .on_response = plain_response,
   };
 
-  stun_auth_client_t client = {};
+  stun_auth_short_term_client_t client = {};
   long_term_t long_term = {};
   stun_result_t result;
 
@@ -290,15 +290,15 @@ int main(int argc, char *argv[]) {
     app.on_response = long_term_response;
     result = long_term_send(&long_term, &transaction, agent);
   } else if (credentials.password != nullptr) {
-    client = (stun_auth_client_t){
+    client = (stun_auth_short_term_client_t){
         .username = view_of(credentials.user),
         .password = view_of(credentials.password),
     };
 
     auto body = stun_transaction_init(&transaction, buffer, &client);
     app.on_response = short_term_response;
-    result = stun_auth_client_request(&client, agent, &transaction,
-                                      STUN_METHOD_BINDING, &body);
+    result = stun_auth_short_term_client_request(&client, agent, &transaction,
+                                                 STUN_METHOD_BINDING, &body);
   } else {
     auto const body = stun_transaction_init(&transaction, buffer, nullptr);
     result = stun_agent_request(agent, &transaction, STUN_METHOD_BINDING,

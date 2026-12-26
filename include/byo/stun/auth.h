@@ -42,12 +42,12 @@ stun_long_term_key(stun_const_view_t username,
  * valid while the client is in use. An answer finds its client through
  * the transaction's ctx, which nothing here reads or writes.
  */
-typedef struct stun_auth_client {
+typedef struct stun_auth_short_term_client {
   /// The USERNAME to send
   stun_const_view_t username;
   /// The password to sign requests with, and check their answers with
   stun_const_view_t password;
-} stun_auth_client_t;
+} stun_auth_short_term_client_t;
 
 /**
  * @brief Send a request carrying `client`'s USERNAME, signed with its
@@ -57,7 +57,7 @@ typedef struct stun_auth_client {
  * out signed. The body must not carry a USERNAME of its own: a server
  * processes only the first copy of a repeated attribute, so it would
  * look up the body's and the request would fail its check. Its answer
- * may not be used until stun_auth_client_response says it may.
+ * may not be used until stun_auth_short_term_client_check says it may.
  *
  * @param[in]     client      The credential to send and sign with
  * @param[in]     agent       The agent to send through
@@ -72,11 +72,11 @@ typedef struct stun_auth_client {
  *          - as stun_message_builder_write and stun_agent_request otherwise
  */
 STUN_NODISCARD stun_result_t
-stun_auth_client_request(stun_auth_client_t const *client,
-                         stun_agent_t *agent,
-                         stun_transaction_t *transaction,
-                         stun_method_type_t method,
-                         stun_message_builder_t *body);
+stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
+                                    stun_agent_t *agent,
+                                    stun_transaction_t *transaction,
+                                    stun_method_type_t method,
+                                    stun_message_builder_t *body);
 
 /** @brief What one of the auth calls made of the credentials a message
  *        carries */
@@ -127,8 +127,8 @@ typedef enum stun_auth_verdict {
  * @returns STUN_AUTH_VERIFIED or STUN_AUTH_UNVERIFIED
  */
 STUN_NODISCARD stun_auth_verdict_t
-stun_auth_client_response(stun_auth_client_t const *client,
-                          stun_attribute_iterator_t const *attributes);
+stun_auth_short_term_client_check(stun_auth_short_term_client_t const *client,
+                                  stun_attribute_iterator_t const *attributes);
 
 /**
  * @brief The USERNAME a request was authenticated under, the first one it
@@ -136,7 +136,7 @@ stun_auth_client_response(stun_auth_client_t const *client,
  *
  * A later one proves nothing. False says the request carries no USERNAME
  * or no MESSAGE-INTEGRITY, and so authenticates nothing: answer it with
- * 400, through stun_auth_server_reject.
+ * 400, through stun_auth_short_term_server_reject.
  *
  * @param[in]  attributes The request's attributes, from its event,
  *                        not walked yet
@@ -155,8 +155,8 @@ stun_auth_request_username(stun_attribute_iterator_t const *attributes,
  *
  * An empty key never checks, since an HMAC with an empty key is one anyone
  * can compute. False is answered with 401, through
- * stun_auth_server_reject. A request this accepted is answered like any
- * other, with the same key: stun_agent_success_response or
+ * stun_auth_short_term_server_reject. A request this accepted is answered like
+ * any other, with the same key: stun_agent_success_response or
  * stun_agent_error_response.
  *
  * @param[in] attributes The request's attributes, from its event,
@@ -166,8 +166,8 @@ stun_auth_request_username(stun_attribute_iterator_t const *attributes,
  * @returns Whether the request is authenticated
  */
 STUN_NODISCARD bool
-stun_auth_request_check(stun_attribute_iterator_t const *attributes,
-                        stun_const_view_t key);
+stun_auth_short_term_server_check(stun_attribute_iterator_t const *attributes,
+                                  stun_const_view_t key);
 
 /**
  * @brief Answer `message` with an unsigned error response carrying
@@ -191,11 +191,11 @@ stun_auth_request_check(stun_attribute_iterator_t const *attributes,
  * @returns As stun_agent_error_response
  */
 STUN_NODISCARD stun_result_t
-stun_auth_server_reject(stun_agent_t *agent,
-                        stun_transaction_t *transaction,
-                        stun_message_builder_t *body,
-                        stun_message_t const *message,
-                        uint16_t error);
+stun_auth_short_term_server_reject(stun_agent_t *agent,
+                                   stun_transaction_t *transaction,
+                                   stun_message_builder_t *body,
+                                   stun_message_t const *message,
+                                   uint16_t error);
 
 /**
  * @brief A long-term server: what it challenges with, and what its
@@ -205,7 +205,7 @@ stun_auth_server_reject(stun_agent_t *agent,
  * borrow valid while the server is in use. A request comes with nothing
  * verified: the application takes its USERNAME, looks a key up under it
  * as it does for short-term credentials, and hands that to
- * stun_auth_long_term_check.
+ * stun_auth_long_term_server_check.
  *
  * The secret is random bytes of its own, never a password or any other
  * credential: every 401 hands out an HMAC under it to anyone who asks,
@@ -229,7 +229,7 @@ typedef struct stun_auth_long_term_server {
  * @brief The first USERNAME a request carries, which proves nothing yet
  *
  * A later one proves nothing either. This one is unverified until the
- * key looked up under it checks, in stun_auth_long_term_check; false
+ * key looked up under it checks, in stun_auth_long_term_server_check; false
  * says the request carries no USERNAME.
  *
  * @param[in]  attributes The request's attributes, from its event, not
@@ -255,7 +255,7 @@ stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
  *
  * A request this accepts is answered like any other, with the same key:
  * stun_agent_success_response or stun_agent_error_response. One it turns
- * down is answered with stun_auth_long_term_reject, which sends the
+ * down is answered with stun_auth_long_term_server_reject, which sends the
  * challenge back.
  *
  * @param[in] server     The long-term server the request came in on
@@ -278,10 +278,10 @@ stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
  *          - STUN_AUTH_VERIFIED: it carries everything and it checks
  */
 STUN_NODISCARD stun_auth_verdict_t
-stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
-                          stun_attribute_iterator_t const *attributes,
-                          stun_const_view_t key,
-                          stun_time_ms_t now);
+stun_auth_long_term_server_check(stun_auth_long_term_server_t const *server,
+                                 stun_attribute_iterator_t const *attributes,
+                                 stun_const_view_t key,
+                                 stun_time_ms_t now);
 
 /**
  * @brief Answer a request a long-term check turned down, unsigned
@@ -313,13 +313,13 @@ stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
  *          stun_agent_error_response
  */
 STUN_NODISCARD stun_result_t
-stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
-                           stun_agent_t *agent,
-                           stun_transaction_t *transaction,
-                           stun_message_builder_t *body,
-                           stun_message_t const *message,
-                           stun_auth_verdict_t outcome,
-                           stun_time_ms_t now);
+stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,
+                                  stun_agent_t *agent,
+                                  stun_transaction_t *transaction,
+                                  stun_message_builder_t *body,
+                                  stun_message_t const *message,
+                                  stun_auth_verdict_t outcome,
+                                  stun_time_ms_t now);
 
 /**
  * @brief One set of long-term client credentials, and what the server's
@@ -421,7 +421,7 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
  *
  * UNAUTHENTICATED, BAD_REQUEST and INTEGRITY come from answers that
  * aren't authenticated, so a forged one can end a working request; as
- * with stun_auth_client_response, the application may put it back in
+ * with stun_auth_short_term_client_check, the application may put it back in
  * flight with stun_agent_resume over an unreliable transport.
  *
  * @param[in]     client      The credentials and what's been learned;
@@ -441,11 +441,11 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
  *          STUN_AUTH_VERIFIED / STUN_AUTH_UNVERIFIED for a response
  *          that checks or doesn't
  */
-STUN_NODISCARD stun_auth_verdict_t stun_auth_long_term_client_response(
-    stun_auth_long_term_client_t *client,
-    stun_transaction_t const *transaction,
-    stun_message_t message,
-    stun_attribute_iterator_t const *attributes);
+STUN_NODISCARD stun_auth_verdict_t
+stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
+                                 stun_transaction_t const *transaction,
+                                 stun_message_t message,
+                                 stun_attribute_iterator_t const *attributes);
 
 #ifdef __cplusplus
 }

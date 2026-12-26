@@ -6,11 +6,12 @@
 #include <assert.h>
 #include <string.h>
 
-stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
-                                       stun_agent_t *agent,
-                                       stun_transaction_t *transaction,
-                                       stun_method_type_t method,
-                                       stun_message_builder_t *body) {
+stun_result_t
+stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
+                                    stun_agent_t *agent,
+                                    stun_transaction_t *transaction,
+                                    stun_method_type_t method,
+                                    stun_message_builder_t *body) {
   assert(client);
   assert(agent);
   assert(transaction);
@@ -38,8 +39,8 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
 }
 
 stun_auth_verdict_t
-stun_auth_client_response(stun_auth_client_t const *client,
-                          stun_attribute_iterator_t const *attributes) {
+stun_auth_short_term_client_check(stun_auth_short_term_client_t const *client,
+                                  stun_attribute_iterator_t const *attributes) {
   assert(client);
   assert(attributes);
 
@@ -152,11 +153,11 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
   return stun_agent_request(agent, transaction, method, key, body);
 }
 
-stun_auth_verdict_t stun_auth_long_term_client_response(
-    stun_auth_long_term_client_t *client,
-    stun_transaction_t const *transaction,
-    stun_message_t message,
-    stun_attribute_iterator_t const *attributes) {
+stun_auth_verdict_t
+stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
+                                 stun_transaction_t const *transaction,
+                                 stun_message_t message,
+                                 stun_attribute_iterator_t const *attributes) {
   assert(client);
   assert(transaction);
   assert(attributes);

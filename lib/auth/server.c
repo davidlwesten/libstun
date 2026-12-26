@@ -25,8 +25,9 @@ bool stun_auth_request_username(stun_attribute_iterator_t const *attributes,
   return true;
 }
 
-bool stun_auth_request_check(stun_attribute_iterator_t const *attributes,
-                             stun_const_view_t key) {
+bool stun_auth_short_term_server_check(
+    stun_attribute_iterator_t const *attributes,
+    stun_const_view_t key) {
   assert(attributes);
 
   // an empty key signs nothing, and no MESSAGE-INTEGRITY checks with it
@@ -39,11 +40,12 @@ bool stun_auth_request_check(stun_attribute_iterator_t const *attributes,
   return found.has_integrity && stun_integrity_check(&found.integrity, key);
 }
 
-stun_result_t stun_auth_server_reject(stun_agent_t *agent,
-                                      stun_transaction_t *transaction,
-                                      stun_message_builder_t *body,
-                                      stun_message_t const *message,
-                                      uint16_t error) {
+stun_result_t
+stun_auth_short_term_server_reject(stun_agent_t *agent,
+                                   stun_transaction_t *transaction,
+                                   stun_message_builder_t *body,
+                                   stun_message_t const *message,
+                                   uint16_t error) {
   assert(agent);
   assert(transaction);
   assert(body);
@@ -80,10 +82,10 @@ bool stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
 }
 
 stun_auth_verdict_t
-stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
-                          stun_attribute_iterator_t const *attributes,
-                          stun_const_view_t key,
-                          stun_time_ms_t now) {
+stun_auth_long_term_server_check(stun_auth_long_term_server_t const *server,
+                                 stun_attribute_iterator_t const *attributes,
+                                 stun_const_view_t key,
+                                 stun_time_ms_t now) {
   assert(server);
   assert(attributes);
 
@@ -119,13 +121,13 @@ stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
 }
 
 stun_result_t
-stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
-                           stun_agent_t *agent,
-                           stun_transaction_t *transaction,
-                           stun_message_builder_t *body,
-                           stun_message_t const *message,
-                           stun_auth_verdict_t outcome,
-                           stun_time_ms_t now) {
+stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,
+                                  stun_agent_t *agent,
+                                  stun_transaction_t *transaction,
+                                  stun_message_builder_t *body,
+                                  stun_message_t const *message,
+                                  stun_auth_verdict_t outcome,
+                                  stun_time_ms_t now) {
   assert(server);
   assert(agent);
   assert(transaction);

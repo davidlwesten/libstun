@@ -187,9 +187,9 @@ static stun_const_view_t make_nonce(uint8_t bytes[STUN_AUTH_NONCE_SIZE],
 static void server_reject(stun_auth_verdict_t outcome) {
   auto answer_body = init(&answer, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_long_term_reject(&LONG_TERM, server_agent,
-                                               &answer, &answer_body,
-                                               &last_request, outcome, NOW));
+                    stun_auth_long_term_server_reject(
+                        &LONG_TERM, server_agent, &answer, &answer_body,
+                        &last_request, outcome, NOW));
 }
 
 // the server's side of a request it accepts: a signed success
@@ -216,7 +216,7 @@ static void learn(stun_auth_long_term_client_t *client,
 
   auto const challenge = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         client, transaction, challenge.response.message,
                         challenge.response.attributes));
 }
@@ -265,7 +265,7 @@ static void test_long_term_handshake() {
 
   auto const challenge = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, challenge.response.message,
                         challenge.response.attributes));
   TEST_ASSERT_EQUAL(REALM.size, client.realm_size);
@@ -294,16 +294,16 @@ static void test_long_term_handshake() {
   stun_const_view_t name = EMPTY;
   TEST_ASSERT_TRUE(
       stun_auth_long_term_username(signed_request.request.attributes, &name));
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_VERIFIED,
-      stun_auth_long_term_check(&LONG_TERM, signed_request.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_long_term_server_check(
+                        &LONG_TERM, signed_request.request.attributes,
+                        key_for(USER, REALM, PASSWORD), NOW));
 
   server_succeed();
 
   auto const success = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, success.response.message,
                         success.response.attributes));
 
@@ -352,7 +352,7 @@ static void test_long_term_challenge_unchanged() {
 
   auto const refused = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, refused.response.message,
                         refused.response.attributes));
 
@@ -384,7 +384,7 @@ static void test_long_term_no_space() {
 
   auto const challenge = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_NO_SPACE,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, challenge.response.message,
                         challenge.response.attributes));
   TEST_ASSERT_EQUAL(0, client.realm_size);
@@ -449,7 +449,7 @@ static void test_long_term_two_in_flight() {
 
   auto const refused = client_receive_from(first_answer, first_answer_size);
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, refused.response.message,
                         refused.response.attributes));
   TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
@@ -460,7 +460,7 @@ static void test_long_term_two_in_flight() {
   server_succeed();
   auto const success = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, success.response.message,
                         success.response.attributes));
 
@@ -486,7 +486,7 @@ static void test_long_term_unsigned_answer() {
 
   auto const success = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, success.response.message,
                         success.response.attributes));
 
@@ -513,7 +513,7 @@ static void test_long_term_bad_request() {
 
   auto const refused = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, refused.response.message,
                         refused.response.attributes));
 
@@ -554,7 +554,7 @@ static void test_long_term_two_bare_in_flight() {
 
   auto const challenge = client_receive_from(first_answer, first_answer_size);
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, challenge.response.message,
                         challenge.response.attributes));
   TEST_ASSERT_TRUE(client.realm_size > 0);
@@ -574,7 +574,7 @@ static void test_long_term_two_bare_in_flight() {
 
   auto const success = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, success.response.message,
                         success.response.attributes));
 
@@ -602,7 +602,7 @@ static void test_long_term_wrong_password() {
 
   auto const challenge = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, challenge.response.message,
                         challenge.response.attributes));
 
@@ -614,15 +614,15 @@ static void test_long_term_wrong_password() {
   send_to_wire(client_agent, &first, request_wire, &request_size);
 
   auto const refused_request = server_receive();
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&LONG_TERM, refused_request.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_long_term_server_check(
+                        &LONG_TERM, refused_request.request.attributes,
+                        key_for(USER, REALM, PASSWORD), NOW));
   server_reject(STUN_AUTH_UNAUTHENTICATED);
 
   auto const refused = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, refused.response.message,
                         refused.response.attributes));
 
@@ -673,7 +673,7 @@ static void test_long_term_empty_challenge() {
 
   auto const challenged = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &first, challenged.response.message,
                         challenged.response.attributes));
   TEST_ASSERT_EQUAL(0, client.realm_size);
@@ -713,8 +713,8 @@ static void test_long_term_empty_challenge() {
   auto const stale = client_receive();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_client_response(
-          &client, &first, stale.response.message, stale.response.attributes));
+      stun_auth_long_term_client_check(&client, &first, stale.response.message,
+                                       stale.response.attributes));
   TEST_ASSERT_EQUAL(0, client.realm_size);
   TEST_ASSERT_EQUAL(0, client.nonce_size);
 
@@ -760,7 +760,7 @@ static void test_long_term_new_realm() {
 
   auto const challenged = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, challenged.response.message,
                         challenged.response.attributes));
   TEST_ASSERT_EQUAL(OTHER.size, client.realm_size);
@@ -827,7 +827,7 @@ static void test_long_term_stale_repeat() {
 
   auto const refused = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, refused.response.message,
                         refused.response.attributes));
   TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
@@ -869,7 +869,7 @@ static void test_long_term_stale_repeat() {
 
   auto const challenged = client_receive();
   TEST_ASSERT_EQUAL(STUN_AUTH_RETRY,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, challenged.response.message,
                         challenged.response.attributes));
   TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_buf, sizeof(old_nonce)) != 0);
@@ -905,7 +905,7 @@ static void test_long_term_answer_walked_iterator() {
   // the walk has nothing left to collect, MESSAGE-INTEGRITY included:
   // INTEGRITY, not an assert or a read through nothing
   TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
-                    stun_auth_long_term_client_response(
+                    stun_auth_long_term_client_check(
                         &client, &second, success.response.message, &walked));
 
   end();

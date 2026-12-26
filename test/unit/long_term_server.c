@@ -234,10 +234,10 @@ static stun_event_t client_receive_answer() {
 static stun_event_t reject_answer(stun_auth_verdict_t outcome) {
   auto answer_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_OK,
-      stun_auth_long_term_reject(&LONG_TERM, server, &answer_transaction,
-                                 &answer_body, &last_request, outcome, NOW));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_long_term_server_reject(
+                        &LONG_TERM, server, &answer_transaction, &answer_body,
+                        &last_request, outcome, NOW));
   return client_receive_answer();
 }
 
@@ -263,7 +263,7 @@ static void test_long_term_request_accepted() {
 
   stun_const_view_t const key = looked_up_key(request);
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, request.request.attributes, key, NOW));
 
   // the checks walked copies, so the application's walk still starts at
@@ -293,7 +293,7 @@ static void test_long_term_unsigned_challenged() {
   auto const request = server_receive_request();
   stun_const_view_t const key = key_for(USER, REALM, PASSWORD);
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, request.request.attributes, key, NOW));
 
   end();
@@ -314,7 +314,7 @@ static void test_missing_credential_attribute() {
   TEST_ASSERT_FALSE(
       stun_auth_long_term_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, request.request.attributes, key, NOW));
 
   // without its REALM
@@ -322,7 +322,7 @@ static void test_missing_credential_attribute() {
                (stun_attribute_t[]){username_of(USER), nonce_of(nonce)});
   auto const no_realm = server_receive_request();
   TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, no_realm.request.attributes, key, NOW));
 
   // and without its NONCE: a challenge it is not, since it did sign
@@ -330,7 +330,7 @@ static void test_missing_credential_attribute() {
                (stun_attribute_t[]){username_of(USER), realm_of(REALM)});
   auto const no_nonce = server_receive_request();
   TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, no_nonce.request.attributes, key, NOW));
 
   end();
@@ -354,16 +354,16 @@ static void test_key_problems() {
   auto const wrong_key = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&LONG_TERM, wrong_key.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&LONG_TERM, wrong_key.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   // and a username with no key at all: an empty key checks nothing
   stun_const_view_t const empty_key = EMPTY;
   auto const no_key = wrong_key.request.message;
-  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_check(&LONG_TERM,
-                                              wrong_key.request.attributes,
-                                              empty_key, NOW));
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
+      stun_auth_long_term_server_check(&LONG_TERM, wrong_key.request.attributes,
+                                       empty_key, NOW));
 
   // a REALM other than the server's fails through the HMAC: the key was
   // derived under the server's, and there is no separate rule
@@ -374,10 +374,10 @@ static void test_key_problems() {
   };
   send_request(key_for(USER, FOREIGN_REALM, PASSWORD), 3, foreign);
   auto const other_realm = server_receive_request();
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&LONG_TERM, other_realm.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_long_term_server_check(
+                        &LONG_TERM, other_realm.request.attributes,
+                        key_for(USER, REALM, PASSWORD), NOW));
 
   end();
 }
@@ -398,7 +398,7 @@ static void test_stale_nonce() {
   send_request(key, 3, expired);
   auto const request = server_receive_request();
   TEST_ASSERT_EQUAL(STUN_AUTH_STALE_NONCE,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, request.request.attributes, key, NOW));
 
   // one made for another secret
@@ -411,7 +411,7 @@ static void test_stale_nonce() {
   send_request(key, 3, foreign);
   auto const other = server_receive_request();
   TEST_ASSERT_EQUAL(STUN_AUTH_STALE_NONCE,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, other.request.attributes, key, NOW));
 
   // and garbled ones: of ours they are nothing, length and all
@@ -424,7 +424,7 @@ static void test_stale_nonce() {
   send_request(key, 3, garbled);
   auto const third = server_receive_request();
   TEST_ASSERT_EQUAL(STUN_AUTH_STALE_NONCE,
-                    stun_auth_long_term_check(
+                    stun_auth_long_term_server_check(
                         &LONG_TERM, third.request.attributes, key, NOW));
 
   end();
@@ -439,8 +439,8 @@ static void test_long_term_check_order() {
   auto const bare = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&LONG_TERM, bare.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&LONG_TERM, bare.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   // a key that fails the HMAC outranks the nonce: a message that never
   // checked is unauthenticated before any of what it carries is weighed
@@ -454,8 +454,8 @@ static void test_long_term_check_order() {
   auto const stale = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&LONG_TERM, stale.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&LONG_TERM, stale.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   end();
 }
@@ -540,8 +540,8 @@ static void test_reject_challenge() {
   auto const request = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_VERIFIED,
-      stun_auth_long_term_check(&LONG_TERM, request.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&LONG_TERM, request.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   end();
 }
@@ -586,13 +586,13 @@ static void test_secretless_server() {
   auto const bare = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&SECRETLESS, bare.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&SECRETLESS, bare.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   auto bare_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_reject(
+                    stun_auth_long_term_server_reject(
                         &SECRETLESS, server, &answer_transaction, &bare_body,
                         &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
 
@@ -606,15 +606,15 @@ static void test_secretless_server() {
   };
   send_request(key_for(USER, REALM, PASSWORD), 3, attributes);
   auto const signed_request = server_receive_request();
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_STALE_NONCE,
-      stun_auth_long_term_check(&SECRETLESS, signed_request.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+  TEST_ASSERT_EQUAL(STUN_AUTH_STALE_NONCE,
+                    stun_auth_long_term_server_check(
+                        &SECRETLESS, signed_request.request.attributes,
+                        key_for(USER, REALM, PASSWORD), NOW));
 
   auto signed_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_reject(
+                    stun_auth_long_term_server_reject(
                         &SECRETLESS, server, &answer_transaction, &signed_body,
                         &last_request, STUN_AUTH_STALE_NONCE, NOW));
 
@@ -633,7 +633,7 @@ static void test_reject_accepted_refused() {
   auto answer_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_reject(
+                    stun_auth_long_term_server_reject(
                         &LONG_TERM, server, &answer_transaction, &answer_body,
                         &last_request, STUN_AUTH_VERIFIED, NOW));
 
@@ -660,20 +660,20 @@ static void test_zero_lifetime() {
   auto const request = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_STALE_NONCE,
-      stun_auth_long_term_check(&ZERO_LIFE, request.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&ZERO_LIFE, request.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   auto stale_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_reject(
+                    stun_auth_long_term_server_reject(
                         &ZERO_LIFE, server, &answer_transaction, &stale_body,
                         &last_request, STUN_AUTH_STALE_NONCE, NOW));
 
   auto unauth_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_auth_long_term_reject(
+                    stun_auth_long_term_server_reject(
                         &ZERO_LIFE, server, &answer_transaction, &unauth_body,
                         &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
 
@@ -681,7 +681,7 @@ static void test_zero_lifetime() {
   // its 400, which names no nonce
   auto malformed_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_reject(
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_server_reject(
                                         &ZERO_LIFE, server, &answer_transaction,
                                         &malformed_body, &last_request,
                                         STUN_AUTH_BAD_REQUEST, NOW));
@@ -706,7 +706,7 @@ static void test_huge_lifetime() {
   auto answer_body =
       init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_long_term_reject(
+                    stun_auth_long_term_server_reject(
                         &forever, server, &answer_transaction, &answer_body,
                         &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
 
@@ -737,8 +737,8 @@ static void test_huge_lifetime() {
   auto const request = server_receive_request();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_VERIFIED,
-      stun_auth_long_term_check(&forever, request.request.attributes,
-                                key_for(USER, REALM, PASSWORD), NOW));
+      stun_auth_long_term_server_check(&forever, request.request.attributes,
+                                       key_for(USER, REALM, PASSWORD), NOW));
 
   end();
 }
@@ -765,8 +765,9 @@ static void test_long_term_walked_iterator() {
   // the walk has nothing left to collect, MESSAGE-INTEGRITY included:
   // a challenge, not an assert or a read through nothing
   stun_const_view_t const key = key_for(USER, REALM, PASSWORD);
-  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
-                    stun_auth_long_term_check(&LONG_TERM, &walked, key, NOW));
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
+      stun_auth_long_term_server_check(&LONG_TERM, &walked, key, NOW));
 
   end();
 }
