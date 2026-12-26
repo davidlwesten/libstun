@@ -295,7 +295,7 @@ static void test_long_term_handshake() {
   TEST_ASSERT_TRUE(
       stun_auth_long_term_username(signed_request.request.attributes, &name));
   TEST_ASSERT_EQUAL(
-      STUN_AUTH_ACCEPTED,
+      STUN_AUTH_VERIFIED,
       stun_auth_long_term_check(&LONG_TERM, signed_request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
 
@@ -485,7 +485,7 @@ static void test_long_term_unsigned_answer() {
   server_succeed();
 
   auto const success = client_receive();
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
                     stun_auth_long_term_client_response(
                         &client, &first, success.response.message,
                         success.response.attributes));
@@ -573,7 +573,7 @@ static void test_long_term_two_bare_in_flight() {
                                                 &last_request, zero, &b4));
 
   auto const success = client_receive();
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
                     stun_auth_long_term_client_response(
                         &client, &second, success.response.message,
                         success.response.attributes));
@@ -904,7 +904,7 @@ static void test_long_term_answer_walked_iterator() {
 
   // the walk has nothing left to collect, MESSAGE-INTEGRITY included:
   // INTEGRITY, not an assert or a read through nothing
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
                     stun_auth_long_term_client_response(
                         &client, &second, success.response.message, &walked));
 

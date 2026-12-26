@@ -46,14 +46,14 @@ stun_auth_client_response(stun_auth_client_t const *client,
   // an HMAC keyed with an empty password is one anyone can compute: an
   // empty password checks nothing, whatever a response was signed with
   if (client->password.size == 0) {
-    return STUN_AUTH_INTEGRITY;
+    return STUN_AUTH_UNVERIFIED;
   }
 
   stun_auth_found_t const found = stun_auth_collect(attributes);
 
   if (!found.has_integrity ||
       !stun_integrity_check(&found.integrity, client->password)) {
-    return STUN_AUTH_INTEGRITY;
+    return STUN_AUTH_UNVERIFIED;
   }
 
   return STUN_AUTH_VERIFIED;
@@ -216,14 +216,14 @@ stun_auth_verdict_t stun_auth_long_term_client_response(
   if (!sent.has_integrity || !sent.has_username || !sent.has_realm) {
     // the request went out bare, or with nothing to derive under: nothing
     // can check the answer
-    return STUN_AUTH_INTEGRITY;
+    return STUN_AUTH_UNVERIFIED;
   }
 
   // an empty password derives no key: one anyone could compute
   uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
   if (stun_long_term_key(sent.username, sent.realm, client->password,
                          key_bytes) != STUN_RESULT_OK) {
-    return STUN_AUTH_INTEGRITY;
+    return STUN_AUTH_UNVERIFIED;
   }
 
   stun_const_view_t const key = {
@@ -232,7 +232,7 @@ stun_auth_verdict_t stun_auth_long_term_client_response(
   };
 
   if (!found.has_integrity || !stun_integrity_check(&found.integrity, key)) {
-    return STUN_AUTH_INTEGRITY;
+    return STUN_AUTH_UNVERIFIED;
   }
 
   return STUN_AUTH_VERIFIED;

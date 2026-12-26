@@ -262,7 +262,7 @@ static void test_long_term_request_accepted() {
   TEST_ASSERT_EQUAL_MEMORY(USER.data, name.data, USER.size);
 
   stun_const_view_t const key = looked_up_key(request);
-  TEST_ASSERT_EQUAL(STUN_AUTH_ACCEPTED,
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
                     stun_auth_long_term_check(
                         &LONG_TERM, request.request.attributes, key, NOW));
 
@@ -539,7 +539,7 @@ static void test_reject_challenge() {
 
   auto const request = server_receive_request();
   TEST_ASSERT_EQUAL(
-      STUN_AUTH_ACCEPTED,
+      STUN_AUTH_VERIFIED,
       stun_auth_long_term_check(&LONG_TERM, request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
 
@@ -635,7 +635,7 @@ static void test_reject_accepted_refused() {
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_auth_long_term_reject(
                         &LONG_TERM, server, &answer_transaction, &answer_body,
-                        &last_request, STUN_AUTH_ACCEPTED, NOW));
+                        &last_request, STUN_AUTH_VERIFIED, NOW));
 
   // an accepted request is answered through the core calls, so nothing
   // went out and nothing is in flight
@@ -736,7 +736,7 @@ static void test_huge_lifetime() {
 
   auto const request = server_receive_request();
   TEST_ASSERT_EQUAL(
-      STUN_AUTH_ACCEPTED,
+      STUN_AUTH_VERIFIED,
       stun_auth_long_term_check(&forever, request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
 

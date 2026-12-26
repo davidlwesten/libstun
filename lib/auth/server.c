@@ -115,7 +115,7 @@ stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
     return STUN_AUTH_STALE_NONCE;
   }
 
-  return STUN_AUTH_ACCEPTED;
+  return STUN_AUTH_VERIFIED;
 }
 
 stun_result_t
@@ -144,7 +144,7 @@ stun_auth_long_term_reject(stun_auth_long_term_server_t const *server,
     error = STUN_ERROR_CODE_STALE_NONCE;
     break;
   default:
-    // an accepted request is answered through the core calls, with the key
+    // a verified request is answered through the core calls, with the key
     return STUN_RESULT_INVALID;
   }
 

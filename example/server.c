@@ -156,7 +156,7 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
   auto const verdict = stun_auth_long_term_check(
       &app->long_term.server, event->request.attributes, key, current);
 
-  if (verdict == STUN_AUTH_ACCEPTED) {
+  if (verdict == STUN_AUTH_VERIFIED) {
     answer(event, app, key);
     return;
   }

@@ -81,12 +81,10 @@ stun_auth_client_request(stun_auth_client_t const *client,
 /** @brief What one of the auth calls made of the credentials a message
  *        carries */
 typedef enum stun_auth_verdict {
-  /// MESSAGE-INTEGRITY was there and checked with the password
+  /// MESSAGE-INTEGRITY was there and checked: the message may be used
   STUN_AUTH_VERIFIED,
-  /// It was absent, or didn't check with the password
-  STUN_AUTH_INTEGRITY,
-  /// A long-term server's request carries everything it needs and checks
-  STUN_AUTH_ACCEPTED,
+  /// A response's MESSAGE-INTEGRITY was absent, or didn't check
+  STUN_AUTH_UNVERIFIED,
   /// Its MESSAGE-INTEGRITY came without a USERNAME, REALM or NONCE to go
   /// with it: answer it 400
   STUN_AUTH_BAD_REQUEST,
@@ -111,7 +109,7 @@ typedef enum stun_auth_verdict {
  * Nothing taken from the response may be used until this says
  * STUN_AUTH_VERIFIED: an answer forged wholesale would look entirely
  * normal otherwise, which is what the check is for. An empty password is
- * always STUN_AUTH_INTEGRITY, since an HMAC with an empty key is one
+ * always STUN_AUTH_UNVERIFIED, since an HMAC with an empty key is one
  * anyone can compute.
  *
  * A response this turns down ends the request, unless the application puts
@@ -126,7 +124,7 @@ typedef enum stun_auth_verdict {
  * @param[in] attributes The response's attributes, from its event,
  *                       not walked yet
  *
- * @returns STUN_AUTH_VERIFIED or STUN_AUTH_INTEGRITY
+ * @returns STUN_AUTH_VERIFIED or STUN_AUTH_UNVERIFIED
  */
 STUN_NODISCARD stun_auth_verdict_t
 stun_auth_client_response(stun_auth_client_t const *client,
@@ -277,7 +275,7 @@ stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
  *            server's secret, garbled included, or has expired, and a
  *            server with no secret has made none; a lifetime of 0 makes
  *            every nonce stale on arrival
- *          - STUN_AUTH_ACCEPTED: it carries everything and it checks
+ *          - STUN_AUTH_VERIFIED: it carries everything and it checks
  */
 STUN_NODISCARD stun_auth_verdict_t
 stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
@@ -305,11 +303,11 @@ stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
  * @param[in,out] body        The body stun_transaction_init returned for
  *                            `transaction`
  * @param[in]     message     The request to answer, from its event
- * @param[in]     outcome     The check's verdict, other than ACCEPTED
+ * @param[in]     outcome     The check's verdict, other than VERIFIED
  * @param[in]     now         The current time, the agent's clock, for the
  *                            NONCE's expiry
  *
- * @returns STUN_RESULT_INVALID for STUN_AUTH_ACCEPTED, which answers
+ * @returns STUN_RESULT_INVALID for STUN_AUTH_VERIFIED, which answers
  *          nothing through here, or for a challenge a server with no
  *          secret, or a lifetime of 0, cannot make its NONCE with, or as
  *          stun_agent_error_response
@@ -440,7 +438,7 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
  *          buffer lent for it and nothing was stored,
  *          STUN_AUTH_BAD_REQUEST for a 400, STUN_AUTH_UNAUTHENTICATED
  *          for a challenge with nothing new or nothing to learn, or
- *          STUN_AUTH_VERIFIED / STUN_AUTH_INTEGRITY for a response
+ *          STUN_AUTH_VERIFIED / STUN_AUTH_UNVERIFIED for a response
  *          that checks or doesn't
  */
 STUN_NODISCARD stun_auth_verdict_t stun_auth_long_term_client_response(

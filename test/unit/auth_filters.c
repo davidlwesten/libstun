@@ -327,7 +327,7 @@ static void test_wrong_password_not_verified() {
 
   auto const response = client_receive();
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY, verdict(&user_client, response));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&user_client, response));
 
   end();
 }
@@ -346,7 +346,7 @@ static void test_missing_integrity_not_verified() {
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
   TEST_ASSERT_FALSE(stun_message_has(&response.response.message,
                                      STUN_ATTRIBUTE_MESSAGE_INTEGRITY));
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY, verdict(&user_client, response));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&user_client, response));
 
   end();
 }
@@ -397,7 +397,7 @@ static void test_empty_password_never_verifies() {
   TEST_ASSERT_TRUE(stun_integrity_check(&forged, EMPTY));
 
   stun_auth_client_t const empty = {.username = USER, .password = EMPTY};
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY, verdict(&empty, response));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&empty, response));
 
   end();
 }
@@ -413,7 +413,7 @@ static void test_resume_then_verified() {
   answer_forged();
   auto const bad = client_receive();
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, bad.type);
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY, verdict(&user_client, bad));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&user_client, bad));
 
   // over an unreliable transport the application puts the request back:
   // same message, same schedule
@@ -460,7 +460,7 @@ static void test_two_clients_one_agent() {
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
   TEST_ASSERT_EQUAL_PTR(&client_transaction, response.response.transaction);
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, verdict(&user_client, response));
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY, verdict(&second_client, response));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&second_client, response));
 
   answer_success(&second_message, second_key);
 
@@ -468,7 +468,7 @@ static void test_two_clients_one_agent() {
   TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, other.type);
   TEST_ASSERT_EQUAL_PTR(&second_transaction, other.response.transaction);
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, verdict(&second_client, other));
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY, verdict(&user_client, other));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&user_client, other));
 
   end();
 }
@@ -785,7 +785,7 @@ static void test_walked_response_checks_nothing() {
 
   // the answer was signed and came back, but with nothing collected
   // there is no HMAC to check, and that is INTEGRITY rather than a crash
-  TEST_ASSERT_EQUAL(STUN_AUTH_INTEGRITY,
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
                     stun_auth_client_response(&user_client, &walked));
 
   end();
