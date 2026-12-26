@@ -106,11 +106,11 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
 
   stun_const_view_t const realm = {
       .size = client->realm_size,
-      .data = client->realm.data,
+      .data = client->realm_buffer.data,
   };
   stun_const_view_t const nonce = {
       .size = client->nonce_size,
-      .data = client->nonce.data,
+      .data = client->nonce_buffer.data,
   };
 
   // derived again every send, so a password fixed between retries is
@@ -196,17 +196,17 @@ stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
       return STUN_AUTH_UNAUTHENTICATED;
     }
 
-    if (found.realm.size > client->realm.size ||
-        found.nonce.size > client->nonce.size) {
+    if (found.realm.size > client->realm_buffer.size ||
+        found.nonce.size > client->nonce_buffer.size) {
       // learning has to happen all at once: half a realm and a whole
       // nonce would sign nothing sensible
       return STUN_AUTH_NO_SPACE;
     }
 
-    memcpy(client->realm.data, found.realm.data, found.realm.size);
+    memcpy(client->realm_buffer.data, found.realm.data, found.realm.size);
     client->realm_size = found.realm.size;
 
-    memcpy(client->nonce.data, found.nonce.data, found.nonce.size);
+    memcpy(client->nonce_buffer.data, found.nonce.data, found.nonce.size);
     client->nonce_size = found.nonce.size;
     return STUN_AUTH_RETRY;
   }

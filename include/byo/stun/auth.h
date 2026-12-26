@@ -275,9 +275,9 @@ typedef struct stun_auth_long_term_client {
   stun_const_view_t password;
   /// The buffer for the learned REALM, its capacity; the contents are
   /// the library's while the client lives
-  stun_view_t realm;
+  stun_view_t realm_buffer;
   /// The buffer for the learned NONCE, same terms
-  stun_view_t nonce;
+  stun_view_t nonce_buffer;
   /// How much of each buffer a challenge filled; 0 is nothing learned
   size_t realm_size;
   size_t nonce_size;

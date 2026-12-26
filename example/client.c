@@ -110,13 +110,13 @@ static state_t short_term_response(stun_event_t const *event,
 typedef struct long_term {
   stun_auth_long_term_client_t client;
   /// the realm -r named, the only one to answer a challenge under
-  stun_const_view_t realm;
+  stun_const_view_t expected_realm;
   /// challenges answered with a retry so far
   int retries;
   /// the whole request buffer, lent again for each retry
   stun_view_t buffer;
-  uint8_t realm_buffer[STUN_REALM_MAX];
-  uint8_t nonce_buffer[STUN_NONCE_MAX];
+  uint8_t realm_storage[STUN_REALM_MAX];
+  uint8_t nonce_storage[STUN_NONCE_MAX];
 } long_term_t;
 
 static constexpr int MAX_RETRIES = 5;
@@ -134,14 +134,14 @@ static stun_result_t long_term_send(long_term_t *long_term,
 static state_t long_term_retry(long_term_t *long_term,
                                stun_transaction_t *transaction,
                                stun_agent_t *agent) {
-  if (long_term->client.realm_size != long_term->realm.size ||
-      memcmp(long_term->realm_buffer, long_term->realm.data,
-             long_term->realm.size) != 0) {
+  stun_auth_long_term_client_t const *const client = &long_term->client;
+  stun_const_view_t const expected = long_term->expected_realm;
+  if (client->realm_size != expected.size ||
+      memcmp(client->realm_buffer.data, expected.data, expected.size) != 0) {
     fprintf(stderr,
             "the server challenged under realm %.*s, which isn't the\n"
             "realm these credentials are for\n",
-            (int)long_term->client.realm_size,
-            (char const *)long_term->realm_buffer);
+            (int)client->realm_size, (char const *)client->realm_buffer.data);
     return FAILED;
   }
 
@@ -274,15 +274,15 @@ int main(int argc, char *argv[]) {
             {
                 .username = view_of(credentials.user),
                 .password = view_of(credentials.password),
-                .realm =
+                .realm_buffer =
                     {
-                        .size = sizeof(long_term.realm_buffer),
-                        .data = long_term.realm_buffer,
+                        .size = sizeof(long_term.realm_storage),
+                        .data = long_term.realm_storage,
                     },
-                .nonce = {.size = sizeof(long_term.nonce_buffer),
-                          .data = long_term.nonce_buffer},
+                .nonce_buffer = {.size = sizeof(long_term.nonce_storage),
+                                 .data = long_term.nonce_storage},
             },
-        .realm = view_of(credentials.realm),
+        .expected_realm = view_of(credentials.realm),
         .buffer = buffer,
     };
 

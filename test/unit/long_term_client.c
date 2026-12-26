@@ -228,8 +228,8 @@ static stun_auth_long_term_client_t make_client() {
   stun_auth_long_term_client_t client = {
       .username = USER,
       .password = PASSWORD,
-      .realm = {.size = sizeof(realm_buf), .data = realm_buf},
-      .nonce = {.size = sizeof(nonce_buf), .data = nonce_buf},
+      .realm_buffer = {.size = sizeof(realm_buf), .data = realm_buf},
+      .nonce_buffer = {.size = sizeof(nonce_buf), .data = nonce_buf},
   };
   memset(realm_buf, 0, sizeof(realm_buf));
   memset(nonce_buf, 0, sizeof(nonce_buf));
@@ -370,7 +370,7 @@ static void test_long_term_no_space() {
   // a realm that doesn't fit the buffer lent for it: nothing is learned,
   // so the client stays as bare as it started
   stun_auth_long_term_client_t client = make_client();
-  client.realm.size = 4;
+  client.realm_buffer.size = 4;
 
   init(&first, first_bytes, sizeof(first_bytes));
   auto b14 = body(&first, 0, nullptr);
