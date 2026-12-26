@@ -216,8 +216,8 @@ static void usage(char const *program) {
   fprintf(stderr,
           "       server is host[:port] or [host][:port], port 3478 by "
           "default\n"
-          "       the password is used as given, so it must already be\n"
-          "       OpaqueString-prepared, which ASCII passwords are\n"
+          "       the password is used byte for byte, with no Unicode\n"
+          "       normalization; ASCII passwords need none\n"
           "       with a realm, credentials are long-term: the first\n"
           "       request goes out bare and the server's 401 says what\n"
           "       to authenticate under; the credentials are for that\n"

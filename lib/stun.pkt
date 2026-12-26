@@ -110,13 +110,13 @@ message Software max 763 {
 }
 
 // The value of USERNAME: UTF-8 naming the user, which RFC 8489 allows to be
-// fewer than 509 bytes, prepared with the OpaqueString profile
+// fewer than 509 bytes
 message Username max 508 {
   name: u8[..];
 }
 
 // The value of REALM: UTF-8 naming the realm, which RFC 8489 allows to be
-// fewer than 128 characters, at most 763 bytes, prepared with OpaqueString
+// fewer than 128 characters, at most 763 bytes
 message Realm max 763 {
   name: u8[..];
 }

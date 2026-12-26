@@ -16,13 +16,13 @@ enum {
  *        password)
  *
  * Pass it as integrity_key to the send calls and to stun_integrity_check.
- * All three inputs are already prepared with OpaqueString. An empty
+ * All three are used byte for byte, with no Unicode normalization. An empty
  * password derives no key: anyone who knows the username could compute
  * it.
  *
  * @param[in]  username The USERNAME value
  * @param[in]  realm    The REALM value the server sent
- * @param[in]  password The user's password, prepared
+ * @param[in]  password The user's password
  * @param[out] key      Where the STUN_LONG_TERM_KEY_SIZE bytes go
  * @return STUN_RESULT_OK once the key is written, STUN_RESULT_INVALID
  *         for an empty password

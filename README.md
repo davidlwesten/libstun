@@ -180,9 +180,9 @@ treat such a response as failed, as RFC 8489 says.
 
 MESSAGE-INTEGRITY is an HMAC over the message that shows it came from
 someone holding the password and wasn't changed on the way. Check it with
-`stun_integrity_check`, using the password as the key, which must then
-already be prepared with PRECIS's OpaqueString profile, though that changes
-nothing for ASCII.
+`stun_integrity_check`, using the password as the key. The library uses passwords, usernames and
+realms byte for byte and doesn't normalize Unicode: ASCII needs none, and
+other text must already be in the form the other side uses.
 
 When a message has to be signed, one without MESSAGE-INTEGRITY is a failure:
 there's no way to tell who sent it otherwise. And nothing a message carries

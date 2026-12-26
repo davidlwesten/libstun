@@ -214,8 +214,8 @@ static void usage(char const *program) {
   fprintf(stderr, "usage: %s [-u user -p password [-r realm]] [port]\n",
           program);
   fprintf(stderr,
-          "       the password is used as given, so it must already be\n"
-          "       OpaqueString-prepared, which ASCII passwords are\n"
+          "       the password is used byte for byte, with no Unicode\n"
+          "       normalization; ASCII passwords need none\n"
           "       with a realm, credentials are long-term: requests get\n"
           "       challenged until they carry the realm, a nonce of\n"
           "       this server's, and a signature under all three\n");
