@@ -59,116 +59,24 @@ stun_auth_client_response(stun_auth_client_t const *client,
   return STUN_AUTH_VERIFIED;
 }
 
-// the ERROR-CODE of an error response, 0 for anything else
-static uint16_t error_code_of(stun_message_t message,
-                              stun_attribute_iterator_t const *attributes) {
-  if (message.message_class != STUN_CLASS_ERROR) {
-    return 0;
-  }
-
-  stun_attribute_iterator_t walk = *attributes;
-  for (;;) {
-    auto const next = stun_attribute_next(&walk);
-    if (!next.has_value) {
-      return 0;
-    }
-
-    if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
-      return next.value.error_code;
-    }
-  }
-}
-
-// whether a 401 changes what the request authenticated under, which is
-// its realm against the request's own. The password is invisible here,
-// and the nonce is salted, so a differing one says nothing a retry
-// hasn't already heard: only the realm carries news
-static bool realm_is_news(stun_const_view_t sent,
-                          stun_auth_found_t const *challenge) {
-  stun_attribute_iterator_t walk;
-  if (stun_message_parse(sent, &walk).status != STUN_MESSAGE_PARSE_VALID) {
-    return true; // unreadable, so give the challenge the benefit of it
-  }
-
-  for (;;) {
-    auto const next = stun_attribute_next(&walk);
-    if (!next.has_value) {
-      return true; // no REALM: the request went out bare, news to it
-    }
-
-    if (next.value.type == STUN_ATTRIBUTE_REALM) {
-      return next.value.realm.size != challenge->realm.size ||
-             memcmp(next.value.realm.data, challenge->realm.data,
-                    next.value.realm.size) != 0;
-    }
-  }
-}
-
-// the key the sent request's own credentials and the client's password
-// give, true when the request was signed; false when it went out bare,
-// or carried nothing to derive under, or the password is empty and the
-// key one anyone can compute
-static bool sent_key_of(stun_const_view_t sent,
-                        stun_const_view_t password,
-                        uint8_t key[static STUN_LONG_TERM_KEY_SIZE]) {
-  if (password.size == 0) {
-    return false;
-  }
+// what the request in the transaction's buffer carried; nothing, when
+// the buffer can't be read
+static stun_auth_found_t sent_of(stun_transaction_t const *transaction) {
+  stun_const_view_t const sent = {
+      .size = transaction->message.size,
+      .data = transaction->message.data,
+  };
 
   stun_attribute_iterator_t walk;
   if (stun_message_parse(sent, &walk).status != STUN_MESSAGE_PARSE_VALID) {
-    return false;
+    return (stun_auth_found_t){};
   }
 
-  stun_const_view_t username = {.size = 0, .data = nullptr};
-  stun_const_view_t realm = {.size = 0, .data = nullptr};
-  bool has_username = false;
-  bool has_realm = false;
-  bool was_signed = false;
-
-  for (;;) {
-    auto const next = stun_attribute_next(&walk);
-    if (!next.has_value) {
-      break;
-    }
-
-    if (next.value.type == STUN_ATTRIBUTE_USERNAME && !has_username) {
-      username = next.value.username;
-      has_username = true;
-    } else if (next.value.type == STUN_ATTRIBUTE_REALM && !has_realm) {
-      realm = next.value.realm;
-      has_realm = true;
-    } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
-      was_signed = true;
-    }
-  }
-
-  if (!was_signed || !has_username || !has_realm) {
-    return false;
-  }
-
-  return stun_long_term_key(username, realm, password, key) == STUN_RESULT_OK;
+  return stun_auth_collect(&walk);
 }
 
-// the NONCE the sent request carried, false when it carried none or the
-// buffer can't be read
-static bool sent_nonce(stun_const_view_t sent, stun_const_view_t *nonce) {
-  stun_attribute_iterator_t walk;
-  if (stun_message_parse(sent, &walk).status != STUN_MESSAGE_PARSE_VALID) {
-    return false;
-  }
-
-  for (;;) {
-    auto const next = stun_attribute_next(&walk);
-    if (!next.has_value) {
-      return false;
-    }
-
-    if (next.value.type == STUN_ATTRIBUTE_NONCE) {
-      *nonce = next.value.nonce;
-      return true;
-    }
-  }
+static bool views_equal(stun_const_view_t a, stun_const_view_t b) {
+  return a.size == b.size && memcmp(a.data, b.data, a.size) == 0;
 }
 
 stun_result_t
@@ -254,11 +162,9 @@ stun_auth_verdict_t stun_auth_long_term_client_response(
   assert(attributes);
 
   stun_auth_found_t const found = stun_auth_collect(attributes);
-  uint16_t const code = error_code_of(message, attributes);
-  stun_const_view_t const sent = {
-      .size = transaction->message.size,
-      .data = transaction->message.data,
-  };
+  stun_auth_found_t const sent = sent_of(transaction);
+  uint16_t const code =
+      message.message_class == STUN_CLASS_ERROR ? found.error_code : 0;
 
   // the server calling the request malformed: nothing a retry could fix,
   // and nothing it taught
@@ -275,16 +181,15 @@ stun_auth_verdict_t stun_auth_long_term_client_response(
       return STUN_AUTH_UNAUTHENTICATED;
     }
 
-    stun_const_view_t carried = {.size = 0, .data = nullptr};
-
     if (code == STUN_ERROR_CODE_UNAUTHENTICATED) {
-      if (!realm_is_news(sent, &found)) {
+      // the realm is all a 401 can change: the password is invisible
+      // here, and the nonce is salted, so a fresh one says nothing
+      if (sent.has_realm && views_equal(sent.realm, found.realm)) {
         // the same realm it just refused is refusing again: a second try
         // would only hear the same answer
         return STUN_AUTH_UNAUTHENTICATED;
       }
-    } else if (sent_nonce(sent, &carried) && carried.size == found.nonce.size &&
-               memcmp(carried.data, found.nonce.data, carried.size) == 0) {
+    } else if (sent.has_nonce && views_equal(sent.nonce, found.nonce)) {
       // a 438 whose nonce is the one just sent: answering with it again
       // would earn the same refusal, forever
       return STUN_AUTH_UNAUTHENTICATED;
@@ -308,10 +213,16 @@ stun_auth_verdict_t stun_auth_long_term_client_response(
   // every other response is checked against the credentials the request
   // itself carried, read from the transaction's buffer: what the client
   // has learned since belongs to other requests
+  if (!sent.has_integrity || !sent.has_username || !sent.has_realm) {
+    // the request went out bare, or with nothing to derive under: nothing
+    // can check the answer
+    return STUN_AUTH_INTEGRITY;
+  }
+
+  // an empty password derives no key: one anyone could compute
   uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
-  if (!sent_key_of(sent, client->password, key_bytes)) {
-    // the request went out bare: nothing signed it, nothing can check
-    // the answer
+  if (stun_long_term_key(sent.username, sent.realm, client->password,
+                         key_bytes) != STUN_RESULT_OK) {
     return STUN_AUTH_INTEGRITY;
   }
 

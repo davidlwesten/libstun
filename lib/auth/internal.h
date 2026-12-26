@@ -18,8 +18,10 @@ typedef struct stun_auth_found {
   /// The MESSAGE-INTEGRITY, when there was one
   stun_message_integrity_t integrity;
   bool has_integrity;
+  /// The first ERROR-CODE, 0 when there was none
+  uint16_t error_code;
 } stun_auth_found_t;
 
-/** @brief Read USERNAME, REALM, NONCE and MESSAGE-INTEGRITY off an
+/** @brief Read USERNAME, REALM, NONCE, MESSAGE-INTEGRITY and ERROR-CODE off an
  *         attribute walk */
 stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator);
