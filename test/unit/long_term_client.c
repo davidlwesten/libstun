@@ -296,8 +296,7 @@ static void test_long_term_handshake() {
       stun_auth_long_term_username(signed_request.request.attributes, &name));
   TEST_ASSERT_EQUAL(
       STUN_AUTH_ACCEPTED,
-      stun_auth_long_term_check(&LONG_TERM, signed_request.request.message,
-                                signed_request.request.attributes,
+      stun_auth_long_term_check(&LONG_TERM, signed_request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
 
   server_succeed();
@@ -617,8 +616,7 @@ static void test_long_term_wrong_password() {
   auto const refused_request = server_receive();
   TEST_ASSERT_EQUAL(
       STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_long_term_check(&LONG_TERM, refused_request.request.message,
-                                refused_request.request.attributes,
+      stun_auth_long_term_check(&LONG_TERM, refused_request.request.attributes,
                                 key_for(USER, REALM, PASSWORD), NOW));
   server_reject(STUN_AUTH_UNAUTHENTICATED);
 

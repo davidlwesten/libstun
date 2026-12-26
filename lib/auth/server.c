@@ -9,8 +9,7 @@
 
 // the checks read the walk of `attributes`, never the message's header
 // bit: the walk is what was actually parsed, and all of it
-bool stun_auth_request_username([[maybe_unused]] stun_message_t message,
-                                stun_attribute_iterator_t const *attributes,
+bool stun_auth_request_username(stun_attribute_iterator_t const *attributes,
                                 stun_const_view_t *username) {
   assert(attributes);
   assert(username);
@@ -26,8 +25,7 @@ bool stun_auth_request_username([[maybe_unused]] stun_message_t message,
   return true;
 }
 
-bool stun_auth_request_check([[maybe_unused]] stun_message_t message,
-                             stun_attribute_iterator_t const *attributes,
+bool stun_auth_request_check(stun_attribute_iterator_t const *attributes,
                              stun_const_view_t key) {
   assert(attributes);
 
@@ -83,7 +81,6 @@ bool stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
 
 stun_auth_verdict_t
 stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
-                          [[maybe_unused]] stun_message_t message,
                           stun_attribute_iterator_t const *attributes,
                           stun_const_view_t key,
                           stun_time_ms_t now) {

@@ -115,13 +115,12 @@ static bool is_user(app_t const *app, stun_const_view_t name) {
 
 static void short_term_request(stun_event_t const *event, app_t *app) {
   stun_const_view_t username = {};
-  bool const known = stun_auth_request_username(
-      event->request.message, event->request.attributes, &username);
+  bool const known =
+      stun_auth_request_username(event->request.attributes, &username);
   if (known) {
     stun_const_view_t const key =
         is_user(app, username) ? app->password : (stun_const_view_t){};
-    if (stun_auth_request_check(event->request.message,
-                                event->request.attributes, key)) {
+    if (stun_auth_request_check(event->request.attributes, key)) {
       answer(event, app, key);
       return;
     }
@@ -154,9 +153,8 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
   }
 
   stun_time_ms_t const current = now();
-  auto const verdict =
-      stun_auth_long_term_check(&app->long_term.server, event->request.message,
-                                event->request.attributes, key, current);
+  auto const verdict = stun_auth_long_term_check(
+      &app->long_term.server, event->request.attributes, key, current);
 
   if (verdict == STUN_AUTH_ACCEPTED) {
     answer(event, app, key);

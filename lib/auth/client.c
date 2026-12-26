@@ -39,7 +39,6 @@ stun_result_t stun_auth_client_request(stun_auth_client_t const *client,
 
 stun_auth_verdict_t
 stun_auth_client_response(stun_auth_client_t const *client,
-                          [[maybe_unused]] stun_message_t message,
                           stun_attribute_iterator_t const *attributes) {
   assert(client);
   assert(attributes);

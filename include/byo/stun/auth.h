@@ -123,14 +123,13 @@ typedef enum stun_auth_verdict {
  * Indications are never checked: they carry no credentials.
  *
  * @param[in] client     The client whose request this answers
- * @param[in] message    The response, from its event
- * @param[in] attributes Its attributes, from its event, not walked yet
+ * @param[in] attributes The response's attributes, from its event,
+ *                       not walked yet
  *
  * @returns STUN_AUTH_VERIFIED or STUN_AUTH_INTEGRITY
  */
 STUN_NODISCARD stun_auth_verdict_t
 stun_auth_client_response(stun_auth_client_t const *client,
-                          stun_message_t message,
                           stun_attribute_iterator_t const *attributes);
 
 /**
@@ -141,16 +140,15 @@ stun_auth_client_response(stun_auth_client_t const *client,
  * or no MESSAGE-INTEGRITY, and so authenticates nothing: answer it with
  * 400, through stun_auth_server_reject.
  *
- * @param[in]  message    The request, from its event
- * @param[in]  attributes Its attributes, from its event, not walked yet
+ * @param[in]  attributes The request's attributes, from its event,
+ *                        not walked yet
  * @param[out] username   The first USERNAME, borrowed from the datagram
  *                        for as long as the event's attributes are
  *
  * @returns Whether the request carries both
  */
 STUN_NODISCARD bool
-stun_auth_request_username(stun_message_t message,
-                           stun_attribute_iterator_t const *attributes,
+stun_auth_request_username(stun_attribute_iterator_t const *attributes,
                            stun_const_view_t *username);
 
 /**
@@ -163,15 +161,14 @@ stun_auth_request_username(stun_message_t message,
  * other, with the same key: stun_agent_success_response or
  * stun_agent_error_response.
  *
- * @param[in] message    The request, from its event
- * @param[in] attributes Its attributes, from its event, not walked yet
+ * @param[in] attributes The request's attributes, from its event,
+ *                       not walked yet
  * @param[in] key        The looked-up key, empty when the username has none
  *
  * @returns Whether the request is authenticated
  */
 STUN_NODISCARD bool
-stun_auth_request_check(stun_message_t message,
-                        stun_attribute_iterator_t const *attributes,
+stun_auth_request_check(stun_attribute_iterator_t const *attributes,
                         stun_const_view_t key);
 
 /**
@@ -264,8 +261,8 @@ stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
  * challenge back.
  *
  * @param[in] server     The long-term server the request came in on
- * @param[in] message    The request, from its event
- * @param[in] attributes Its attributes, from its event, not walked yet
+ * @param[in] attributes The request's attributes, from its event,
+ *                       not walked yet
  * @param[in] key        The looked-up key, empty when the username has none
  * @param[in] now        The current time, the agent's clock, for the
  *                       NONCE's expiry
@@ -284,7 +281,6 @@ stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
  */
 STUN_NODISCARD stun_auth_verdict_t
 stun_auth_long_term_check(stun_auth_long_term_server_t const *server,
-                          stun_message_t message,
                           stun_attribute_iterator_t const *attributes,
                           stun_const_view_t key,
                           stun_time_ms_t now);

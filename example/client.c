@@ -97,8 +97,7 @@ static state_t short_term_response(stun_event_t const *event,
   stun_auth_client_t *const client =
       (stun_auth_client_t *)event->response.transaction->ctx;
 
-  if (stun_auth_client_response(client, event->response.message,
-                                event->response.attributes) !=
+  if (stun_auth_client_response(client, event->response.attributes) !=
       STUN_AUTH_VERIFIED) {
     fprintf(stderr, "the answer failed the credential check\n");
     return FAILED;
