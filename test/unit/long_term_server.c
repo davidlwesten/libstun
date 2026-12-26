@@ -191,7 +191,7 @@ static stun_attribute_t nonce_of(stun_const_view_t value) {
 // USERNAME, and the key it looks up under it
 static stun_const_view_t looked_up_key(stun_event_t request) {
   stun_const_view_t name = EMPTY;
-  if (!stun_auth_long_term_username(request.request.attributes, &name)) {
+  if (!stun_auth_username(request.request.attributes, &name)) {
     return EMPTY;
   }
 
@@ -245,8 +245,7 @@ static void test_long_term_request_accepted() {
 
   auto const request = server_receive_request();
   stun_const_view_t name = EMPTY;
-  TEST_ASSERT_TRUE(
-      stun_auth_long_term_username(request.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(USER.data, name.data, USER.size);
 
   stun_const_view_t const key = looked_up_key(request);
@@ -299,8 +298,7 @@ static void test_missing_credential_attribute() {
   send_request(key, 2, (stun_attribute_t[]){realm_of(REALM), nonce_of(nonce)});
   auto const request = server_receive_request();
   stun_const_view_t name = EMPTY;
-  TEST_ASSERT_FALSE(
-      stun_auth_long_term_username(request.request.attributes, &name));
+  TEST_ASSERT_FALSE(stun_auth_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
                     stun_auth_long_term_server_check(
                         &LONG_TERM, request.request.attributes, key, NOW));

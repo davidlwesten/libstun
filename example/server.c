@@ -115,21 +115,22 @@ static bool is_user(app_t const *app, stun_const_view_t name) {
 
 static void short_term_request(stun_event_t const *event, app_t *app) {
   stun_const_view_t username = {};
-  bool const known =
-      stun_auth_request_username(event->request.attributes, &username);
-  if (known) {
-    stun_const_view_t const key =
-        is_user(app, username) ? app->password : (stun_const_view_t){};
-    if (stun_auth_short_term_server_check(event->request.attributes, key)) {
-      answer(event, app, key);
-      return;
-    }
+  stun_const_view_t key = {};
+  if (stun_auth_username(event->request.attributes, &username) &&
+      is_user(app, username)) {
+    key = app->password;
+  }
+
+  auto const verdict =
+      stun_auth_short_term_server_check(event->request.attributes, key);
+  if (verdict == STUN_AUTH_VERIFIED) {
+    answer(event, app, key);
+    return;
   }
 
   auto const result = stun_auth_short_term_server_reject(
       app->agent, &app->exchange.transaction, &app->exchange.body,
-      &event->request.message,
-      known ? STUN_ERROR_CODE_UNAUTHENTICATED : STUN_ERROR_CODE_BAD_REQUEST);
+      &event->request.message, verdict);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "stun_auth_short_term_server_reject: %s\n",
             result_name(result));
@@ -140,7 +141,7 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
   stun_const_view_t username = {};
   uint8_t derived_key[STUN_LONG_TERM_KEY_SIZE];
   stun_const_view_t key = {};
-  if (stun_auth_long_term_username(event->request.attributes, &username) &&
+  if (stun_auth_username(event->request.attributes, &username) &&
       is_user(app, username)) {
     // an empty password derives no key, and an empty key checks nothing
     auto const derived = stun_long_term_key(

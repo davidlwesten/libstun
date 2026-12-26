@@ -189,12 +189,11 @@ static stun_event_t client_receive() {
 // the request's attributes happens here, before the next receive
 static stun_const_view_t accept(stun_event_t request) {
   stun_const_view_t name;
-  TEST_ASSERT_TRUE(
-      stun_auth_request_username(request.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
 
   stun_const_view_t const key = key_for(name);
-  TEST_ASSERT_TRUE(
-      stun_auth_short_term_server_check(request.request.attributes, key));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, stun_auth_short_term_server_check(
+                                            request.request.attributes, key));
   return key;
 }
 
@@ -290,13 +289,12 @@ static void test_signed_request_verified() {
 
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
-  TEST_ASSERT_TRUE(
-      stun_auth_request_username(request.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(USER.data, name.data, USER.size);
 
   stun_const_view_t const key = key_for(name);
-  TEST_ASSERT_TRUE(
-      stun_auth_short_term_server_check(request.request.attributes, key));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, stun_auth_short_term_server_check(
+                                            request.request.attributes, key));
 
   // the checks walked copies, so the application's walk still starts at
   // its own attribute, before the USERNAME the filter added
@@ -484,9 +482,9 @@ static void test_request_without_username() {
 
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
-  TEST_ASSERT_FALSE(
-      stun_auth_request_username(request.request.attributes, &name));
-  TEST_ASSERT_FALSE(
+  TEST_ASSERT_FALSE(stun_auth_username(request.request.attributes, &name));
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_BAD_REQUEST,
       stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
 
   end();
@@ -503,9 +501,9 @@ static void test_request_without_integrity() {
 
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
-  TEST_ASSERT_FALSE(
-      stun_auth_request_username(request.request.attributes, &name));
-  TEST_ASSERT_FALSE(
+  TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_BAD_REQUEST,
       stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
 
   end();
@@ -532,10 +530,10 @@ static void test_first_username_counts() {
 
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
-  TEST_ASSERT_TRUE(
-      stun_auth_request_username(request.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(SECOND.data, name.data, SECOND.size);
-  TEST_ASSERT_TRUE(
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_VERIFIED,
       stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
 
   answer_success(&request.request.message, PASSWORD);
@@ -555,9 +553,10 @@ static void test_first_username_counts() {
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 
   auto const later = server_receive_request(request_size, request_wire);
-  TEST_ASSERT_TRUE(stun_auth_request_username(later.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(later.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(SECOND.data, name.data, SECOND.size);
-  TEST_ASSERT_FALSE(stun_auth_short_term_server_check(later.request.attributes,
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_short_term_server_check(later.request.attributes,
                                                       key_for(name)));
 
   end();
@@ -570,14 +569,16 @@ static void test_request_check_keys() {
 
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
-  TEST_ASSERT_TRUE(
-      stun_auth_request_username(request.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
 
-  TEST_ASSERT_TRUE(stun_auth_short_term_server_check(request.request.attributes,
-                                                     key_for(name)));
-  TEST_ASSERT_FALSE(
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, key_for(name)));
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
       stun_auth_short_term_server_check(request.request.attributes, OTHER));
-  TEST_ASSERT_FALSE(
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
       stun_auth_short_term_server_check(request.request.attributes, EMPTY));
 
   end();
@@ -590,14 +591,13 @@ static void test_reject_unsigned_error() {
 
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
-  TEST_ASSERT_FALSE(
-      stun_auth_request_username(request.request.attributes, &name));
+  TEST_ASSERT_FALSE(stun_auth_username(request.request.attributes, &name));
 
   auto b17 = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_short_term_server_reject(
                         server, &answer_transaction, &b17,
-                        &request.request.message, STUN_ERROR_CODE_BAD_REQUEST));
+                        &request.request.message, STUN_AUTH_BAD_REQUEST));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 
   auto const response = client_receive();
@@ -609,6 +609,43 @@ static void test_reject_unsigned_error() {
   auto const error = next_attribute(&walk);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, error.type);
   TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_BAD_REQUEST, error.error_code);
+
+  end();
+}
+
+// a key that doesn't check is answered 401, and a verified request isn't
+// one to reject
+static void test_reject_unauthenticated() {
+  begin();
+
+  send_user_request();
+
+  auto const request = server_receive_request(request_size, request_wire);
+  auto const verdict =
+      stun_auth_short_term_server_check(request.request.attributes, OTHER);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED, verdict);
+
+  auto refused = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_auth_short_term_server_reject(
+                        server, &answer_transaction, &refused,
+                        &request.request.message, STUN_AUTH_VERIFIED));
+
+  auto body = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_short_term_server_reject(
+                                        server, &answer_transaction, &body,
+                                        &request.request.message, verdict));
+  send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
+
+  auto const response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+  TEST_ASSERT_FALSE(stun_message_has(&response.response.message,
+                                     STUN_ATTRIBUTE_MESSAGE_INTEGRITY));
+
+  stun_attribute_iterator_t walk = *response.response.attributes;
+  auto const error = next_attribute(&walk);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ERROR_CODE, error.type);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_UNAUTHENTICATED, error.error_code);
 
   end();
 }
@@ -632,7 +669,7 @@ static void test_reject_carries_callers_attribute() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_short_term_server_reject(
                         server, &answer_transaction, &b18,
-                        &request.request.message, STUN_ERROR_CODE_BAD_REQUEST));
+                        &request.request.message, STUN_AUTH_BAD_REQUEST));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 
   auto const response = client_receive();
@@ -669,10 +706,10 @@ static void test_client_and_server_one_agent() {
   auto const incoming = receive_on(client, second_size, second_wire);
   TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, incoming.type);
   stun_const_view_t name;
-  TEST_ASSERT_TRUE(
-      stun_auth_request_username(incoming.request.attributes, &name));
+  TEST_ASSERT_TRUE(stun_auth_username(incoming.request.attributes, &name));
   stun_const_view_t const peer_key = key_for(name);
-  TEST_ASSERT_TRUE(
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_VERIFIED,
       stun_auth_short_term_server_check(incoming.request.attributes, peer_key));
   stun_message_t const peer_request = incoming.request.message;
 
@@ -766,8 +803,9 @@ static void test_walked_request_checks_nothing() {
   }
 
   stun_const_view_t name;
-  TEST_ASSERT_FALSE(stun_auth_request_username(&walked, &name));
-  TEST_ASSERT_FALSE(stun_auth_short_term_server_check(&walked, PASSWORD));
+  TEST_ASSERT_FALSE(stun_auth_username(&walked, &name));
+  TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
+                    stun_auth_short_term_server_check(&walked, PASSWORD));
 
   end();
 }
@@ -810,6 +848,7 @@ void auth_filter_tests() {
   RUN_TEST(test_first_username_counts);
   RUN_TEST(test_request_check_keys);
   RUN_TEST(test_reject_unsigned_error);
+  RUN_TEST(test_reject_unauthenticated);
   RUN_TEST(test_reject_carries_callers_attribute);
   RUN_TEST(test_client_and_server_one_agent);
   RUN_TEST(test_client_request_limits);

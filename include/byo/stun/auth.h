@@ -85,11 +85,13 @@ typedef enum stun_auth_verdict {
   STUN_AUTH_VERIFIED,
   /// A response's MESSAGE-INTEGRITY was absent, or didn't check
   STUN_AUTH_UNVERIFIED,
-  /// Its MESSAGE-INTEGRITY came without a USERNAME, REALM or NONCE to go
-  /// with it: answer it 400
+  /// A request's MESSAGE-INTEGRITY came without the USERNAME, REALM or
+  /// NONCE to go with it, or a short-term one without MESSAGE-INTEGRITY:
+  /// answer it 400
   STUN_AUTH_BAD_REQUEST,
-  /// Nothing authenticated it: the request a long-term server answers
-  /// with a 401 challenge; a client's 401 that taught it nothing new,
+  /// Nothing authenticated it: the request a server answers with 401,
+  /// a long-term one with a challenge; a client's 401 that taught it nothing
+  /// new,
   /// realm and nonce unchanged, or one with neither to retry under
   STUN_AUTH_UNAUTHENTICATED,
   /// Its NONCE isn't one made for the server's secret, or has expired:
@@ -131,71 +133,71 @@ stun_auth_short_term_client_check(stun_auth_short_term_client_t const *client,
                                   stun_attribute_iterator_t const *attributes);
 
 /**
- * @brief The USERNAME a request was authenticated under, the first one it
- *        carries
+ * @brief The first USERNAME a request carries, to look its key up under
  *
- * A later one proves nothing. False says the request carries no USERNAME
- * or no MESSAGE-INTEGRITY, and so authenticates nothing: answer it with
- * 400, through stun_auth_short_term_server_reject.
+ * A later one proves nothing, and this one proves nothing until the
+ * check the key looked up under it goes to says STUN_AUTH_VERIFIED.
  *
  * @param[in]  attributes The request's attributes, from its event,
  *                        not walked yet
  * @param[out] username   The first USERNAME, borrowed from the datagram
  *                        for as long as the event's attributes are
  *
- * @returns Whether the request carries both
+ * @returns Whether the request carries a USERNAME
  */
 STUN_NODISCARD bool
-stun_auth_request_username(stun_attribute_iterator_t const *attributes,
-                           stun_const_view_t *username);
+stun_auth_username(stun_attribute_iterator_t const *attributes,
+                   stun_const_view_t *username);
 
 /**
- * @brief Whether a request's MESSAGE-INTEGRITY checks with `key`, which
- *        the application looked up for its username
+ * @brief How a request stands against `key`, which the application
+ *        looked up for its username
  *
  * An empty key never checks, since an HMAC with an empty key is one anyone
- * can compute. False is answered with 401, through
- * stun_auth_short_term_server_reject. A request this accepted is answered like
- * any other, with the same key: stun_agent_success_response or
- * stun_agent_error_response.
+ * can compute. A request this verifies is answered like any other, with
+ * the same key: stun_agent_success_response or stun_agent_error_response.
+ * Any other is answered through stun_auth_short_term_server_reject.
  *
  * @param[in] attributes The request's attributes, from its event,
  *                       not walked yet
  * @param[in] key        The looked-up key, empty when the username has none
  *
- * @returns Whether the request is authenticated
+ * @returns - STUN_AUTH_BAD_REQUEST: no USERNAME or no MESSAGE-INTEGRITY,
+ *            so nothing to authenticate
+ *          - STUN_AUTH_UNAUTHENTICATED: MESSAGE-INTEGRITY doesn't check
+ *            with the key
+ *          - STUN_AUTH_VERIFIED: it checks
  */
-STUN_NODISCARD bool
+STUN_NODISCARD stun_auth_verdict_t
 stun_auth_short_term_server_check(stun_attribute_iterator_t const *attributes,
                                   stun_const_view_t key);
 
 /**
- * @brief Answer `message` with an unsigned error response carrying
- *        ERROR-CODE `error`
+ * @brief Answer a request the short-term check turned down, unsigned
  *
- * For the requests the two checks above turned down, with 400 or 401:
- * signing an answer speaks with an established identity, which a rejected
- * request established none. ERROR-CODE is written after the body's
- * attributes, and the answer goes out unsigned. The body may carry
- * attributes of the caller's own, e.g. a SOFTWARE, but not an ERROR-CODE:
- * a requester processes only the first copy of a repeated attribute, so it
- * would read the body's and miss `error`.
+ * STUN_AUTH_BAD_REQUEST is answered with 400, STUN_AUTH_UNAUTHENTICATED
+ * with 401: signing an answer speaks with an established identity, which
+ * a rejected request established none. ERROR-CODE is written after the
+ * body's attributes. The body may carry attributes of the caller's own,
+ * e.g. a SOFTWARE, but not an ERROR-CODE: a requester processes only the
+ * first copy of a repeated attribute, so it would read the body's.
  *
  * @param[in]     agent       The agent the request came in on
  * @param[in,out] transaction A transaction that isn't in flight
  * @param[in,out] body        The body stun_transaction_init returned for
  *                            `transaction`
  * @param[in]     message     The request to answer, from its event
- * @param[in]     error       The ERROR-CODE to answer with
+ * @param[in]     verdict     The check's verdict
  *
- * @returns As stun_agent_error_response
+ * @returns STUN_RESULT_INVALID for any other verdict, or as
+ *          stun_agent_error_response
  */
 STUN_NODISCARD stun_result_t
 stun_auth_short_term_server_reject(stun_agent_t *agent,
                                    stun_transaction_t *transaction,
                                    stun_message_builder_t *body,
                                    stun_message_t const *message,
-                                   uint16_t error);
+                                   stun_auth_verdict_t verdict);
 
 /**
  * @brief A long-term server: what it challenges with, and what its
@@ -203,9 +205,9 @@ stun_auth_short_term_server_reject(stun_agent_t *agent,
  *
  * The application fills all three in and keeps the bytes the two views
  * borrow valid while the server is in use. A request comes with nothing
- * verified: the application takes its USERNAME, looks a key up under it
- * as it does for short-term credentials, and hands that to
- * stun_auth_long_term_server_check.
+ * verified: the application takes its USERNAME with stun_auth_username,
+ * looks a key up under it as it does for short-term credentials, and
+ * hands that to stun_auth_long_term_server_check.
  *
  * The secret is random bytes of its own, never a password or any other
  * credential: every 401 hands out an HMAC under it to anyone who asks,
@@ -223,24 +225,6 @@ typedef struct stun_auth_long_term_server {
   /// positive
   stun_time_ms_t lifetime;
 } stun_auth_long_term_server_t;
-
-/**
- * @brief The first USERNAME a request carries, which proves nothing yet
- *
- * A later one proves nothing either. This one is unverified until the
- * key looked up under it checks, in stun_auth_long_term_server_check; false
- * says the request carries no USERNAME.
- *
- * @param[in]  attributes The request's attributes, from its event, not
- *                        walked yet
- * @param[out] username   The first USERNAME, borrowed from the datagram
- *                        for as long as the event's attributes are
- *
- * @returns Whether the request carries a USERNAME
- */
-STUN_NODISCARD bool
-stun_auth_long_term_username(stun_attribute_iterator_t const *attributes,
-                             stun_const_view_t *username);
 
 /**
  * @brief How a request to a long-term server stands, once the
@@ -300,7 +284,7 @@ stun_auth_long_term_server_check(stun_auth_long_term_server_t const *server,
  * @param[in,out] body        The body stun_transaction_init returned for
  *                            `transaction`
  * @param[in]     message     The request to answer, from its event
- * @param[in]     outcome     The check's verdict, other than VERIFIED
+ * @param[in]     verdict     The check's verdict, other than VERIFIED
  * @param[in]     now         The current time, the agent's clock, for the
  *                            NONCE's expiry
  *
@@ -313,7 +297,7 @@ stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,
                                   stun_transaction_t *transaction,
                                   stun_message_builder_t *body,
                                   stun_message_t const *message,
-                                  stun_auth_verdict_t outcome,
+                                  stun_auth_verdict_t verdict,
                                   stun_time_ms_t now);
 
 /**

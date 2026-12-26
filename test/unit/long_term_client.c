@@ -293,7 +293,7 @@ static void test_long_term_handshake() {
 
   stun_const_view_t name = EMPTY;
   TEST_ASSERT_TRUE(
-      stun_auth_long_term_username(signed_request.request.attributes, &name));
+      stun_auth_username(signed_request.request.attributes, &name));
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
                     stun_auth_long_term_server_check(
                         &LONG_TERM, signed_request.request.attributes,
