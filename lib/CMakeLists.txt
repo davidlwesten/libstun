@@ -9,6 +9,7 @@ function(stun_add_library target)
     PRIVATE
       agent.c
       attribute.c
+      attributes/address.c
       attributes/error_code.c
       attributes/fingerprint.c
       attributes/mapped_address.c

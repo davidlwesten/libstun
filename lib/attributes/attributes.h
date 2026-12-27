@@ -16,6 +16,15 @@ static constexpr stun_attribute_read_result_t STUN_INVALID_READ_RESULT = {
 };
 
 /**
+ * @brief Decode a MAPPED-ADDRESS-style value, which isn't XORed
+ *
+ * @returns false if the value isn't an IPv4 or IPv6 address of the right
+ *          length
+ */
+bool stun_attribute_decode_address(stun_const_view_t value,
+                                   stun_socket_address_t *address);
+
+/**
  * @brief Parse an ERROR-CODE
  */
 stun_attribute_read_result_t
