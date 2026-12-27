@@ -333,6 +333,10 @@ void sim_start_with_agent_server(sim_t *sim) {
 
 void sim_hold(sim_t *sim) { sim_agent_server_hold(&sim->agent_server); }
 
+void sim_redirect(sim_t *sim, stun_socket_address_t alternate) {
+  sim_agent_server_redirect(&sim->agent_server, alternate);
+}
+
 void sim_answer(sim_t *sim) {
   sim_agent_server_answer(&sim->agent_server, sim->now);
 }

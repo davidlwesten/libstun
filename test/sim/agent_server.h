@@ -12,6 +12,9 @@ typedef struct sim_agent_server {
   stun_agent_t *agent;
   stun_socket_address_t source;
   bool holding;
+  /// whether requests are answered 300 with `alternate`
+  bool redirect;
+  stun_socket_address_t alternate;
   size_t kept_count;
   stun_message_t kept_messages[SIM_AGENT_SERVER_SLOTS];
   stun_transaction_t transactions[SIM_AGENT_SERVER_SLOTS];
@@ -36,3 +39,6 @@ void sim_agent_server_receive(sim_agent_server_t *server,
 void sim_agent_server_answer(sim_agent_server_t *server, stun_time_ms_t now);
 
 void sim_agent_server_hold(sim_agent_server_t *server);
+
+void sim_agent_server_redirect(sim_agent_server_t *server,
+                               stun_socket_address_t alternate);

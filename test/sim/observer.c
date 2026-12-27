@@ -91,6 +91,8 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
   bool found_address = false;
   stun_socket_address_t mapped_address = {};
   uint16_t error_code = 0;
+  bool has_alternate = false;
+  stun_socket_address_t alternate_server = {};
   auto const attrs = event->response.attributes;
   for (auto next = stun_attribute_next(attrs); next.has_value;
        next = stun_attribute_next(attrs)) {
@@ -100,6 +102,10 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
                                                message->transaction_id);
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       error_code = next.value.error_code;
+    } else if (next.value.type == STUN_ATTRIBUTE_ALTERNATE_SERVER &&
+               !has_alternate) {
+      has_alternate = true;
+      alternate_server = next.value.alternate_server;
     }
   }
 
@@ -128,6 +134,8 @@ static void on_response(sim_observer_t *observer, stun_event_t const *event) {
   } else {
     request->outcome = SIM_OUTCOME_ERROR;
     request->error_code = error_code;
+    request->has_alternate = has_alternate;
+    request->alternate_server = alternate_server;
   }
 }
 

@@ -74,8 +74,32 @@ SIM_SCENARIO(test_sim_agent_server_answers_later) {
   sim_assert_idle(sim);
 }
 
+SIM_SCENARIO(test_sim_agent_server_redirects) {
+  sim_start_with_agent_server(sim);
+  stun_socket_address_t const alternate = {
+      .ip = {{0x20, 0x01, 0x0D, 0xB8, [15] = 1}},
+      .port = 3479,
+  };
+  sim_redirect(sim, alternate);
+  auto const transaction = sim_binding(sim);
+
+  sim_run_for(sim, SIM_ROUND_TRIP);
+  auto const observed = sim_observer_find(&sim->observer, transaction);
+  TEST_ASSERT_TRUE(observed->has_outcome);
+  TEST_ASSERT_EQUAL(SIM_OUTCOME_ERROR, observed->outcome);
+  TEST_ASSERT_EQUAL_UINT16(STUN_ERROR_CODE_TRY_ALTERNATE, observed->error_code);
+  TEST_ASSERT_TRUE(observed->has_alternate);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(alternate.ip.addr,
+                                observed->alternate_server.ip.addr,
+                                sizeof(alternate.ip.addr));
+  TEST_ASSERT_EQUAL_UINT16(alternate.port, observed->alternate_server.port);
+
+  sim_assert_idle(sim);
+}
+
 void server_scenario_tests() {
   RUN_TEST(test_sim_agent_server);
   RUN_TEST(test_sim_agent_server_under_faults);
   RUN_TEST(test_sim_agent_server_answers_later);
+  RUN_TEST(test_sim_agent_server_redirects);
 }

@@ -55,6 +55,9 @@ void sim_hold(sim_t *sim);
 
 void sim_answer(sim_t *sim);
 
+// Have the agent server answer every request 300 with `alternate`
+void sim_redirect(sim_t *sim, stun_socket_address_t alternate);
+
 void sim_set_faults(sim_t *sim, sim_random_faults_config_t config);
 
 void sim_set_network_behavior(sim_t *sim, sim_network_behavior_t behavior);

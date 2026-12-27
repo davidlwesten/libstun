@@ -9,6 +9,7 @@ bool sim_agent_server_start(sim_agent_server_t *server,
                             void *on_send_ctx) {
   server->source = source;
   server->holding = false;
+  server->redirect = false;
   server->kept_count = 0;
   server->on_send = on_send;
   server->on_send_ctx = on_send_ctx;
@@ -28,6 +29,12 @@ void sim_agent_server_end(sim_agent_server_t *server) {
 
 void sim_agent_server_hold(sim_agent_server_t *server) {
   server->holding = true;
+}
+
+void sim_agent_server_redirect(sim_agent_server_t *server,
+                               stun_socket_address_t alternate) {
+  server->redirect = true;
+  server->alternate = alternate;
 }
 
 static void drain_sends(sim_agent_server_t *server, stun_time_ms_t now) {
@@ -62,6 +69,27 @@ static void answer_one(sim_agent_server_t *server, size_t index) {
                             (stun_view_t){.size = SIM_AGENT_SERVER_BUFFER_SIZE,
                                           .data = server->buffers[index]},
                             nullptr);
+
+  if (server->redirect) {
+    stun_attribute_t const error_code = {
+        .type = STUN_ATTRIBUTE_ERROR_CODE,
+        .error_code = STUN_ERROR_CODE_TRY_ALTERNATE,
+    };
+    stun_attribute_t const alternate_server = {
+        .type = STUN_ATTRIBUTE_ALTERNATE_SERVER,
+        .alternate_server = server->alternate,
+    };
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                      stun_message_builder_write(&body, &error_code));
+    TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                      stun_message_builder_write(&body, &alternate_server));
+    TEST_ASSERT_EQUAL_MESSAGE(
+        STUN_RESULT_OK,
+        stun_agent_error_response(server->agent, &server->transactions[index],
+                                  request, (stun_const_view_t){}, &body),
+        "agent server failed to redirect a request");
+    return;
+  }
 
   stun_attribute_t const attr = {
       .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,

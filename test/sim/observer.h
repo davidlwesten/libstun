@@ -23,6 +23,9 @@ typedef struct sim_observed_request {
   } outcome;
   uint16_t error_code;
   stun_socket_address_t mapped_address;
+  /// The first ALTERNATE-SERVER of an error, if it had one
+  bool has_alternate;
+  stun_socket_address_t alternate_server;
 } sim_observed_request_t;
 
 typedef struct sim_observer {
