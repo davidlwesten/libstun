@@ -182,6 +182,30 @@ void print_address(stun_socket_address_t const *address) {
   }
 }
 
+binding_answer_t read_binding_answer(stun_message_t const *message,
+                                     stun_attribute_iterator_t *attributes) {
+  binding_answer_t answer = {
+      .success = message->message_class == STUN_CLASS_SUCCESS,
+      .has_unknown = message->unknown.count > 0,
+      .unknown_type = message->unknown.types[0],
+  };
+
+  for (auto next = stun_attribute_next(attributes); next.has_value;
+       next = stun_attribute_next(attributes)) {
+    if (answer.success &&
+        next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+      answer.has_mapped = true;
+      answer.mapped = stun_xor_address_decode(next.value.xor_mapped_address,
+                                              message->transaction_id);
+    } else if (!answer.success &&
+               next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
+      answer.error_code = next.value.error_code;
+    }
+  }
+
+  return answer;
+}
+
 bool parse_credentials(int argc, char *argv[], credentials_t *credentials) {
   *credentials = (credentials_t){};
   int opt;

@@ -44,44 +44,32 @@ typedef struct app {
 // print the mapped address, or why there wasn't one; true for the address
 static bool print_response(stun_message_t const *message,
                            stun_attribute_iterator_t *attributes) {
-  bool const success = message->message_class == STUN_CLASS_SUCCESS;
-  bool found = false;
-  stun_socket_address_t mapped;
-  uint16_t error_code;
+  auto const answer = read_binding_answer(message, attributes);
 
-  for (auto next = stun_attribute_next(attributes); next.has_value;
-       next = stun_attribute_next(attributes)) {
-    if (success && next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
-      found = true;
-      mapped = stun_xor_address_decode(next.value.xor_mapped_address,
-                                       message->transaction_id);
-    } else if (!success && next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
-      found = true;
-      error_code = next.value.error_code;
-    }
-  }
-
-  if (message->unknown.count > 0) {
+  if (answer.has_unknown) {
     fprintf(stderr,
             "the server's answer has a comprehension-required attribute it "
             "doesn't know: 0x%04X\n",
-            message->unknown.types[0]);
+            answer.unknown_type);
     return false;
   }
 
-  if (!found) {
-    fprintf(stderr, success ? "the server's answer has no mapped address\n"
-                            : "the server answered with an error but no "
-                              "code\n");
+  if (answer.success && !answer.has_mapped) {
+    fprintf(stderr, "the server's answer has no mapped address\n");
     return false;
   }
 
-  if (!success) {
-    fprintf(stderr, "the server answered with error %u\n", error_code);
+  if (!answer.success && answer.error_code == 0) {
+    fprintf(stderr, "the server answered with an error but no code\n");
     return false;
   }
 
-  print_address(&mapped);
+  if (!answer.success) {
+    fprintf(stderr, "the server answered with error %u\n", answer.error_code);
+    return false;
+  }
+
+  print_address(&answer.mapped);
   return true;
 }
 

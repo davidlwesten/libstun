@@ -35,50 +35,9 @@ typedef struct probe {
   bool running;
   /// true once a response arrived
   bool responded;
-  /// true if the response was a success class
-  bool success;
-  /// true if a success carried the mapped address we're after
-  bool answered;
-  stun_socket_address_t mapped;
-  /// an ERROR-CODE, if the answer was an error
-  uint16_t error_code;
-  /// true if the answer had a comprehension-required attribute we don't know
-  bool has_unknown_required;
-  /// its type, if has_unknown_required
-  uint16_t unknown_required_type;
+  /// what it said, once it arrived
+  binding_answer_t answer;
 } probe_t;
-
-// record what the server answered: a mapped address, or its error
-static void record_response(stun_message_t const *message,
-                            stun_attribute_iterator_t *attributes,
-                            probe_t *probe) {
-  probe->running = false;
-  probe->responded = true;
-  probe->success = message->message_class == STUN_CLASS_SUCCESS;
-
-  // read all of them first: an unknown comprehension-required type can
-  // come after XOR-MAPPED-ADDRESS
-  for (auto next = stun_attribute_next(attributes); next.has_value;
-       next = stun_attribute_next(attributes)) {
-    if (next.value.type == STUN_ATTRIBUTE_UNKNOWN &&
-        next.value.unknown.required) {
-      probe->has_unknown_required = true;
-      probe->unknown_required_type = next.value.unknown.wire_type;
-    } else if (next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS &&
-               probe->success) {
-      probe->mapped = stun_xor_address_decode(next.value.xor_mapped_address,
-                                              message->transaction_id);
-      probe->answered = true;
-    } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
-      probe->error_code = next.value.error_code;
-    }
-  }
-
-  // an unknown comprehension-required type outweighs any mapped address
-  if (probe->has_unknown_required) {
-    probe->answered = false;
-  }
-}
 
 // handle an event from either poll or receive
 static void handle_event(stun_event_t const *event, int fd) {
@@ -92,8 +51,10 @@ static void handle_event(stun_event_t const *event, int fd) {
   }
   case STUN_EVENT_RESPONSE: {
     probe_t *const probe = (probe_t *)event->response.transaction->ctx;
-    record_response(&event->response.message, event->response.attributes,
-                    probe);
+    probe->running = false;
+    probe->responded = true;
+    probe->answer = read_binding_answer(&event->response.message,
+                                        event->response.attributes);
     break;
   }
   case STUN_EVENT_FAILURE: {
@@ -106,21 +67,28 @@ static void handle_event(stun_event_t const *event, int fd) {
   }
 }
 
+// whether a server answered with the address it sees us at
+static bool answered(probe_t const *probe) {
+  return probe->responded && !probe->answer.has_unknown &&
+         probe->answer.has_mapped;
+}
+
 // what one server answered, label says which one
 static void report(probe_t const *probe, char const *label) {
   if (!probe->responded) {
     fprintf(stderr, "no usable answer from %s\n", label);
-  } else if (probe->has_unknown_required) {
+  } else if (probe->answer.has_unknown) {
     fprintf(stderr,
             "%s's answer has a comprehension-required attribute it doesn't "
             "know: 0x%04X\n",
-            label, probe->unknown_required_type);
-  } else if (probe->answered) {
+            label, probe->answer.unknown_type);
+  } else if (answered(probe)) {
     printf("%s saw us at ", label);
-    print_address(&probe->mapped);
-  } else if (!probe->success && probe->error_code != 0) {
-    fprintf(stderr, "%s answered with error %u\n", label, probe->error_code);
-  } else if (probe->success) {
+    print_address(&probe->answer.mapped);
+  } else if (!probe->answer.success && probe->answer.error_code != 0) {
+    fprintf(stderr, "%s answered with error %u\n", label,
+            probe->answer.error_code);
+  } else if (probe->answer.success) {
     fprintf(stderr, "%s answered without an address\n", label);
   } else {
     fprintf(stderr, "%s answered without an error code\n", label);
@@ -138,7 +106,7 @@ static bool verdict(size_t count, probe_t const probes[count]) {
   if (count == 1) {
     report(&probes[0], "the server");
 
-    if (!probes[0].answered) {
+    if (!answered(&probes[0])) {
       return false;
     }
 
@@ -149,13 +117,13 @@ static bool verdict(size_t count, probe_t const probes[count]) {
   report(&probes[0], probes[0].server.host);
   report(&probes[1], probes[1].server.host);
 
-  if (!probes[0].answered || !probes[1].answered) {
+  if (!answered(&probes[0]) || !answered(&probes[1])) {
     printf("both servers have to answer to classify the NAT\n");
     return false;
   }
 
-  stun_socket_address_t const *const one = &probes[0].mapped;
-  stun_socket_address_t const *const other = &probes[1].mapped;
+  stun_socket_address_t const *const one = &probes[0].answer.mapped;
+  stun_socket_address_t const *const other = &probes[1].answer.mapped;
 
   if (memcmp(one->ip.addr, other->ip.addr, sizeof(one->ip.addr)) != 0) {
     printf("the servers saw different addresses: symmetric NAT\n");

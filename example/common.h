@@ -59,6 +59,24 @@ bool read_datagram(int fd, size_t size, uint8_t data[size], size_t *length);
 // Print an address as 1.2.3.4:5000 or [2001:db8::1]:5000
 void print_address(stun_socket_address_t const *address);
 
+// What a Binding answer says
+typedef struct binding_answer {
+  bool success;
+  /// true if a success carried XOR-MAPPED-ADDRESS
+  bool has_mapped;
+  stun_socket_address_t mapped;
+  /// an error's ERROR-CODE, 0 if it had none
+  uint16_t error_code;
+  /// true if the answer had a comprehension-required type we don't know
+  bool has_unknown;
+  /// the first such type
+  uint16_t unknown_type;
+} binding_answer_t;
+
+// Read a Binding answer's attributes
+binding_answer_t read_binding_answer(stun_message_t const *message,
+                                     stun_attribute_iterator_t *attributes);
+
 // -u user -p password [-r realm], each null when not given
 typedef struct credentials {
   char const *user;
