@@ -543,6 +543,74 @@ static void test_message_build_xor_mapped_address_that_doesnt_fit() {
   TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
 }
 
+static stun_attribute_t alternate(stun_socket_address_t address) {
+  return (stun_attribute_t){
+      .type = STUN_ATTRIBUTE_ALTERNATE_SERVER,
+      .alternate_server = address,
+  };
+}
+
+// ALTERNATE-SERVER goes out as written, not XORed, and parses back
+static void expect_alternate_server(stun_socket_address_t address,
+                                    size_t size,
+                                    uint8_t const expected[size]) {
+  uint8_t buffer[64];
+  auto const attribute = alternate(address);
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &attribute));
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE + size, builder.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer + STUN_WIRE_HEADER_MIN_SIZE,
+                                size);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ALTERNATE_SERVER, next.value.type);
+  TEST_ASSERT_EQUAL_MEMORY(&address.ip, &next.value.alternate_server.ip,
+                           sizeof(address.ip));
+  TEST_ASSERT_EQUAL_UINT16(address.port, next.value.alternate_server.port);
+}
+
+static void test_message_build_alternate_server_ipv4() {
+  stun_socket_address_t const address = {
+      .ip = {{[10] = 0xFF, 0xFF, 192, 0, 2, 1}},
+      .port = 32853,
+  };
+  uint8_t const expected[] = {ALTERNATE_SERVER_V4};
+  expect_alternate_server(address, sizeof(expected), expected);
+}
+
+static void test_message_build_alternate_server_ipv6() {
+  stun_socket_address_t const address = {
+      .ip = {{0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22,
+              0x33, 0x44, 0x55, 0x66, 0x77}},
+      .port = 32853,
+  };
+  uint8_t const expected[] = {ALTERNATE_SERVER_V6};
+  expect_alternate_server(address, sizeof(expected), expected);
+}
+
+static void test_message_build_alternate_server_that_doesnt_fit() {
+  // one byte too small for the attribute's header and its IPv4 value
+  uint8_t buffer[31];
+  auto const attribute = alternate((stun_socket_address_t){
+      .ip = {{[10] = 0xFF, 0xFF, 192, 0, 2, 1}},
+      .port = 32853,
+  });
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
+                    stun_message_builder_write(&builder, &attribute));
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
+}
+
 static void test_message_build_rejects_a_zeroed_xor_address() {
   uint8_t buffer[64];
   auto builder =
@@ -1105,6 +1173,9 @@ void message_tests() {
   RUN_TEST(test_message_build_xor_mapped_address_ipv4);
   RUN_TEST(test_message_build_xor_mapped_address_ipv6);
   RUN_TEST(test_message_build_xor_mapped_address_that_doesnt_fit);
+  RUN_TEST(test_message_build_alternate_server_ipv4);
+  RUN_TEST(test_message_build_alternate_server_ipv6);
+  RUN_TEST(test_message_build_alternate_server_that_doesnt_fit);
   RUN_TEST(test_message_build_rejects_a_zeroed_xor_address);
   RUN_TEST(test_message_build_write_rejects_unsupported_types);
   RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);

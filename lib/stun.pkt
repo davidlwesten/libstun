@@ -60,6 +60,7 @@ enum AttributeType : u16 {
   NONCE = 0x0015,
   XOR_MAPPED_ADDRESS = 0x0020,
   SOFTWARE = 0x8022,
+  ALTERNATE_SERVER = 0x8023,
   FINGERPRINT = 0x8028,
 }
 
@@ -68,9 +69,9 @@ enum Family : u8 {
   IPV6 = 0x02,
 }
 
-// The value of MAPPED-ADDRESS and XOR-MAPPED-ADDRESS, whose port and
-// address are XORed with the cookie (and an IPv6 address also with the
-// transaction ID).
+// The value of MAPPED-ADDRESS, ALTERNATE-SERVER and XOR-MAPPED-ADDRESS. In
+// XOR-MAPPED-ADDRESS the port and address are XORed with the cookie (and an
+// IPv6 address also with the transaction ID).
 message Address {
   _: u8;
   family: Family;

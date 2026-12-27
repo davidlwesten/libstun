@@ -25,6 +25,33 @@ bool stun_attribute_decode_address(stun_const_view_t value,
                                    stun_socket_address_t *address);
 
 /**
+ * @brief Encode an address the way MAPPED-ADDRESS carries it, not XORed
+ *
+ * An IPv4-mapped address goes out as IPv4, any other as IPv6.
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_encode_address(stun_socket_address_t address, stun_view_t out);
+
+/**
+ * @brief Parse an ALTERNATE-SERVER
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_alternate_server(stun_wire_attribute_t const *attribute,
+                                      stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build an ALTERNATE-SERVER's value, without its attribute header or
+ *        padding
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_alternate_server(stun_attribute_t const *attribute,
+                                      stun_view_t out);
+
+/**
  * @brief Parse an ERROR-CODE
  */
 stun_attribute_read_result_t

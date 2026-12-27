@@ -34,3 +34,22 @@ bool stun_attribute_decode_address(stun_const_view_t value,
 
   return false;
 }
+
+stun_attribute_write_result_t
+stun_attribute_encode_address(stun_socket_address_t address, stun_view_t out) {
+  struct stun_wire_address wire = {.port = address.port};
+  if (memcmp(address.ip.addr, IPV4_MAPPED_PREFIX, sizeof(IPV4_MAPPED_PREFIX)) ==
+      0) {
+    wire.family = STUN_WIRE_FAMILY_IPV4;
+    memcpy(wire.address.ipv4.addr, address.ip.addr + sizeof(IPV4_MAPPED_PREFIX),
+           IPV4_SIZE);
+  } else {
+    wire.family = STUN_WIRE_FAMILY_IPV6;
+    memcpy(wire.address.ipv6.addr, address.ip.addr, IPV6_SIZE);
+  }
+
+  size_t written = 0;
+  auto const status =
+      stun_wire_address_encode(&wire, out.data, out.size, &written);
+  return (stun_attribute_write_result_t){.status = status, .written = written};
+}

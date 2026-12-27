@@ -97,7 +97,7 @@ stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
  * type. So far the agent can send SOFTWARE, USERNAME, REALM, NONCE,
- * XOR-MAPPED-ADDRESS, ERROR-CODE and UNKNOWN-ATTRIBUTES.
+ * XOR-MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES and ALTERNATE-SERVER.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
@@ -110,6 +110,7 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_USERNAME,
   STUN_ATTRIBUTE_REALM,
   STUN_ATTRIBUTE_NONCE,
+  STUN_ATTRIBUTE_ALTERNATE_SERVER,
   STUN_ATTRIBUTE_FINGERPRINT,
 } stun_attribute_type_t;
 
@@ -156,6 +157,10 @@ typedef struct stun_attribute {
     /// See stun_xor_address_t
     stun_xor_address_t xor_mapped_address;
     stun_socket_address_t mapped_address;
+    /// Where a 300 (Try Alternate) sends the client. A server includes one
+    /// of the request's address family, and may add one of the other; a
+    /// client follows it only if the response is authenticated.
+    stun_socket_address_t alternate_server;
     /// 300 to 699, without the reason phrase
     uint16_t error_code;
     /// Points into the message. Up to 763 bytes, not checked to be UTF-8.

@@ -181,6 +181,40 @@ static void test_attribute_mapped_address_invalid() {
                     read_request(sizeof(unknown_family), unknown_family));
 }
 
+static void test_attribute_alternate_server_v4() {
+  uint8_t const data[] = {ALTERNATE_SERVER_V4};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_ALTERNATE_SERVER, sizeof(data), data);
+
+  uint8_t const ip[16] = {[10] = 0xFF, 0xFF, 192, 0, 2, 1};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, attribute.alternate_server.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(32853, attribute.alternate_server.port);
+}
+
+static void test_attribute_alternate_server_v6() {
+  uint8_t const data[] = {ALTERNATE_SERVER_V6};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_ALTERNATE_SERVER, sizeof(data), data);
+
+  uint8_t const ip[16] = {0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78,
+                          0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(ip, attribute.alternate_server.ip.addr, 16);
+  TEST_ASSERT_EQUAL_UINT16(32853, attribute.alternate_server.port);
+}
+
+static void test_attribute_alternate_server_invalid() {
+  // an IPv4 address that's too short
+  uint8_t const short_value[] = {0x80, 0x23, 0, 4, 0x00, 0x01, 0x80, 0x15};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(short_value), short_value));
+
+  // an IPv4-length value with an unknown family
+  uint8_t const unknown_family[] = {0x80, 0x23, 0,    8,    0x00, 0x03,
+                                    0x80, 0x55, 0xC0, 0x00, 0x02, 0x01};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(unknown_family), unknown_family));
+}
+
 // 192.0.2.1:32853 and [2001:db8:1234:5678:11:2233:4455:6677]:32853, as
 // RFC 5769's responses carry them for the sample transaction ID
 static uint8_t const xor_v4_value[8] = {0x00, 0x01, 0xA1, 0x47,
@@ -591,6 +625,9 @@ void attribute_tests() {
   RUN_TEST(test_attribute_mapped_address_v4);
   RUN_TEST(test_attribute_mapped_address_v6);
   RUN_TEST(test_attribute_mapped_address_invalid);
+  RUN_TEST(test_attribute_alternate_server_v4);
+  RUN_TEST(test_attribute_alternate_server_v6);
+  RUN_TEST(test_attribute_alternate_server_invalid);
   RUN_TEST(test_attribute_xor_mapped_address_v4);
   RUN_TEST(test_attribute_xor_mapped_address_v6);
   RUN_TEST(test_attribute_xor_mapped_address_invalid);

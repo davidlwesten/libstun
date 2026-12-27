@@ -10,6 +10,7 @@ function(stun_add_library target)
       agent.c
       attribute.c
       attributes/address.c
+      attributes/alternate_server.c
       attributes/error_code.c
       attributes/fingerprint.c
       attributes/mapped_address.c
