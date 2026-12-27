@@ -1,11 +1,13 @@
 // Answers every Binding request with the address it came from. With
 // credentials, a request only gets an answer once its MESSAGE-INTEGRITY
-// checks:
+// checks. With -a, every request is answered 300 (Try Alternate), sending
+// the client to that address instead:
 //
 //   stun-server
 //   stun-server 34780
 //   stun-server -u user -p password
 //   stun-server -u user -p password -r example.org
+//   stun-server -a 192.0.2.1:3478
 
 #include "common.h"
 
@@ -22,13 +24,33 @@
 #include <unistd.h>
 
 typedef struct app app_t;
-
 typedef struct exchange exchange_t;
 
-/// what to do with a Binding request: answer it or reject it
-typedef void (*request_handler)(stun_event_t const *event,
-                                app_t *app,
-                                exchange_t *exchange);
+// what to do with a Binding request: answer it or reject it
+typedef void (*request_handler_fn)(stun_event_t const *event,
+                                   app_t *app,
+                                   exchange_t *exchange,
+                                   void *ctx);
+
+typedef struct request_handler {
+  request_handler_fn fn;
+  /// the mode's own state
+  void *ctx;
+} request_handler_t;
+
+// what an accepted request gets back, built into the exchange's body and
+// sent signed with `key`
+typedef stun_result_t (*reply_handler_fn)(stun_event_t const *event,
+                                          app_t *app,
+                                          exchange_t *exchange,
+                                          stun_const_view_t key,
+                                          void *ctx);
+
+typedef struct reply_handler {
+  reply_handler_fn fn;
+  /// the reply's own state
+  void *ctx;
+} reply_handler_t;
 
 // a received datagram and the answer to it: who sent it, and where the
 // answer is built. It lives until the answer's SEND, the agent's last use
@@ -59,17 +81,93 @@ typedef struct app {
   stun_agent_t *agent;
   int socket;
   /// how requests are checked, picked by the mode
-  request_handler on_request;
-  /// the mode's own state, for on_request
-  void *ctx;
+  request_handler_t on_request;
+  /// what accepted requests get back
+  reply_handler_t reply;
 } app_t;
 
-// answer a request that passed its checks, signed with `key`
+// an AF_INET or AF_INET6 address, IPv4 as IPv4-mapped
+static stun_socket_address_t
+socket_address_of(struct sockaddr_storage const *address) {
+  stun_socket_address_t socket = {};
+  if (address->ss_family == AF_INET) {
+    auto const v4 = (struct sockaddr_in const *)address;
+    socket.port = ntohs(v4->sin_port);
+    socket.ip.addr[10] = 0xFF;
+    socket.ip.addr[11] = 0xFF;
+    memcpy(socket.ip.addr + 12, &v4->sin_addr, 4);
+  } else {
+    auto const v6 = (struct sockaddr_in6 const *)address;
+    socket.port = ntohs(v6->sin6_port);
+    memcpy(socket.ip.addr, v6->sin6_addr.s6_addr, sizeof(socket.ip.addr));
+  }
+  return socket;
+}
+
+// a success with the address the request came from
+static stun_result_t reflect(stun_event_t const *event,
+                             app_t *app,
+                             exchange_t *exchange,
+                             stun_const_view_t key,
+                             void *) {
+  stun_socket_address_t source = {
+      .port = ntohs(exchange->peer.sin6_port),
+  };
+  memcpy(source.ip.addr, exchange->peer.sin6_addr.s6_addr,
+         sizeof(source.ip.addr));
+
+  stun_attribute_t const mapped = {
+      .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+      .xor_mapped_address = stun_xor_address_encode(
+          source, event->request.message.transaction_id),
+  };
+  auto const result = stun_message_builder_write(&exchange->body, &mapped);
+  if (result != STUN_RESULT_OK) {
+    return result;
+  }
+
+  return stun_agent_success_response(app->agent, &exchange->transaction,
+                                     &event->request.message, key,
+                                     &exchange->body);
+}
+
+// a 300 (Try Alternate) sending the client to the `ctx` address
+static stun_result_t redirect(stun_event_t const *event,
+                              app_t *app,
+                              exchange_t *exchange,
+                              stun_const_view_t key,
+                              void *ctx) {
+  stun_socket_address_t const *const alternate =
+      (stun_socket_address_t const *)ctx;
+
+  stun_attribute_t const error_code = {
+      .type = STUN_ATTRIBUTE_ERROR_CODE,
+      .error_code = STUN_ERROR_CODE_TRY_ALTERNATE,
+  };
+  stun_attribute_t const alternate_server = {
+      .type = STUN_ATTRIBUTE_ALTERNATE_SERVER,
+      .alternate_server = *alternate,
+  };
+  auto result = stun_message_builder_write(&exchange->body, &error_code);
+  if (result == STUN_RESULT_OK) {
+    result = stun_message_builder_write(&exchange->body, &alternate_server);
+  }
+
+  if (result == STUN_RESULT_OK) {
+    result = stun_agent_error_response(app->agent, &exchange->transaction,
+                                       &event->request.message, key,
+                                       &exchange->body);
+  }
+
+  return result;
+}
+
+// answer a request that passed its checks, signed with `key`: a 420 for
+// comprehension-required attributes we don't know, else the reply
 static void answer(stun_event_t const *event,
                    app_t *app,
                    exchange_t *exchange,
                    stun_const_view_t key) {
-  auto body = exchange->body;
   stun_result_t result;
 
   if (event->request.message.unknown.count > 0) {
@@ -81,31 +179,18 @@ static void answer(stun_event_t const *event,
         .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
         .unknown_attributes = event->request.message.unknown,
     };
-    result = stun_message_builder_write(&body, &error_code);
+    result = stun_message_builder_write(&exchange->body, &error_code);
     if (result == STUN_RESULT_OK) {
-      result = stun_message_builder_write(&body, &unknown_attributes);
+      result = stun_message_builder_write(&exchange->body, &unknown_attributes);
     }
+
     if (result == STUN_RESULT_OK) {
       result = stun_agent_error_response(app->agent, &exchange->transaction,
-                                         &event->request.message, key, &body);
+                                         &event->request.message, key,
+                                         &exchange->body);
     }
   } else {
-    stun_socket_address_t source = {
-        .port = ntohs(exchange->peer.sin6_port),
-    };
-    memcpy(source.ip.addr, exchange->peer.sin6_addr.s6_addr,
-           sizeof(source.ip.addr));
-
-    stun_attribute_t const attribute = {
-        .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
-        .xor_mapped_address = stun_xor_address_encode(
-            source, event->request.message.transaction_id),
-    };
-    result = stun_message_builder_write(&body, &attribute);
-    if (result == STUN_RESULT_OK) {
-      result = stun_agent_success_response(app->agent, &exchange->transaction,
-                                           &event->request.message, key, &body);
-    }
+    result = app->reply.fn(event, app, exchange, key, app->reply.ctx);
   }
 
   if (result != STUN_RESULT_OK) {
@@ -113,8 +198,10 @@ static void answer(stun_event_t const *event,
   }
 }
 
-static void
-plain_request(stun_event_t const *event, app_t *app, exchange_t *exchange) {
+static void plain_request(stun_event_t const *event,
+                          app_t *app,
+                          exchange_t *exchange,
+                          void *) {
   answer(event, app, exchange, (stun_const_view_t){});
 }
 
@@ -126,8 +213,9 @@ static bool is_user(user_t const *user, stun_const_view_t name) {
 
 static void short_term_request(stun_event_t const *event,
                                app_t *app,
-                               exchange_t *exchange) {
-  user_t const *const user = (user_t const *)app->ctx;
+                               exchange_t *exchange,
+                               void *ctx) {
+  user_t const *const user = (user_t const *)ctx;
   stun_const_view_t username = {};
   stun_const_view_t key = {};
   if (stun_auth_username(event->request.attributes, &username) &&
@@ -151,9 +239,11 @@ static void short_term_request(stun_event_t const *event,
   }
 }
 
-static void
-long_term_request(stun_event_t const *event, app_t *app, exchange_t *exchange) {
-  long_term_t const *const long_term = (long_term_t const *)app->ctx;
+static void long_term_request(stun_event_t const *event,
+                              app_t *app,
+                              exchange_t *exchange,
+                              void *ctx) {
+  long_term_t const *const long_term = (long_term_t const *)ctx;
   stun_const_view_t username = {};
   uint8_t derived_key[STUN_LONG_TERM_KEY_SIZE];
   stun_const_view_t key = {};
@@ -200,7 +290,7 @@ handle_request(stun_event_t const *event, app_t *app, exchange_t *exchange) {
       &exchange->transaction,
       (stun_view_t){.size = sizeof(exchange->buffer), .data = exchange->buffer},
       exchange);
-  app->on_request(event, app, exchange);
+  app->on_request.fn(event, app, exchange, app->on_request.ctx);
 }
 
 // send whatever the agent has ready to the peer of its exchange
@@ -223,14 +313,17 @@ static void poll_events(app_t *app) {
 }
 
 static void usage(char const *program) {
-  fprintf(stderr, "usage: %s [-u user -p password [-r realm]] [port]\n",
+  fprintf(stderr,
+          "usage: %s [-u user -p password [-r realm]] [-a alternate] [port]\n",
           program);
   fprintf(stderr,
           "       the password is used byte for byte, with no Unicode\n"
           "       normalization; ASCII passwords need none\n"
           "       with a realm, credentials are long-term: requests get\n"
           "       challenged until they carry the realm, a nonce of\n"
-          "       this server's, and a signature under all three\n");
+          "       this server's, and a signature under all three\n"
+          "       with an alternate, host:port, requests are answered 300\n"
+          "       (Try Alternate), sending clients there\n");
 }
 
 // a UDP socket bound to `service` that takes both families, or -1
@@ -299,7 +392,7 @@ static void serve(app_t *app) {
 }
 
 static void plain_mode(app_t *app) {
-  app->on_request = plain_request;
+  app->on_request = (request_handler_t){.fn = plain_request};
   serve(app);
 }
 
@@ -309,8 +402,7 @@ static void short_term_mode(app_t *app, credentials_t const *credentials) {
       .password = view_of(credentials->password),
   };
 
-  app->on_request = short_term_request;
-  app->ctx = &user;
+  app->on_request = (request_handler_t){.fn = short_term_request, .ctx = &user};
   serve(app);
 }
 
@@ -336,16 +428,52 @@ static void long_term_mode(app_t *app, credentials_t const *credentials) {
     return;
   }
 
-  app->on_request = long_term_request;
-  app->ctx = &long_term;
+  app->on_request =
+      (request_handler_t){.fn = long_term_request, .ctx = &long_term};
   serve(app);
 }
 
 int main(int argc, char *argv[]) {
-  credentials_t credentials;
-  if (!parse_credentials(argc, argv, &credentials) || argc - optind > 1) {
+  credentials_t credentials = {};
+  char const *alternate = nullptr;
+  int opt;
+  while ((opt = getopt(argc, argv, "u:p:r:a:")) != -1) {
+    switch (opt) {
+    case 'u':
+      credentials.user = optarg;
+      break;
+    case 'p':
+      credentials.password = optarg;
+      break;
+    case 'r':
+      credentials.realm = optarg;
+      break;
+    case 'a':
+      alternate = optarg;
+      break;
+    default:
+      usage(argv[0]);
+      return EXIT_FAILURE;
+    }
+  }
+
+  // the user and password come together, and a realm only with them
+  bool const complete =
+      (credentials.user == nullptr) == (credentials.password == nullptr) &&
+      (credentials.realm == nullptr || credentials.password != nullptr);
+  if (!complete || argc - optind > 1) {
     usage(argv[0]);
     return EXIT_FAILURE;
+  }
+
+  app_t app = {.reply = {.fn = reflect}};
+  stun_socket_address_t alternate_address;
+  if (alternate != nullptr) {
+    server_t server;
+    parse_server(alternate, &server);
+    auto const endpoint = resolve(&server, AF_UNSPEC, false);
+    alternate_address = socket_address_of(&endpoint.address);
+    app.reply = (reply_handler_t){.fn = redirect, .ctx = &alternate_address};
   }
 
   int const fd = listen_socket(optind < argc ? argv[optind] : "3478");
@@ -372,10 +500,8 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-  app_t app = {
-      .agent = agent,
-      .socket = fd,
-  };
+  app.agent = agent;
+  app.socket = fd;
 
   // each mode serves until the socket fails
   if (credentials.realm != nullptr) {

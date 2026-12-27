@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <sys/socket.h>
 
 // The largest datagram the examples read, an Ethernet MTU's worth: more
@@ -57,7 +58,7 @@ bool wait_readable(int fd, stun_optional_time_ms_t deadline);
 bool read_datagram(int fd, size_t size, uint8_t data[size], size_t *length);
 
 // Print an address as 1.2.3.4:5000 or [2001:db8::1]:5000
-void print_address(stun_socket_address_t const *address);
+void print_address(FILE *stream, stun_socket_address_t const *address);
 
 // What a Binding answer says
 typedef struct binding_answer {
@@ -67,6 +68,10 @@ typedef struct binding_answer {
   stun_socket_address_t mapped;
   /// an error's ERROR-CODE, 0 if it had none
   uint16_t error_code;
+  /// true if an error carried ALTERNATE-SERVER
+  bool has_alternate;
+  /// the first one
+  stun_socket_address_t alternate;
   /// true if the answer had a comprehension-required type we don't know
   bool has_unknown;
   /// the first such type

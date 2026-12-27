@@ -243,6 +243,16 @@ stdout as `listening on port N`:
 ./build/example/stun-server 0
 ```
 
+With `-a`, it answers every request with 300 (Try Alternate) and that
+address in ALTERNATE-SERVER. The client prints where it was sent and stops:
+following a redirect is the application's choice, and only one whose 300
+passed its credential check should be followed.
+
+```sh
+./build/example/stun-server -a 192.0.2.1:3478
+./build/example/stun-server -u user -p secret -a '[2001:db8::1]:3478'
+```
+
 ## Building
 
 libstun needs a C23 compiler and CMake 3.23 or newer to build, or CMake 3.28

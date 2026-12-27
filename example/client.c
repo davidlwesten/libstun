@@ -64,12 +64,19 @@ static bool print_response(stun_message_t const *message,
     return false;
   }
 
+  if (answer.error_code == STUN_ERROR_CODE_TRY_ALTERNATE &&
+      answer.has_alternate) {
+    fprintf(stderr, "the server sends us to ");
+    print_address(stderr, &answer.alternate);
+    return false;
+  }
+
   if (!answer.success) {
     fprintf(stderr, "the server answered with error %u\n", answer.error_code);
     return false;
   }
 
-  print_address(&answer.mapped);
+  print_address(stdout, &answer.mapped);
   return true;
 }
 

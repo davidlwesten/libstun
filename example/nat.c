@@ -84,7 +84,7 @@ static void report(probe_t const *probe, char const *label) {
             label, probe->answer.unknown_type);
   } else if (answered(probe)) {
     printf("%s saw us at ", label);
-    print_address(&probe->answer.mapped);
+    print_address(stdout, &probe->answer.mapped);
   } else if (!probe->answer.success && probe->answer.error_code != 0) {
     fprintf(stderr, "%s answered with error %u\n", label,
             probe->answer.error_code);

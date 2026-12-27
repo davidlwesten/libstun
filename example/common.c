@@ -169,16 +169,16 @@ bool read_datagram(int fd, size_t size, uint8_t data[size], size_t *length) {
   return true;
 }
 
-void print_address(stun_socket_address_t const *address) {
+void print_address(FILE *stream, stun_socket_address_t const *address) {
   static uint8_t const v4_mapped[12] = {[10] = 0xFF, 0xFF};
   char text[INET6_ADDRSTRLEN];
 
   if (memcmp(address->ip.addr, v4_mapped, sizeof(v4_mapped)) == 0) {
     inet_ntop(AF_INET, address->ip.addr + 12, text, sizeof(text));
-    printf("%s:%u\n", text, address->port);
+    fprintf(stream, "%s:%u\n", text, address->port);
   } else {
     inet_ntop(AF_INET6, address->ip.addr, text, sizeof(text));
-    printf("[%s]:%u\n", text, address->port);
+    fprintf(stream, "[%s]:%u\n", text, address->port);
   }
 }
 
@@ -200,6 +200,10 @@ binding_answer_t read_binding_answer(stun_message_t const *message,
     } else if (!answer.success &&
                next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       answer.error_code = next.value.error_code;
+    } else if (!answer.success && !answer.has_alternate &&
+               next.value.type == STUN_ATTRIBUTE_ALTERNATE_SERVER) {
+      answer.has_alternate = true;
+      answer.alternate = next.value.alternate_server;
     }
   }
 

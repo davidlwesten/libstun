@@ -140,4 +140,18 @@ if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
 fi
 grep -q 401 "$err" || fail "stun-client without credentials didn't mention 401: $(cat "$err")"
 
+# a redirecting server: the client reports the alternate, signed or not,
+# and doesn't follow it
+start_server -a 192.0.2.1:3479 0
+if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client succeeded against a redirecting server"
+fi
+grep -q "sends us to 192.0.2.1:3479" "$err" || fail "stun-client didn't report the alternate: $(cat "$err")"
+
+start_server -u user -p secret -a '[2001:db8::1]:3479' 0
+if "$CLIENT" -u user -p secret "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client succeeded against a redirecting short-term server"
+fi
+grep -q "sends us to \[2001:db8::1\]:3479" "$err" || fail "stun-client didn't report the signed alternate: $(cat "$err")"
+
 exit 0
