@@ -26,7 +26,9 @@ stun_attribute_parse_username(stun_wire_attribute_t const *attribute,
 }
 
 stun_attribute_write_result_t
-stun_attribute_build_username(stun_const_view_t value, stun_view_t out) {
+stun_attribute_build_username(stun_attribute_t const *attribute,
+                              stun_view_t out) {
+  auto const value = attribute->username;
   size_t written = 0;
   struct stun_wire_username const username = {
       .name = {.ptr = value.data, .len = value.size},

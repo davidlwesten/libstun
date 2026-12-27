@@ -126,7 +126,10 @@ void sim_server_on_datagram(sim_server_t *server,
     ++server->stats.answers;
     stun_transaction_id_t id = {};
     memcpy(id.bytes, msg.transaction_id, sizeof(msg.transaction_id));
-    auto const xor_value = stun_xor_address_encode(server->source, id);
+    stun_attribute_t const xor_value = {
+        .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+        .xor_mapped_address = stun_xor_address_encode(server->source, id),
+    };
 
     uint8_t xor_body[STUN_WIRE_ADDRESS_MAX_SIZE];
     auto const xor_built = stun_attribute_build_xor_mapped_address(

@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "stun_wire_gen.h"
 #include "view.h"
 #include <byo/stun/stun.h>
 
@@ -74,3 +75,31 @@ stun_attribute_reader_t stun_attribute_reader_init(stun_message_t const *header,
  */
 stun_attribute_read_result_t
 stun_attribute_reader_next(stun_attribute_reader_t *reader);
+
+/**
+ * @brief What writing an attribute's value gives
+ *
+ * The same shape as the read results, with the value's size in place of the
+ * value.
+ */
+typedef struct stun_attribute_write_result {
+  stun_wire_status status;
+  /// For STUN_WIRE_OK, the value's size without its header or padding
+  size_t written;
+} stun_attribute_write_result_t;
+
+/**
+ * @brief Encode an attribute's value, without its header or padding
+ *
+ * @param[in]  attribute The attribute
+ * @param[out] wire_type Its type on the wire, for STUN_WIRE_OK
+ * @param[out] out       Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID for a type that can't be sent or
+ *          a value that can't be built, or STUN_WIRE_NOSPACE if it doesn't
+ *          fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build(stun_attribute_t const *attribute,
+                     uint16_t *wire_type,
+                     stun_view_t out);

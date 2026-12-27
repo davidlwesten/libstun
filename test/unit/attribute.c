@@ -203,8 +203,13 @@ static stun_transaction_id_t const sample_id = {{TRANSACTION_ID}};
 static stun_attribute_write_result_t
 build_xor(stun_xor_address_t const *value,
           uint8_t out[static STUN_WIRE_ADDRESS_MAX_SIZE]) {
+  stun_attribute_t const attribute = {
+      .type = STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
+      .xor_mapped_address = *value,
+  };
   return stun_attribute_build_xor_mapped_address(
-      value, (stun_view_t){.data = out, .size = STUN_WIRE_ADDRESS_MAX_SIZE});
+      &attribute,
+      (stun_view_t){.data = out, .size = STUN_WIRE_ADDRESS_MAX_SIZE});
 }
 
 static void test_attribute_xor_mapped_address_v4() {

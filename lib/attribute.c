@@ -11,8 +11,15 @@ typedef stun_attribute_read_result_t
 parser_t(stun_wire_attribute_t const *attribute,
          stun_attribute_reader_t const *reader);
 
+// the value of `attribute`, without its header or padding
+typedef stun_attribute_write_result_t
+builder_t(stun_attribute_t const *attribute, stun_view_t out);
+
 typedef struct descriptor {
+  uint16_t wire_type;
   parser_t *parse;
+  /// nullptr for a type that can't be sent
+  builder_t *build;
 } descriptor_t;
 
 // how many types we know, FINGERPRINT being the last
@@ -22,72 +29,76 @@ static constexpr size_t TYPE_COUNT = STUN_ATTRIBUTE_FINGERPRINT + 1;
 static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
     [STUN_ATTRIBUTE_ERROR_CODE] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE,
             stun_attribute_parse_error_code,
+            stun_attribute_build_error_code,
         },
     [STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS,
             stun_attribute_parse_xor_mapped_address,
+            stun_attribute_build_xor_mapped_address,
         },
     [STUN_ATTRIBUTE_SOFTWARE] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE,
             stun_attribute_parse_software,
+            stun_attribute_build_software,
         },
     [STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES,
             stun_attribute_parse_unknown_attributes,
+            stun_attribute_build_unknown_attributes,
         },
     [STUN_ATTRIBUTE_MAPPED_ADDRESS] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS,
             stun_attribute_parse_mapped_address,
+            nullptr,
         },
     [STUN_ATTRIBUTE_MESSAGE_INTEGRITY] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY,
             stun_attribute_parse_message_integrity,
+            nullptr,
         },
     [STUN_ATTRIBUTE_USERNAME] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_USERNAME,
             stun_attribute_parse_username,
+            stun_attribute_build_username,
         },
     [STUN_ATTRIBUTE_REALM] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_REALM,
             stun_attribute_parse_realm,
+            stun_attribute_build_realm,
         },
     [STUN_ATTRIBUTE_NONCE] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_NONCE,
             stun_attribute_parse_nonce,
+            stun_attribute_build_nonce,
         },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
+            STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT,
             stun_attribute_parse_fingerprint,
+            nullptr,
         },
 };
 
 // which of our types a type on the wire is
 static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
-  switch (wire_type) {
-  case STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS:
-    return STUN_ATTRIBUTE_MAPPED_ADDRESS;
-  case STUN_WIRE_ATTRIBUTE_TYPE_USERNAME:
-    return STUN_ATTRIBUTE_USERNAME;
-  case STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY:
-    return STUN_ATTRIBUTE_MESSAGE_INTEGRITY;
-  case STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE:
-    return STUN_ATTRIBUTE_ERROR_CODE;
-  case STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS:
-    return STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS;
-  case STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE:
-    return STUN_ATTRIBUTE_SOFTWARE;
-  case STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES:
-    return STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES;
-  case STUN_WIRE_ATTRIBUTE_TYPE_REALM:
-    return STUN_ATTRIBUTE_REALM;
-  case STUN_WIRE_ATTRIBUTE_TYPE_NONCE:
-    return STUN_ATTRIBUTE_NONCE;
-  case STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT:
-    return STUN_ATTRIBUTE_FINGERPRINT;
-  default:
-    return STUN_ATTRIBUTE_UNKNOWN;
+  // the first row is STUN_ATTRIBUTE_UNKNOWN's, which has no wire type
+  for (size_t type = 1; type < TYPE_COUNT; ++type) {
+    if (DESCRIPTORS[type].wire_type == wire_type) {
+      return (stun_attribute_type_t)type;
+    }
   }
+
+  return STUN_ATTRIBUTE_UNKNOWN;
 }
 
 static bool is_comprehension_required(uint16_t wire_type) {
@@ -185,4 +196,21 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
     reader->section = STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY;
   }
   return result;
+}
+
+stun_attribute_write_result_t
+stun_attribute_build(stun_attribute_t const *attribute,
+                     uint16_t *wire_type,
+                     stun_view_t out) {
+  assert(attribute);
+  assert(wire_type);
+
+  // a type outside the enum can't be sent either
+  if ((size_t)attribute->type >= TYPE_COUNT ||
+      DESCRIPTORS[attribute->type].build == nullptr) {
+    return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};
+  }
+
+  *wire_type = DESCRIPTORS[attribute->type].wire_type;
+  return DESCRIPTORS[attribute->type].build(attribute, out);
 }

@@ -1,6 +1,5 @@
 #include "message.h"
 
-#include "attributes/attributes.h"
 #include "crc32.h"
 #include "integrity.h"
 #include "stun_wire_gen.h"
@@ -203,90 +202,27 @@ stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
   stun_view_t out = view_subview(buffer, size + ATTRIBUTE_HEADER_SIZE,
                                  buffer.size - size - ATTRIBUTE_HEADER_SIZE);
 
-  // a type outside the enum leaves these unset, and INVALID makes such an
-  // attribute fail below rather than append as an empty value
-  stun_wire_status status = STUN_WIRE_INVALID;
   uint16_t type = 0;
-  size_t written = 0;
+  auto const built = stun_attribute_build(attribute, &type, out);
 
-  switch (attribute->type) {
-  case STUN_ATTRIBUTE_SOFTWARE:
-    type = STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE;
-    auto const built = stun_attribute_build_software(attribute->software, out);
-    status = built.status;
-    written = built.written;
-    break;
-  case STUN_ATTRIBUTE_USERNAME: {
-    type = STUN_WIRE_ATTRIBUTE_TYPE_USERNAME;
-    auto const username_built =
-        stun_attribute_build_username(attribute->username, out);
-    status = username_built.status;
-    written = username_built.written;
-    break;
-  }
-  case STUN_ATTRIBUTE_REALM: {
-    type = STUN_WIRE_ATTRIBUTE_TYPE_REALM;
-    auto const realm_built = stun_attribute_build_realm(attribute->realm, out);
-    status = realm_built.status;
-    written = realm_built.written;
-    break;
-  }
-  case STUN_ATTRIBUTE_NONCE: {
-    type = STUN_WIRE_ATTRIBUTE_TYPE_NONCE;
-    auto const nonce_built = stun_attribute_build_nonce(attribute->nonce, out);
-    status = nonce_built.status;
-    written = nonce_built.written;
-    break;
-  }
-  case STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS: {
-    type = STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS;
-    auto const xor_built = stun_attribute_build_xor_mapped_address(
-        &attribute->xor_mapped_address, out);
-    status = xor_built.status;
-    written = xor_built.written;
-    break;
-  }
-  case STUN_ATTRIBUTE_ERROR_CODE: {
-    type = STUN_WIRE_ATTRIBUTE_TYPE_ERROR_CODE;
-    auto const error_built =
-        stun_attribute_build_error_code(attribute->error_code, out);
-    status = error_built.status;
-    written = error_built.written;
-    break;
-  }
-  case STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES: {
-    type = STUN_WIRE_ATTRIBUTE_TYPE_UNKNOWN_ATTRIBUTES;
-    auto const unknown_built = stun_attribute_build_unknown_attributes(
-        &attribute->unknown_attributes, out);
-    status = unknown_built.status;
-    written = unknown_built.written;
-    break;
-  }
-  case STUN_ATTRIBUTE_UNKNOWN:
-  case STUN_ATTRIBUTE_MAPPED_ADDRESS:
-  case STUN_ATTRIBUTE_MESSAGE_INTEGRITY:
-  case STUN_ATTRIBUTE_FINGERPRINT:
+  if (built.status == STUN_WIRE_INVALID) {
     return STUN_RESULT_INVALID;
   }
 
-  if (status == STUN_WIRE_INVALID) {
-    return STUN_RESULT_INVALID;
-  }
-
-  if (status == STUN_WIRE_NOSPACE) {
+  if (built.status == STUN_WIRE_NOSPACE) {
     return STUN_RESULT_NO_SPACE;
   }
 
   // the padding counts toward the attribute but not its length
   auto const padding =
-      (ATTRIBUTE_PAD - (written % ATTRIBUTE_PAD)) % ATTRIBUTE_PAD;
-  if (written + padding > out.size) {
+      (ATTRIBUTE_PAD - (built.written % ATTRIBUTE_PAD)) % ATTRIBUTE_PAD;
+  if (built.written + padding > out.size) {
     return STUN_RESULT_NO_SPACE;
   }
 
   // the length counts the value only; the padding after it is already zero
-  write_attribute_header(buffer.data + size, type, (uint16_t)written);
-  builder->size = size + ATTRIBUTE_HEADER_SIZE + written + padding;
+  write_attribute_header(buffer.data + size, type, (uint16_t)built.written);
+  builder->size = size + ATTRIBUTE_HEADER_SIZE + built.written + padding;
   return STUN_RESULT_OK;
 }
 

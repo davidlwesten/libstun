@@ -139,8 +139,9 @@ stun_attribute_read_result_t stun_attribute_parse_xor_mapped_address(
 }
 
 stun_attribute_write_result_t
-stun_attribute_build_xor_mapped_address(stun_xor_address_t const *xor_address,
+stun_attribute_build_xor_mapped_address(stun_attribute_t const *attribute,
                                         stun_view_t out) {
+  auto const xor_address = &attribute->xor_mapped_address;
   struct stun_wire_address wire;
   if (!read_stored(&wire, xor_address->value)) {
     return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};
