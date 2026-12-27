@@ -23,12 +23,16 @@
 
 typedef struct app app_t;
 
-/// what to do with a Binding request: answer it or reject it
-typedef void (*request_handler)(stun_event_t const *event, app_t *app);
+typedef struct exchange exchange_t;
 
-// the request being answered: who sent it, and where its answer is built;
-// one is enough since each answer is sent before the next datagram is
-// received
+/// what to do with a Binding request: answer it or reject it
+typedef void (*request_handler)(stun_event_t const *event,
+                                app_t *app,
+                                exchange_t *exchange);
+
+// a received datagram and the answer to it: who sent it, and where the
+// answer is built. It lives until the answer's SEND, the agent's last use
+// of the transaction, so the transaction's ctx points back at it.
 typedef struct exchange {
   struct sockaddr_in6 peer;
   stun_transaction_t transaction;
@@ -54,7 +58,6 @@ typedef struct long_term {
 typedef struct app {
   stun_agent_t *agent;
   int socket;
-  exchange_t exchange;
   /// how requests are checked, picked by the mode
   request_handler on_request;
   /// the mode's own state, for on_request
@@ -62,9 +65,11 @@ typedef struct app {
 } app_t;
 
 // answer a request that passed its checks, signed with `key`
-static void
-answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
-  auto body = app->exchange.body;
+static void answer(stun_event_t const *event,
+                   app_t *app,
+                   exchange_t *exchange,
+                   stun_const_view_t key) {
+  auto body = exchange->body;
   stun_result_t result;
 
   if (event->request.message.unknown.count > 0) {
@@ -81,14 +86,14 @@ answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
       result = stun_message_builder_write(&body, &unknown_attributes);
     }
     if (result == STUN_RESULT_OK) {
-      result = stun_agent_error_response(app->agent, &app->exchange.transaction,
+      result = stun_agent_error_response(app->agent, &exchange->transaction,
                                          &event->request.message, key, &body);
     }
   } else {
     stun_socket_address_t source = {
-        .port = ntohs(app->exchange.peer.sin6_port),
+        .port = ntohs(exchange->peer.sin6_port),
     };
-    memcpy(source.ip.addr, app->exchange.peer.sin6_addr.s6_addr,
+    memcpy(source.ip.addr, exchange->peer.sin6_addr.s6_addr,
            sizeof(source.ip.addr));
 
     stun_attribute_t const attribute = {
@@ -98,9 +103,8 @@ answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
     };
     result = stun_message_builder_write(&body, &attribute);
     if (result == STUN_RESULT_OK) {
-      result =
-          stun_agent_success_response(app->agent, &app->exchange.transaction,
-                                      &event->request.message, key, &body);
+      result = stun_agent_success_response(app->agent, &exchange->transaction,
+                                           &event->request.message, key, &body);
     }
   }
 
@@ -109,8 +113,9 @@ answer(stun_event_t const *event, app_t *app, stun_const_view_t key) {
   }
 }
 
-static void plain_request(stun_event_t const *event, app_t *app) {
-  answer(event, app, (stun_const_view_t){});
+static void
+plain_request(stun_event_t const *event, app_t *app, exchange_t *exchange) {
+  answer(event, app, exchange, (stun_const_view_t){});
 }
 
 // whether a request's username is the one given on the command line
@@ -119,7 +124,9 @@ static bool is_user(user_t const *user, stun_const_view_t name) {
          memcmp(name.data, user->username.data, name.size) == 0;
 }
 
-static void short_term_request(stun_event_t const *event, app_t *app) {
+static void short_term_request(stun_event_t const *event,
+                               app_t *app,
+                               exchange_t *exchange) {
   user_t const *const user = (user_t const *)app->ctx;
   stun_const_view_t username = {};
   stun_const_view_t key = {};
@@ -131,12 +138,12 @@ static void short_term_request(stun_event_t const *event, app_t *app) {
   auto const verdict =
       stun_auth_short_term_server_check(event->request.attributes, key);
   if (verdict == STUN_AUTH_VERIFIED) {
-    answer(event, app, key);
+    answer(event, app, exchange, key);
     return;
   }
 
   auto const result = stun_auth_short_term_server_reject(
-      app->agent, &app->exchange.transaction, &app->exchange.body,
+      app->agent, &exchange->transaction, &exchange->body,
       &event->request.message, verdict);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "stun_auth_short_term_server_reject: %s\n",
@@ -144,7 +151,8 @@ static void short_term_request(stun_event_t const *event, app_t *app) {
   }
 }
 
-static void long_term_request(stun_event_t const *event, app_t *app) {
+static void
+long_term_request(stun_event_t const *event, app_t *app, exchange_t *exchange) {
   long_term_t const *const long_term = (long_term_t const *)app->ctx;
   stun_const_view_t username = {};
   uint8_t derived_key[STUN_LONG_TERM_KEY_SIZE];
@@ -168,54 +176,49 @@ static void long_term_request(stun_event_t const *event, app_t *app) {
       &long_term->server, event->request.attributes, key, current);
 
   if (verdict == STUN_AUTH_VERIFIED) {
-    answer(event, app, key);
+    answer(event, app, exchange, key);
     return;
   }
 
   auto const result = stun_auth_long_term_server_reject(
-      &long_term->server, app->agent, &app->exchange.transaction,
-      &app->exchange.body, &event->request.message, verdict, current);
+      &long_term->server, app->agent, &exchange->transaction, &exchange->body,
+      &event->request.message, verdict, current);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "stun_auth_long_term_server_reject: %s\n",
             result_name(result));
   }
 }
 
-// handle an event from either poll or receive
-static void handle_event(stun_event_t const *event, app_t *app) {
-  switch (event->type) {
-  case STUN_EVENT_REQUEST: {
-    if (event->request.message.method != STUN_METHOD_BINDING) {
-      break;
-    }
+// answer a Binding request from the exchange's peer
+static void
+handle_request(stun_event_t const *event, app_t *app, exchange_t *exchange) {
+  if (event->request.message.method != STUN_METHOD_BINDING) {
+    return;
+  }
 
-    app->exchange.body = stun_transaction_init(
-        &app->exchange.transaction,
-        (stun_view_t){.size = sizeof(app->exchange.buffer),
-                      .data = app->exchange.buffer},
-        nullptr);
-    app->on_request(event, app);
-    break;
-  }
-  case STUN_EVENT_SEND: {
-    if (sendto(app->socket, event->send.transaction->message.data,
-               event->send.transaction->message.size, 0,
-               (struct sockaddr const *)&app->exchange.peer,
-               sizeof(app->exchange.peer)) == -1) {
-      perror("sendto");
-    }
-    break;
-  }
-  default:
-    break;
-  }
+  exchange->body = stun_transaction_init(
+      &exchange->transaction,
+      (stun_view_t){.size = sizeof(exchange->buffer), .data = exchange->buffer},
+      exchange);
+  app->on_request(event, app, exchange);
 }
 
-// handle whatever the agent has ready, which sends the answers
+// send whatever the agent has ready to the peer of its exchange
 static void poll_events(app_t *app) {
   stun_optional_event_t event;
   while ((event = stun_agent_poll(app->agent, now())).has_value) {
-    handle_event(&event.value, app);
+    if (event.value.type != STUN_EVENT_SEND) {
+      continue;
+    }
+
+    stun_transaction_t const *const transaction = event.value.send.transaction;
+    exchange_t const *const exchange = (exchange_t const *)transaction->ctx;
+    if (sendto(app->socket, transaction->message.data,
+               transaction->message.size, 0,
+               (struct sockaddr const *)&exchange->peer,
+               sizeof(exchange->peer)) == -1) {
+      perror("sendto");
+    }
   }
 }
 
@@ -270,10 +273,11 @@ static int listen_socket(char const *service) {
 static void serve(app_t *app) {
   static uint8_t data[MAX_DATAGRAM_SIZE];
   while (true) {
-    socklen_t peer_length = sizeof(app->exchange.peer);
+    exchange_t exchange;
+    socklen_t peer_length = sizeof(exchange.peer);
     ssize_t const size =
         recvfrom(app->socket, data, sizeof(data), 0,
-                 (struct sockaddr *)&app->exchange.peer, &peer_length);
+                 (struct sockaddr *)&exchange.peer, &peer_length);
     if (size == -1) {
       if (errno == EINTR) {
         continue;
@@ -285,11 +289,11 @@ static void serve(app_t *app) {
 
     auto const received = stun_agent_receive(
         app->agent, (stun_const_view_t){.size = (size_t)size, .data = data});
-    if (received.has_value) {
-      handle_event(&received.value, app);
+    if (received.has_value && received.value.type == STUN_EVENT_REQUEST) {
+      handle_request(&received.value, app, &exchange);
     }
 
-    // the answer goes out before the next datagram overwrites the exchange
+    // the answer's SEND, before the exchange goes out of scope
     poll_events(app);
   }
 }
