@@ -34,6 +34,7 @@ enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_REALM              = 20,
     STUN_WIRE_ATTRIBUTE_TYPE_NONCE              = 21,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS = 32,
+    STUN_WIRE_ATTRIBUTE_TYPE_ALTERNATE_DOMAIN   = 32771,
     STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE           = 32802,
     STUN_WIRE_ATTRIBUTE_TYPE_ALTERNATE_SERVER   = 32803,
     STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT        = 32808,
@@ -213,6 +214,16 @@ struct stun_wire_nonce {
 constexpr size_t STUN_WIRE_NONCE_MIN_SIZE = 0;
 constexpr size_t STUN_WIRE_NONCE_MAX_SIZE = 763;
 
+/* message AlternateDomain max 255 { name: u8[..]; } */
+struct stun_wire_alternate_domain {
+    struct stun_wire_bytes name;
+};
+
+/* Size limits of an encoded AlternateDomain, in bytes. Decode and encode
+ * reject a AlternateDomain larger than STUN_WIRE_ALTERNATE_DOMAIN_MAX_SIZE. */
+constexpr size_t STUN_WIRE_ALTERNATE_DOMAIN_MIN_SIZE = 0;
+constexpr size_t STUN_WIRE_ALTERNATE_DOMAIN_MAX_SIZE = 255;
+
 /* message UnknownAttributes { types: u16[..]; } */
 struct stun_wire_unknown_attributes {
     struct stun_wire_bytes types;
@@ -348,6 +359,20 @@ stun_wire_status stun_wire_nonce_encode(const struct stun_wire_nonce *in,
 
 /* Exact number of bytes stun_wire_nonce_encode will write, if it succeeds. */
 size_t stun_wire_nonce_encoded_size(const struct stun_wire_nonce *in);
+
+/* Decode one AlternateDomain. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_alternate_domain_decode(
+    struct stun_wire_alternate_domain *out, const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_alternate_domain_encode(
+    const struct stun_wire_alternate_domain *in, uint8_t *buf, size_t cap,
+    size_t *written);
+
+/* Exact number of bytes stun_wire_alternate_domain_encode will write, if it succeeds. */
+size_t stun_wire_alternate_domain_encoded_size(
+    const struct stun_wire_alternate_domain *in);
 
 /* Decode one UnknownAttributes. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */

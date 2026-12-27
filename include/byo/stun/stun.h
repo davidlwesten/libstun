@@ -97,7 +97,8 @@ stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
  * type. So far the agent can send SOFTWARE, USERNAME, REALM, NONCE,
- * XOR-MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES and ALTERNATE-SERVER.
+ * XOR-MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and
+ * ALTERNATE-DOMAIN.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
@@ -111,6 +112,7 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_REALM,
   STUN_ATTRIBUTE_NONCE,
   STUN_ATTRIBUTE_ALTERNATE_SERVER,
+  STUN_ATTRIBUTE_ALTERNATE_DOMAIN,
   STUN_ATTRIBUTE_FINGERPRINT,
 } stun_attribute_type_t;
 
@@ -123,6 +125,8 @@ enum {
   STUN_REALM_MAX = 763,
   /// The most bytes a NONCE value holds
   STUN_NONCE_MAX = 763,
+  /// The most bytes an ALTERNATE-DOMAIN value holds
+  STUN_ALTERNATE_DOMAIN_MAX = 255,
 };
 
 typedef struct stun_unknown_attributes {
@@ -161,6 +165,10 @@ typedef struct stun_attribute {
     /// of the request's address family, and may add one of the other; a
     /// client follows it only if the response is authenticated.
     stun_socket_address_t alternate_server;
+    /// Points into the message. Up to STUN_ALTERNATE_DOMAIN_MAX bytes, not
+    /// checked to be a DNS name. Over TLS or DTLS, the name the alternate
+    /// server's certificate is checked against.
+    stun_const_view_t alternate_domain;
     /// 300 to 699, without the reason phrase
     uint16_t error_code;
     /// Points into the message. Up to 763 bytes, not checked to be UTF-8.

@@ -779,6 +779,50 @@ size_t stun_wire_nonce_encoded_size(const struct stun_wire_nonce *in) {
     return stun_wire_nonce_size(in);
 }
 
+/* ---- message AlternateDomain -------------------------------------------- */
+
+static bool stun_wire_alternate_domain_read(
+    struct stun_wire_rd *r, struct stun_wire_alternate_domain *out) {
+    return stun_wire_rd_rest(r, &out->name);
+}
+
+static stun_wire_status stun_wire_alternate_domain_write(
+    struct stun_wire_wr *w, const struct stun_wire_alternate_domain *in) {
+    return stun_wire_wr_raw(w, in->name.ptr, in->name.len);
+}
+
+static size_t stun_wire_alternate_domain_size(
+    const struct stun_wire_alternate_domain *in) {
+    return in->name.len;
+}
+
+stun_wire_status stun_wire_alternate_domain_decode(
+    struct stun_wire_alternate_domain *out, const uint8_t *buf, size_t len) {
+    if (len > STUN_WIRE_ALTERNATE_DOMAIN_MAX_SIZE)
+        return STUN_WIRE_INVALID;
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_alternate_domain_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_alternate_domain_encode(
+    const struct stun_wire_alternate_domain *in, uint8_t *buf, size_t cap,
+    size_t *written) {
+    if (stun_wire_alternate_domain_size(in) > STUN_WIRE_ALTERNATE_DOMAIN_MAX_SIZE)
+        return STUN_WIRE_INVALID;
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_alternate_domain_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_alternate_domain_encoded_size(
+    const struct stun_wire_alternate_domain *in) {
+    return stun_wire_alternate_domain_size(in);
+}
+
 /* ---- message UnknownAttributes ------------------------------------------ */
 
 static bool stun_wire_unknown_attributes_read(

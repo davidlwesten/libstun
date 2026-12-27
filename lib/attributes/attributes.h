@@ -52,6 +52,27 @@ stun_attribute_build_alternate_server(stun_attribute_t const *attribute,
                                       stun_view_t out);
 
 /**
+ * @brief Parse an ALTERNATE-DOMAIN
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_alternate_domain(stun_wire_attribute_t const *attribute,
+                                      stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build an ALTERNATE-DOMAIN's value, without its attribute header or
+ *        padding
+ *
+ * @param[in]  attribute The attribute, with its domain name's bytes
+ * @param[out] out       Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the value is longer than the
+ *          parser accepts, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_alternate_domain(stun_attribute_t const *attribute,
+                                      stun_view_t out);
+
+/**
  * @brief Parse an ERROR-CODE
  */
 stun_attribute_read_result_t

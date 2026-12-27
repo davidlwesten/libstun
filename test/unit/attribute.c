@@ -410,6 +410,33 @@ static void test_attribute_username_length() {
                     read_request(sizeof(too_long), too_long));
 }
 
+static void test_attribute_alternate_domain() {
+  uint8_t const data[] = {0x80, 0x03, 0,   11,  'e', 'x', 'a', 'm',
+                          'p',  'l',  'e', '.', 'o', 'r', 'g', 0};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_ALTERNATE_DOMAIN, sizeof(data), data);
+
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
+                        attribute.alternate_domain.data);
+  TEST_ASSERT_EQUAL_size_t(11, attribute.alternate_domain.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY("example.org", attribute.alternate_domain.data,
+                                11);
+}
+
+static void test_attribute_alternate_domain_length() {
+  // 255 bytes, padded to 256
+  uint8_t data[4 + 256] = {0x80, 0x03, 0, 255};
+  memset(data + 4, 'x', 255);
+  TEST_ASSERT_EQUAL_size_t(
+      255, parse_one(STUN_ATTRIBUTE_ALTERNATE_DOMAIN, sizeof(data), data)
+               .alternate_domain.size);
+
+  // one more
+  uint8_t const too_long[4 + 256] = {0x80, 0x03, 1, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_long), too_long));
+}
+
 static void test_attribute_realm() {
   uint8_t const data[] = {RFC5769_LONG_TERM_REALM};
   auto const attribute = parse_one(STUN_ATTRIBUTE_REALM, sizeof(data), data);
@@ -640,6 +667,8 @@ void attribute_tests() {
   RUN_TEST(test_attribute_software_length);
   RUN_TEST(test_attribute_username);
   RUN_TEST(test_attribute_username_length);
+  RUN_TEST(test_attribute_alternate_domain);
+  RUN_TEST(test_attribute_alternate_domain_length);
   RUN_TEST(test_attribute_realm);
   RUN_TEST(test_attribute_realm_length);
   RUN_TEST(test_attribute_nonce);

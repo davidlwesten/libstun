@@ -611,6 +611,48 @@ static void test_message_build_alternate_server_that_doesnt_fit() {
   TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
 }
 
+static void test_message_build_alternate_domain() {
+  uint8_t buffer[48];
+  uint8_t const value[] = {'e', 'x', 'a', 'm', 'p', 'l',
+                           'e', '.', 'o', 'r', 'g'};
+  stun_attribute_t const domain = {
+      .type = STUN_ATTRIBUTE_ALTERNATE_DOMAIN,
+      .alternate_domain = {sizeof(value), value},
+  };
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &domain));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+  auto const next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ALTERNATE_DOMAIN, next.value.type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.alternate_domain.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.alternate_domain.data,
+                                sizeof(value));
+}
+
+// one byte past STUN_ALTERNATE_DOMAIN_MAX, which neither parses nor builds
+static void test_message_build_alternate_domain_too_long() {
+  uint8_t value[STUN_ALTERNATE_DOMAIN_MAX + 1];
+  memset(value, 'x', sizeof(value));
+  stun_attribute_t const domain = {
+      .type = STUN_ATTRIBUTE_ALTERNATE_DOMAIN,
+      .alternate_domain = {sizeof(value), value},
+  };
+  uint8_t buffer[20 + 4 + sizeof(value) + 8];
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_message_builder_write(&builder, &domain));
+}
+
 static void test_message_build_rejects_a_zeroed_xor_address() {
   uint8_t buffer[64];
   auto builder =
@@ -1176,6 +1218,8 @@ void message_tests() {
   RUN_TEST(test_message_build_alternate_server_ipv4);
   RUN_TEST(test_message_build_alternate_server_ipv6);
   RUN_TEST(test_message_build_alternate_server_that_doesnt_fit);
+  RUN_TEST(test_message_build_alternate_domain);
+  RUN_TEST(test_message_build_alternate_domain_too_long);
   RUN_TEST(test_message_build_rejects_a_zeroed_xor_address);
   RUN_TEST(test_message_build_write_rejects_unsupported_types);
   RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);

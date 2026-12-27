@@ -87,6 +87,12 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
             stun_attribute_parse_alternate_server,
             stun_attribute_build_alternate_server,
         },
+    [STUN_ATTRIBUTE_ALTERNATE_DOMAIN] =
+        {
+            STUN_WIRE_ATTRIBUTE_TYPE_ALTERNATE_DOMAIN,
+            stun_attribute_parse_alternate_domain,
+            stun_attribute_build_alternate_domain,
+        },
     [STUN_ATTRIBUTE_FINGERPRINT] =
         {
             STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT,
