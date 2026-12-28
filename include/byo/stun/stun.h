@@ -135,6 +135,10 @@ typedef struct stun_unknown_attributes {
   uint16_t types[STUN_UNKNOWN_ATTRIBUTES_MAX];
 } stun_unknown_attributes_t;
 
+enum {
+  STUN_HMAC_SHA1_SIZE = 20,
+};
+
 /**
  * @brief The MESSAGE-INTEGRITY attribute's value
  *
@@ -292,10 +296,6 @@ typedef struct stun_rng {
   bool (*fill)(void *ctx, size_t size, uint8_t data[]);
   void *ctx;
 } stun_rng_t;
-
-enum {
-  STUN_HMAC_SHA1_SIZE = 20,
-};
 
 typedef struct stun_config {
   stun_allocator_t allocator;
