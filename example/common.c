@@ -209,26 +209,3 @@ binding_answer_t read_binding_answer(stun_message_t const *message,
 
   return answer;
 }
-
-bool parse_credentials(int argc, char *argv[], credentials_t *credentials) {
-  *credentials = (credentials_t){};
-  int opt;
-  while ((opt = getopt(argc, argv, "u:p:r:")) != -1) {
-    switch (opt) {
-    case 'u':
-      credentials->user = optarg;
-      break;
-    case 'p':
-      credentials->password = optarg;
-      break;
-    case 'r':
-      credentials->realm = optarg;
-      break;
-    default:
-      return false;
-    }
-  }
-
-  return (credentials->user == nullptr) == (credentials->password == nullptr) &&
-         (credentials->realm == nullptr || credentials->password != nullptr);
-}

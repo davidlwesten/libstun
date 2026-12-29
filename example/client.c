@@ -4,7 +4,7 @@
 //   stun-client 192.0.2.1:3478
 //   stun-client '[2001:db8::1]:3478'
 //   stun-client -u user -p password stun.example.org
-//   stun-client -u user -p password -r example.org stun.example.org
+//   stun-client -u user -p password -l stun.example.org
 
 #include "common.h"
 
@@ -13,7 +13,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -31,8 +30,6 @@ typedef enum state {
 // long-term credentials and what the server's challenges have taught
 typedef struct long_term {
   stun_auth_long_term_client_t client;
-  /// the realm -r named, the only one to answer a challenge under
-  stun_const_view_t expected_realm;
   /// challenges answered with a retry so far
   int retries;
   /// the whole request buffer, lent again for each retry
@@ -129,17 +126,6 @@ static stun_result_t long_term_send(app_t *app,
 // send again with what the challenge taught
 static state_t long_term_retry(app_t *app, stun_transaction_t *transaction) {
   long_term_t *const long_term = &app->long_term;
-  stun_auth_long_term_client_t const *const client = &long_term->client;
-  stun_const_view_t const expected = long_term->expected_realm;
-  if (client->realm_size != expected.size ||
-      memcmp(client->realm_buffer.data, expected.data, expected.size) != 0) {
-    fprintf(stderr,
-            "the server challenged under realm %.*s, which isn't the\n"
-            "realm these credentials are for\n",
-            (int)client->realm_size, (char const *)client->realm_buffer.data);
-    return FAILED;
-  }
-
   if (long_term->retries >= MAX_RETRIES) {
     fprintf(stderr, "the server kept sending challenges\n");
     return FAILED;
@@ -217,18 +203,44 @@ static void handle_event(stun_event_t const *event, app_t *app) {
   }
 }
 
+// the options, false on an unknown one or when the user and password
+// don't come together, or -l comes without them
+static bool parse_options(int argc,
+                          char *argv[],
+                          credentials_t *credentials,
+                          bool *long_term) {
+  *credentials = (credentials_t){};
+  *long_term = false;
+  int opt;
+  while ((opt = getopt(argc, argv, "u:p:l")) != -1) {
+    switch (opt) {
+    case 'u':
+      credentials->user = optarg;
+      break;
+    case 'p':
+      credentials->password = optarg;
+      break;
+    case 'l':
+      *long_term = true;
+      break;
+    default:
+      return false;
+    }
+  }
+
+  return (credentials->user == nullptr) == (credentials->password == nullptr) &&
+         (!*long_term || credentials->password != nullptr);
+}
+
 static void usage(char const *program) {
-  fprintf(stderr, "usage: %s [-u user -p password [-r realm]] <server>\n",
-          program);
-  fprintf(stderr,
-          "       server is host[:port] or [host][:port], port 3478 by "
-          "default\n"
-          "       the password is used byte for byte, with no Unicode\n"
-          "       normalization; ASCII passwords need none\n"
-          "       with a realm, credentials are long-term: the first\n"
-          "       request goes out bare and the server's 401 says what\n"
-          "       to authenticate under; the credentials are for that\n"
-          "       realm, and a challenge naming another fails\n");
+  fprintf(stderr, "usage: %s [-u user -p password [-l]] <server>\n", program);
+  fprintf(stderr, "       server is host[:port] or [host][:port], port 3478 by "
+                  "default\n"
+                  "       the password is used byte for byte, with no Unicode\n"
+                  "       normalization; ASCII passwords need none\n"
+                  "       with -l, credentials are long-term: the first\n"
+                  "       request goes out bare and the server's 401 says\n"
+                  "       which realm to authenticate under\n");
 }
 
 // drive the agent until the exchange the mode started ends
@@ -307,7 +319,6 @@ static state_t long_term_mode(app_t *app,
               .realm_buffer = {.size = sizeof(realm), .data = realm},
               .nonce_buffer = {.size = sizeof(nonce), .data = nonce},
           },
-      .expected_realm = view_of(credentials->realm),
       .buffer = buffer,
   };
 
@@ -317,7 +328,9 @@ static state_t long_term_mode(app_t *app,
 
 int main(int argc, char *argv[]) {
   credentials_t credentials;
-  if (!parse_credentials(argc, argv, &credentials) || argc - optind != 1) {
+  bool long_term;
+  if (!parse_options(argc, argv, &credentials, &long_term) ||
+      argc - optind != 1) {
     usage(argv[0]);
     return EXIT_FAILURE;
   }
@@ -358,7 +371,7 @@ int main(int argc, char *argv[]) {
   };
 
   state_t state;
-  if (credentials.realm != nullptr) {
+  if (long_term) {
     state = long_term_mode(&app, &credentials, &transaction, buffer);
   } else if (credentials.password != nullptr) {
     state = short_term_mode(&app, &credentials, &transaction, buffer);

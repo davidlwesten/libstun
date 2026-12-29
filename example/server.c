@@ -406,7 +406,9 @@ static void short_term_mode(app_t *app, credentials_t const *credentials) {
   serve(app);
 }
 
-static void long_term_mode(app_t *app, credentials_t const *credentials) {
+static void long_term_mode(app_t *app,
+                           credentials_t const *credentials,
+                           char const *realm) {
   long_term_t long_term = {
       .user =
           {
@@ -415,7 +417,7 @@ static void long_term_mode(app_t *app, credentials_t const *credentials) {
           },
       .server =
           {
-              .realm = view_of(credentials->realm),
+              .realm = view_of(realm),
               .secret = {.size = sizeof(long_term.secret),
                          .data = long_term.secret},
               .lifetime = 60000,
@@ -435,6 +437,7 @@ static void long_term_mode(app_t *app, credentials_t const *credentials) {
 
 int main(int argc, char *argv[]) {
   credentials_t credentials = {};
+  char const *realm = nullptr;
   char const *alternate = nullptr;
   int opt;
   while ((opt = getopt(argc, argv, "u:p:r:a:")) != -1) {
@@ -446,7 +449,7 @@ int main(int argc, char *argv[]) {
       credentials.password = optarg;
       break;
     case 'r':
-      credentials.realm = optarg;
+      realm = optarg;
       break;
     case 'a':
       alternate = optarg;
@@ -460,7 +463,7 @@ int main(int argc, char *argv[]) {
   // the user and password come together, and a realm only with them
   bool const complete =
       (credentials.user == nullptr) == (credentials.password == nullptr) &&
-      (credentials.realm == nullptr || credentials.password != nullptr);
+      (realm == nullptr || credentials.password != nullptr);
   if (!complete || argc - optind > 1) {
     usage(argv[0]);
     return EXIT_FAILURE;
@@ -504,8 +507,8 @@ int main(int argc, char *argv[]) {
   app.socket = fd;
 
   // each mode serves until the socket fails
-  if (credentials.realm != nullptr) {
-    long_term_mode(&app, &credentials);
+  if (realm != nullptr) {
+    long_term_mode(&app, &credentials, realm);
   } else if (credentials.password != nullptr) {
     short_term_mode(&app, &credentials);
   } else {

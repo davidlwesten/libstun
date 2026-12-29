@@ -82,13 +82,8 @@ typedef struct binding_answer {
 binding_answer_t read_binding_answer(stun_message_t const *message,
                                      stun_attribute_iterator_t *attributes);
 
-// -u user -p password [-r realm], each null when not given
+// -u user -p password, each null when not given
 typedef struct credentials {
   char const *user;
   char const *password;
-  char const *realm;
 } credentials_t;
-
-// Read the credential options, false on an unknown option or when the
-// user and password don't come together, or a realm comes without them
-bool parse_credentials(int argc, char *argv[], credentials_t *credentials);
