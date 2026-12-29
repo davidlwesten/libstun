@@ -3,14 +3,19 @@
 #include "retransmit.h"
 #include "runner.h"
 
+static stun_retransmit_config_t const DEFAULTS = {
+    .rto = STUN_RETRANSMIT_DEFAULT_RTO,
+    .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+    .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT};
+
 static void test_retransmit_first_due_right_away() {
-  stun_retransmit_t retransmit = {};
+  stun_retransmit_t retransmit = {.config = DEFAULTS};
   TEST_ASSERT_EQUAL(STUN_RETRANSMIT_SEND,
                     stun_retransmit_update(&retransmit, 123456));
 }
 
 static void test_retransmit_doubles_from_500ms() {
-  stun_retransmit_t retransmit = {};
+  stun_retransmit_t retransmit = {.config = DEFAULTS};
   stun_time_ms_t now = 1000;
   stun_time_ms_t wait = 500;
 
@@ -28,7 +33,7 @@ static void test_retransmit_doubles_from_500ms() {
 }
 
 static void test_retransmit_waits_do_not_count() {
-  stun_retransmit_t retransmit = {};
+  stun_retransmit_t retransmit = {.config = DEFAULTS};
   TEST_ASSERT_EQUAL(STUN_RETRANSMIT_SEND,
                     stun_retransmit_update(&retransmit, 0));
 
@@ -41,7 +46,7 @@ static void test_retransmit_waits_do_not_count() {
 }
 
 static void test_retransmit_done_8s_after_seventh() {
-  stun_retransmit_t retransmit = {};
+  stun_retransmit_t retransmit = {.config = DEFAULTS};
   stun_time_ms_t now = 0;
   for (int i = 0; i < 7; ++i) {
     now = retransmit.next;
@@ -61,7 +66,7 @@ static void test_retransmit_done_8s_after_seventh() {
 }
 
 static void test_retransmit_waits_from_actual_send() {
-  stun_retransmit_t retransmit = {};
+  stun_retransmit_t retransmit = {.config = DEFAULTS};
   TEST_ASSERT_EQUAL(STUN_RETRANSMIT_SEND,
                     stun_retransmit_update(&retransmit, 0));
 
@@ -71,10 +76,34 @@ static void test_retransmit_waits_from_actual_send() {
   TEST_ASSERT_EQUAL_UINT64(3000, retransmit.next);
 }
 
+static void test_retransmit_follows_its_config() {
+  stun_retransmit_config_t const config = {
+      .rto = 100,
+      .attempts = 3,
+      .last_wait = 2,
+  };
+  stun_retransmit_t retransmit = {.config = config};
+
+  TEST_ASSERT_EQUAL(STUN_RETRANSMIT_SEND,
+                    stun_retransmit_update(&retransmit, 0));
+  TEST_ASSERT_EQUAL_UINT64(100, retransmit.next);
+  TEST_ASSERT_EQUAL(STUN_RETRANSMIT_SEND,
+                    stun_retransmit_update(&retransmit, 100));
+  TEST_ASSERT_EQUAL_UINT64(300, retransmit.next);
+  TEST_ASSERT_EQUAL(STUN_RETRANSMIT_SEND,
+                    stun_retransmit_update(&retransmit, 300));
+  TEST_ASSERT_EQUAL_UINT64(500, retransmit.next);
+  TEST_ASSERT_EQUAL(STUN_RETRANSMIT_WAIT,
+                    stun_retransmit_update(&retransmit, 499));
+  TEST_ASSERT_EQUAL(STUN_RETRANSMIT_DONE,
+                    stun_retransmit_update(&retransmit, 500));
+}
+
 void retransmit_tests() {
   RUN_TEST(test_retransmit_first_due_right_away);
   RUN_TEST(test_retransmit_doubles_from_500ms);
   RUN_TEST(test_retransmit_waits_do_not_count);
   RUN_TEST(test_retransmit_done_8s_after_seventh);
   RUN_TEST(test_retransmit_waits_from_actual_send);
+  RUN_TEST(test_retransmit_follows_its_config);
 }

@@ -26,6 +26,7 @@ typedef enum sim_slot_state {
 
 struct sim_client {
   stun_agent_t *agent;
+  stun_retransmit_config_t retransmit;
   sim_io_t io;
   sim_slot_state_t slots[SIM_SLOTS];
   stun_transaction_t transactions[SIM_SLOTS];

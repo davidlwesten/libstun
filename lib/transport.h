@@ -11,8 +11,14 @@ typedef enum stun_transport_action {
   STUN_TRANSPORT_FAIL,
 } stun_transport_action_t;
 
-/** @brief A message's transport, its first transmission due at once */
-stun_transport_t stun_transport_start(stun_transport_kind_t kind);
+/**
+ * @brief A message's transport, its first transmission due at once
+ *
+ * A reliable transport retransmits as `config` has it; STUN_TRANSPORT_ONCE
+ * ignores it.
+ */
+stun_transport_t stun_transport_start(stun_transport_kind_t kind,
+                                      stun_retransmit_config_t config);
 
 /** @brief What the transport says to do at `now` */
 stun_transport_action_t stun_transport_update(stun_transport_t *transport,

@@ -11,6 +11,7 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
                                     stun_agent_t *agent,
                                     stun_transaction_t *transaction,
                                     stun_method_type_t method,
+                                    stun_retransmit_config_t const *retransmit,
                                     stun_message_builder_t *body) {
   assert(client);
   assert(agent);
@@ -35,7 +36,8 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
     return result;
   }
 
-  return stun_agent_request(agent, transaction, method, client->password, body);
+  return stun_agent_request(agent, transaction, method, retransmit,
+                            client->password, body);
 }
 
 stun_auth_verdict_t
@@ -85,6 +87,7 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
                                    stun_agent_t *agent,
                                    stun_transaction_t *transaction,
                                    stun_method_type_t method,
+                                   stun_retransmit_config_t const *retransmit,
                                    stun_message_builder_t *body) {
   assert(client);
   assert(agent);
@@ -100,8 +103,8 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
   if (client->realm_size == 0 || client->nonce_size == 0) {
     // nothing learned yet: the body goes out as it is, so the 401 has
     // something to teach
-    return stun_agent_request(agent, transaction, method, (stun_const_view_t){},
-                              body);
+    return stun_agent_request(agent, transaction, method, retransmit,
+                              (stun_const_view_t){}, body);
   }
 
   stun_const_view_t const realm = {
@@ -150,7 +153,7 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
     }
   }
 
-  return stun_agent_request(agent, transaction, method, key, body);
+  return stun_agent_request(agent, transaction, method, retransmit, key, body);
 }
 
 stun_auth_verdict_t

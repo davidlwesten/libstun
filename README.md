@@ -45,8 +45,14 @@ stun_agent_t *agent =
 typedef struct peer {
   struct sockaddr_storage address;
   socklen_t length;
+  stun_retransmit_config_t retransmit;
 } peer_t;
-peer_t server = {/* resolve the server's address into it */};
+peer_t server = {
+    /* resolve the server's address into it */
+    .retransmit = {.rto = STUN_RETRANSMIT_DEFAULT_RTO,
+                   .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+                   .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT},
+};
 
 stun_transaction_t transaction;
 uint8_t buffer[256];
@@ -57,7 +63,8 @@ stun_message_builder_t body = stun_transaction_init(
 // with the attributes to send, in order, each written with
 // stun_message_builder_write; none here
 stun_result_t const result = stun_agent_request(
-    agent, &transaction, STUN_METHOD_BINDING, (stun_const_view_t){}, &body);
+    agent, &transaction, STUN_METHOD_BINDING, &server.retransmit,
+    (stun_const_view_t){}, &body);
 if (result != STUN_RESULT_OK) {
   // STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE or STUN_RESULT_CALLBACK
 }

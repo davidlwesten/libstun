@@ -27,6 +27,8 @@
 typedef struct probe {
   server_t server;
   stun_transaction_t transaction;
+  /// how requests to the server are retransmitted
+  stun_retransmit_config_t retransmit;
   /// the request's bytes, borrowed by the agent until its last event
   uint8_t buffer[256];
   struct sockaddr_storage peer;
@@ -156,6 +158,11 @@ static int classify(int fd,
     probes[i].server = servers[i];
     probes[i].peer = endpoints[i].address;
     probes[i].peer_length = endpoints[i].length;
+    probes[i].retransmit = (stun_retransmit_config_t){
+        .rto = STUN_RETRANSMIT_DEFAULT_RTO,
+        .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+        .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT,
+    };
 
     auto const body =
         stun_transaction_init(&probes[i].transaction,
@@ -164,7 +171,7 @@ static int classify(int fd,
                               &probes[i]);
     auto const result =
         stun_agent_request(agent, &probes[i].transaction, STUN_METHOD_BINDING,
-                           (stun_const_view_t){}, &body);
+                           &probes[i].retransmit, (stun_const_view_t){}, &body);
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
       exit(EXIT_FAILURE);

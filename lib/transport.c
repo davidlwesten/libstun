@@ -4,8 +4,9 @@
 
 #include <assert.h>
 
-stun_transport_t stun_transport_start(stun_transport_kind_t kind) {
-  return (stun_transport_t){.kind = kind};
+stun_transport_t stun_transport_start(stun_transport_kind_t kind,
+                                      stun_retransmit_config_t config) {
+  return (stun_transport_t){.kind = kind, .schedule = {.config = config}};
 }
 
 static stun_transport_action_t reliable_update(stun_retransmit_t *schedule,

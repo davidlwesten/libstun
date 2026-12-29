@@ -45,6 +45,8 @@ typedef struct app {
   int socket;
   state_t state;
   stun_agent_t *agent;
+  /// how requests to the server are retransmitted
+  stun_retransmit_config_t retransmit;
   /// which credential the request goes out with, and the state for it
   enum {
     PLAIN,
@@ -121,7 +123,7 @@ static stun_result_t long_term_send(app_t *app,
   auto body = stun_transaction_init(transaction, app->long_term.buffer, app);
   return stun_auth_long_term_client_request(&app->long_term.client, app->agent,
                                             transaction, STUN_METHOD_BINDING,
-                                            &body);
+                                            &app->retransmit, &body);
 }
 
 // send again with what the challenge taught
@@ -266,9 +268,9 @@ static state_t
 plain_mode(app_t *app, stun_transaction_t *transaction, stun_view_t buffer) {
   auto const body = stun_transaction_init(transaction, buffer, app);
   app->mode = PLAIN;
-  return start(app,
-               stun_agent_request(app->agent, transaction, STUN_METHOD_BINDING,
-                                  (stun_const_view_t){}, &body));
+  return start(app, stun_agent_request(app->agent, transaction,
+                                       STUN_METHOD_BINDING, &app->retransmit,
+                                       (stun_const_view_t){}, &body));
 }
 
 static state_t short_term_mode(app_t *app,
@@ -284,7 +286,7 @@ static state_t short_term_mode(app_t *app,
   auto body = stun_transaction_init(transaction, buffer, app);
   return start(app, stun_auth_short_term_client_request(
                         &app->short_term, app->agent, transaction,
-                        STUN_METHOD_BINDING, &body));
+                        STUN_METHOD_BINDING, &app->retransmit, &body));
 }
 
 static state_t long_term_mode(app_t *app,
@@ -350,6 +352,9 @@ int main(int argc, char *argv[]) {
       .socket = fd,
       .state = WAITING,
       .agent = agent,
+      .retransmit = {.rto = STUN_RETRANSMIT_DEFAULT_RTO,
+                     .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+                     .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT},
   };
 
   state_t state;

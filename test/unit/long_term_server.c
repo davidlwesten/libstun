@@ -97,8 +97,14 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 
 static stun_rng_t const RNG = {.fill = fill};
 
+static stun_retransmit_config_t retransmit;
+
 static void begin() {
   next_random = 0;
+  retransmit = (stun_retransmit_config_t){
+      .rto = STUN_RETRANSMIT_DEFAULT_RTO,
+      .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+      .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT};
   client = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
   server = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
   TEST_ASSERT_NOT_NULL(client);
@@ -139,7 +145,8 @@ static void send_request(stun_const_view_t key,
   auto const b1 = body(&request_transaction, count, attributes);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_request(client, &request_transaction,
-                                       STUN_METHOD_BINDING, key, &b1));
+                                       STUN_METHOD_BINDING, &retransmit, key,
+                                       &b1));
   send_to_wire(client, &request_transaction, request_wire, &request_size);
 }
 

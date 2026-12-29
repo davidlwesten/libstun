@@ -349,8 +349,40 @@ stun_agent_t *stun_agent_begin(stun_config_t config);
  */
 void stun_agent_end(stun_agent_t *agent);
 
+/**
+ * @brief How requests are retransmitted
+ *
+ * A request's first send goes out as soon as the agent polls, then after
+ * `rto`, 2 x `rto`, 4 x `rto` and so on, `attempts` sends in all; FAILURE
+ * comes `last_wait` x `rto` after the last one, rto x (2^(attempts-1) - 1 +
+ * last_wait) after the first: 39.5 s with the defaults.
+ *
+ * Precondition: `rto` and `attempts` are at least 1, and that whole
+ * schedule fits in `stun_time_ms_t` after any `now` the agent is polled
+ * with.
+ */
+typedef struct stun_retransmit_config {
+  /// The first wait, doubling after each send, in ms (RFC 8489's RTO)
+  stun_duration_ms_t rto;
+  /// Sends in all, the first included (RFC 8489's Rc)
+  uint32_t attempts;
+  /// The wait after the last send, in multiples of `rto` (RFC 8489's Rm)
+  uint32_t last_wait;
+} stun_retransmit_config_t;
+
+/** @brief RFC 8489's values, for a caller to build a config from */
+enum {
+  /// The RTO, in ms
+  STUN_RETRANSMIT_DEFAULT_RTO = 500,
+  /// Rc, the sends in all
+  STUN_RETRANSMIT_DEFAULT_ATTEMPTS = 7,
+  /// Rm, the last wait in RTOs
+  STUN_RETRANSMIT_DEFAULT_LAST_WAIT = 16,
+};
+
 /** @brief The agent's, part of stun_transaction_t */
 typedef struct stun_retransmit {
+  stun_retransmit_config_t config;
   uint32_t count;
   stun_time_ms_t next;
 } stun_retransmit_t;
@@ -468,9 +500,8 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * @brief Send a request whose body the caller built
  *
  * The request's header goes over the body's reserved space with a new random
- * transaction ID. The next poll
- * gives its first SEND, and it's retransmitted until a RESPONSE ends it, or
- * a FAILURE 39.5 s after the first SEND.
+ * transaction ID. The next poll gives its first SEND, and it's retransmitted
+ * as `retransmit` has it until a RESPONSE ends it, or a FAILURE does.
  *
  * MESSAGE-INTEGRITY, when `integrity_key` isn't empty, and FINGERPRINT go
  * after the body's attributes. The body is read during the call and left
@@ -479,6 +510,8 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     method        The request's method
+ * @param[in]     retransmit    How the request is retransmitted; read during
+ *                              the call
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
  * @param[in]     body          The body stun_transaction_init returned for
@@ -493,6 +526,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_request(stun_agent_t *agent,
                    stun_transaction_t *transaction,
                    stun_method_type_t method,
+                   stun_retransmit_config_t const *retransmit,
                    stun_const_view_t integrity_key,
                    stun_message_builder_t const *body);
 

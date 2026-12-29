@@ -5,6 +5,10 @@
 
 bool sim_client_start(sim_client_t *client, stun_rng_t rng, sim_io_t io) {
   client->io = io;
+  client->retransmit = (stun_retransmit_config_t){
+      .rto = STUN_RETRANSMIT_DEFAULT_RTO,
+      .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+      .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT};
   client->agent = stun_agent_begin((stun_config_t){.rng = rng});
   memset(client->slots, 0, sizeof(client->slots));
 
@@ -64,7 +68,7 @@ stun_result_t sim_client_request(sim_client_t *client,
                                           transaction->ctx);
   auto const result =
       stun_agent_request(client->agent, transaction, STUN_METHOD_BINDING,
-                         (stun_const_view_t){}, &body);
+                         &client->retransmit, (stun_const_view_t){}, &body);
 
   if (result == STUN_RESULT_OK) {
     client->slots[slot] = SIM_SLOT_REQUESTED;

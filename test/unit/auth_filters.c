@@ -90,8 +90,14 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
   return true;
 }
 
+static stun_retransmit_config_t retransmit;
+
 static void begin() {
   next_random = 0;
+  retransmit = (stun_retransmit_config_t){
+      .rto = STUN_RETRANSMIT_DEFAULT_RTO,
+      .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+      .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT};
   client = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
   server = stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
   TEST_ASSERT_NOT_NULL(client);
@@ -139,10 +145,11 @@ static void send_request(stun_auth_short_term_client_t const *with,
   };
 
   auto b10 = body(transaction, 1, &software);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_short_term_client_request(
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_auth_short_term_client_request(
 
-                        with, client, transaction, STUN_METHOD_BINDING, &b10));
+          with, client, transaction, STUN_METHOD_BINDING, &retransmit, &b10));
   send_to_wire(client, transaction, wire, wire_size);
 }
 
@@ -160,7 +167,8 @@ static void send_plain(stun_const_view_t key,
   auto const b1 = body(&client_transaction, count, attributes);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_request(client, &client_transaction,
-                                       STUN_METHOD_BINDING, key, &b1));
+                                       STUN_METHOD_BINDING, &retransmit, key,
+                                       &b1));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 }
 
@@ -359,10 +367,10 @@ static void test_client_empty_password_refused() {
   stun_auth_short_term_client_t const empty = {.username = USER,
                                                .password = EMPTY};
   auto b11 = body(&client_transaction, 0, nullptr);
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_INVALID,
-      stun_auth_short_term_client_request(&empty, client, &client_transaction,
-                                          STUN_METHOD_BINDING, &b11));
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_auth_short_term_client_request(
+                        &empty, client, &client_transaction,
+                        STUN_METHOD_BINDING, &retransmit, &b11));
 
   end();
 }
@@ -525,7 +533,7 @@ static void test_first_username_counts() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_short_term_client_request(
                         &user_client, client, &client_transaction,
-                        STUN_METHOD_BINDING, &b12));
+                        STUN_METHOD_BINDING, &retransmit, &b12));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 
   auto const request = server_receive_request(request_size, request_wire);
@@ -546,10 +554,10 @@ static void test_first_username_counts() {
                                                     .password = PASSWORD};
   init(&client_transaction, client_bytes, sizeof(client_bytes));
   auto b13 = body(&client_transaction, 1, &another);
-  TEST_ASSERT_EQUAL(
-      STUN_RESULT_OK,
-      stun_auth_short_term_client_request(
-          &misleading, client, &client_transaction, STUN_METHOD_BINDING, &b13));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_short_term_client_request(
+                        &misleading, client, &client_transaction,
+                        STUN_METHOD_BINDING, &retransmit, &b13));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 
   auto const later = server_receive_request(request_size, request_wire);
@@ -698,7 +706,7 @@ static void test_client_and_server_one_agent() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_auth_short_term_client_request(
                         &second_client, server, &second_transaction,
-                        STUN_METHOD_BINDING, &b14));
+                        STUN_METHOD_BINDING, &retransmit, &b14));
   send_to_wire(server, &second_transaction, second_wire, &second_size);
 
   // the same agent answers it as a server, before its own answer arrives:
@@ -757,17 +765,19 @@ static void test_client_request_limits() {
       .software = {.size = 3, .data = (uint8_t const *)"abc"},
   };
   auto b15 = body(&tight, 1, &software);
-  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE, stun_auth_short_term_client_request(
-                                              &user_client, client, &tight,
-                                              STUN_METHOD_BINDING, &b15));
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
+                    stun_auth_short_term_client_request(
+                        &user_client, client, &tight, STUN_METHOD_BINDING,
+                        &retransmit, &b15));
 
   // exactly enough without one
   stun_transaction_t bare;
   init(&bare, exact, sizeof(exact));
   auto b16 = body(&bare, 0, nullptr);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_short_term_client_request(
-                                        &user_client, client, &bare,
-                                        STUN_METHOD_BINDING, &b16));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_auth_short_term_client_request(
+          &user_client, client, &bare, STUN_METHOD_BINDING, &retransmit, &b16));
   send_to_wire(client, &bare, request_wire, &request_size);
   TEST_ASSERT_EQUAL_size_t(sizeof(exact), request_size);
 
