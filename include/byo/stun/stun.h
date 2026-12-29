@@ -25,6 +25,9 @@ extern "C" {
  */
 typedef uint64_t stun_time_ms_t;
 
+/** @brief A length of time in milliseconds, unlike a stun_time_ms_t */
+typedef uint64_t stun_duration_ms_t;
+
 typedef struct stun_optional_time_ms {
   bool has_value;
   stun_time_ms_t value;

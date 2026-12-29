@@ -193,7 +193,7 @@ typedef struct stun_auth_long_term_server {
   stun_const_view_t secret;
   /// How long the NONCEs its challenges carry stay valid; must be
   /// positive
-  stun_time_ms_t lifetime;
+  stun_duration_ms_t lifetime;
 } stun_auth_long_term_server_t;
 
 /**

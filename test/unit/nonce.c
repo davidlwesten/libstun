@@ -20,7 +20,7 @@ static stun_const_view_t const ANOTHER = {
 };
 
 static stun_time_ms_t const NOW = 1000;
-static stun_time_ms_t const LIFETIME = 60000;
+static stun_duration_ms_t const LIFETIME = 60000;
 static stun_time_ms_t const EXPIRY = NOW + LIFETIME;
 
 // a counter, so every salt is different

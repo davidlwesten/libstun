@@ -54,5 +54,5 @@ stun_result_t stun_auth_nonce_make(stun_const_view_t secret,
  */
 bool stun_auth_nonce_check(stun_const_view_t secret,
                            stun_const_view_t nonce,
-                           stun_time_ms_t lifetime,
+                           stun_duration_ms_t lifetime,
                            stun_time_ms_t now);

@@ -3,13 +3,13 @@
 #include <assert.h>
 
 // RTO, the first wait, doubling after every transmission
-static constexpr stun_time_ms_t FIRST_WAIT = 500;
+static constexpr stun_duration_ms_t FIRST_WAIT = 500;
 
 // Rc
 static constexpr uint32_t ATTEMPTS = 7;
 
 // Rm, the wait after the last transmission in RTOs
-static constexpr stun_time_ms_t LAST_WAIT = 16;
+static constexpr uint32_t LAST_WAIT = 16;
 
 stun_retransmit_action_t stun_retransmit_update(stun_retransmit_t *retransmit,
                                                 stun_time_ms_t now) {

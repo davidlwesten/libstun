@@ -57,7 +57,7 @@ static stun_const_view_t const SECRET = {
 };
 
 static stun_time_ms_t const NOW = 1000;
-static stun_time_ms_t const LIFETIME = 60000;
+static stun_duration_ms_t const LIFETIME = 60000;
 
 static stun_auth_long_term_server_t const LONG_TERM = {
     .realm = REALM,
