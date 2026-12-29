@@ -305,6 +305,26 @@ cmake --build build
 
 [pktc]: https://github.com/davidlwesten/pktc
 
+### Using libstun
+
+A parent project pulls libstun in with FetchContent and links the
+namespaced target:
+
+```cmake
+include(FetchContent)
+
+FetchContent_Declare(stun
+  GIT_REPOSITORY https://github.com/davidlwesten/libstun.git
+  GIT_TAG <commit>)
+FetchContent_MakeAvailable(stun)
+
+target_link_libraries(app PRIVATE stun::stun)
+```
+
+Pin `GIT_TAG` to a commit. The examples and tests aren't built when
+libstun is part of another project, and the headers need only C11, even
+though building the library needs C23.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
