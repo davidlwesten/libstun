@@ -121,9 +121,10 @@ stun_agent_end(agent);
 ```
 
 A request's first SEND comes from the next poll, without waiting for other
-requests. It's retransmitted as RFC 8489 has it until it's answered, or
-fails 39.5 s after it was first sent. `stun_agent_indication` sends an
-indication the same way, which gets one SEND and nothing else.
+requests. It's retransmitted as its `stun_retransmit_config_t` has it
+until it's answered, or fails: 39.5 s after it was first sent with the
+default values. `stun_agent_indication` sends an indication the same way,
+which gets one SEND and nothing else.
 
 ### Answering requests
 
@@ -218,6 +219,18 @@ above, is one way. Others are:
 - a table keyed by the transaction's address
 
 The agent never reads `ctx`, so it can hold anything, or nothing.
+
+### Retransmission
+
+Every request takes a `stun_retransmit_config_t`: the first wait, the
+number of sends and the wait after the last, from the
+`STUN_RETRANSMIT_DEFAULT_*` constants or the application's own values.
+The agent copies it when the request is sent, so it can be changed or
+reused at any time. Keeping one per server, as above, lets each server's
+requests be retransmitted differently.
+
+Keep at most ten transactions in flight to one server; the agent doesn't
+enforce it.
 
 ## Examples
 
