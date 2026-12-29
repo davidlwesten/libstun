@@ -28,17 +28,34 @@ typedef enum state {
   FAILED,
 } state_t;
 
-/// what to do with an answer, picked when the mode starts; WAITING when
-/// it sent the request again
-typedef state_t (*response_handler)(stun_event_t const *event,
-                                    stun_agent_t *agent);
+// long-term credentials and what the server's challenges have taught
+typedef struct long_term {
+  stun_auth_long_term_client_t client;
+  /// the realm -r named, the only one to answer a challenge under
+  stun_const_view_t expected_realm;
+  /// challenges answered with a retry so far
+  int retries;
+  /// the whole request buffer, lent again for each retry
+  stun_view_t buffer;
+} long_term_t;
 
+// every transaction's ctx
 typedef struct app {
   /// connected, so only the server's datagrams arrive
   int socket;
   state_t state;
   stun_agent_t *agent;
-  response_handler on_response;
+  /// which credential the request goes out with, and the state for it
+  enum {
+    PLAIN,
+    SHORT_TERM,
+    LONG_TERM,
+  } mode;
+  union {
+    /// the credential to send and check with
+    stun_auth_short_term_client_t short_term;
+    long_term_t long_term;
+  };
 } app_t;
 
 // print the mapped address, or why there wasn't one; true for the address
@@ -80,55 +97,36 @@ static bool print_response(stun_message_t const *message,
   return true;
 }
 
-static state_t plain_response(stun_event_t const *event,
-                              stun_agent_t * /*agent*/) {
+static state_t plain_response(stun_event_t const *event) {
   return print_response(&event->response.message, event->response.attributes)
              ? SUCCEEDED
              : FAILED;
 }
 
-static state_t short_term_response(stun_event_t const *event,
-                                   stun_agent_t *agent) {
-  stun_auth_short_term_client_t *const client =
-      (stun_auth_short_term_client_t *)event->response.transaction->ctx;
-
-  if (stun_auth_short_term_client_check(client, event->response.attributes) !=
-      STUN_AUTH_VERIFIED) {
+static state_t short_term_response(stun_event_t const *event, app_t *app) {
+  if (stun_auth_short_term_client_check(
+          &app->short_term, event->response.attributes) != STUN_AUTH_VERIFIED) {
     fprintf(stderr, "the answer failed the credential check\n");
     return FAILED;
   }
 
-  return plain_response(event, agent);
+  return plain_response(event);
 }
-
-// long-term credentials and what the server's challenges have taught
-typedef struct long_term {
-  stun_auth_long_term_client_t client;
-  /// the realm -r named, the only one to answer a challenge under
-  stun_const_view_t expected_realm;
-  /// challenges answered with a retry so far
-  int retries;
-  /// the whole request buffer, lent again for each retry
-  stun_view_t buffer;
-  uint8_t realm_storage[STUN_REALM_MAX];
-  uint8_t nonce_storage[STUN_NONCE_MAX];
-} long_term_t;
 
 static constexpr int MAX_RETRIES = 5;
 
 // send the request with whatever the challenges have taught so far
-static stun_result_t long_term_send(long_term_t *long_term,
-                                    stun_transaction_t *transaction,
-                                    stun_agent_t *agent) {
-  auto body = stun_transaction_init(transaction, long_term->buffer, long_term);
-  return stun_auth_long_term_client_request(
-      &long_term->client, agent, transaction, STUN_METHOD_BINDING, &body);
+static stun_result_t long_term_send(app_t *app,
+                                    stun_transaction_t *transaction) {
+  auto body = stun_transaction_init(transaction, app->long_term.buffer, app);
+  return stun_auth_long_term_client_request(&app->long_term.client, app->agent,
+                                            transaction, STUN_METHOD_BINDING,
+                                            &body);
 }
 
 // send again with what the challenge taught
-static state_t long_term_retry(long_term_t *long_term,
-                               stun_transaction_t *transaction,
-                               stun_agent_t *agent) {
+static state_t long_term_retry(app_t *app, stun_transaction_t *transaction) {
+  long_term_t *const long_term = &app->long_term;
   stun_auth_long_term_client_t const *const client = &long_term->client;
   stun_const_view_t const expected = long_term->expected_realm;
   if (client->realm_size != expected.size ||
@@ -146,7 +144,7 @@ static state_t long_term_retry(long_term_t *long_term,
   }
 
   long_term->retries += 1;
-  auto const result = long_term_send(long_term, transaction, agent);
+  auto const result = long_term_send(app, transaction);
   if (result != STUN_RESULT_OK) {
     fprintf(stderr, "request: %s\n", result_name(result));
     return FAILED;
@@ -155,18 +153,16 @@ static state_t long_term_retry(long_term_t *long_term,
   return WAITING;
 }
 
-static state_t long_term_response(stun_event_t const *event,
-                                  stun_agent_t *agent) {
+static state_t long_term_response(stun_event_t const *event, app_t *app) {
   stun_transaction_t *const transaction = event->response.transaction;
-  long_term_t *const long_term = (long_term_t *)transaction->ctx;
 
-  switch (stun_auth_long_term_client_check(&long_term->client, transaction,
+  switch (stun_auth_long_term_client_check(&app->long_term.client, transaction,
                                            event->response.message,
                                            event->response.attributes)) {
   case STUN_AUTH_RETRY:
-    return long_term_retry(long_term, transaction, agent);
+    return long_term_retry(app, transaction);
   case STUN_AUTH_VERIFIED:
-    return plain_response(event, agent);
+    return plain_response(event);
   case STUN_AUTH_BAD_REQUEST:
     fprintf(stderr, "the server called our request malformed (400)\n");
     return FAILED;
@@ -182,6 +178,20 @@ static state_t long_term_response(stun_event_t const *event,
   }
 }
 
+// what to do with an answer; WAITING when it sent the request again
+static state_t on_response(stun_event_t const *event, app_t *app) {
+  switch (app->mode) {
+  case PLAIN:
+    return plain_response(event);
+  case SHORT_TERM:
+    return short_term_response(event, app);
+  case LONG_TERM:
+    return long_term_response(event, app);
+  }
+
+  unreachable();
+}
+
 // handle an event from either poll or receive
 static void handle_event(stun_event_t const *event, app_t *app) {
   switch (event->type) {
@@ -194,7 +204,7 @@ static void handle_event(stun_event_t const *event, app_t *app) {
     break;
   }
   case STUN_EVENT_RESPONSE:
-    app->state = app->on_response(event, app->agent);
+    app->state = on_response(event, app);
     break;
   case STUN_EVENT_FAILURE:
     fprintf(stderr, "no usable answer from the server\n");
@@ -254,8 +264,8 @@ static state_t start(app_t *app, stun_result_t result) {
 
 static state_t
 plain_mode(app_t *app, stun_transaction_t *transaction, stun_view_t buffer) {
-  auto const body = stun_transaction_init(transaction, buffer, nullptr);
-  app->on_response = plain_response;
+  auto const body = stun_transaction_init(transaction, buffer, app);
+  app->mode = PLAIN;
   return start(app,
                stun_agent_request(app->agent, transaction, STUN_METHOD_BINDING,
                                   (stun_const_view_t){}, &body));
@@ -265,45 +275,42 @@ static state_t short_term_mode(app_t *app,
                                credentials_t const *credentials,
                                stun_transaction_t *transaction,
                                stun_view_t buffer) {
-  stun_auth_short_term_client_t client = {
+  app->mode = SHORT_TERM;
+  app->short_term = (stun_auth_short_term_client_t){
       .username = view_of(credentials->user),
       .password = view_of(credentials->password),
   };
 
-  auto body = stun_transaction_init(transaction, buffer, &client);
-  app->on_response = short_term_response;
-  return start(
-      app, stun_auth_short_term_client_request(&client, app->agent, transaction,
-                                               STUN_METHOD_BINDING, &body));
+  auto body = stun_transaction_init(transaction, buffer, app);
+  return start(app, stun_auth_short_term_client_request(
+                        &app->short_term, app->agent, transaction,
+                        STUN_METHOD_BINDING, &body));
 }
 
 static state_t long_term_mode(app_t *app,
                               credentials_t const *credentials,
                               stun_transaction_t *transaction,
                               stun_view_t buffer) {
-  long_term_t long_term = {
+  // what the challenges teach, kept for the whole exchange, which runs
+  // before this returns
+  uint8_t realm[STUN_REALM_MAX];
+  uint8_t nonce[STUN_NONCE_MAX];
+
+  app->mode = LONG_TERM;
+  app->long_term = (long_term_t){
       .client =
           {
               .username = view_of(credentials->user),
               .password = view_of(credentials->password),
-              .realm_buffer =
-                  {
-                      .size = sizeof(long_term.realm_storage),
-                      .data = long_term.realm_storage,
-                  },
-              .nonce_buffer =
-                  {
-                      .size = sizeof(long_term.nonce_storage),
-                      .data = long_term.nonce_storage,
-                  },
+              .realm_buffer = {.size = sizeof(realm), .data = realm},
+              .nonce_buffer = {.size = sizeof(nonce), .data = nonce},
           },
       .expected_realm = view_of(credentials->realm),
       .buffer = buffer,
   };
 
   // the first request goes out bare: the 401 says what to sign under
-  app->on_response = long_term_response;
-  return start(app, long_term_send(&long_term, transaction, app->agent));
+  return start(app, long_term_send(app, transaction));
 }
 
 int main(int argc, char *argv[]) {
