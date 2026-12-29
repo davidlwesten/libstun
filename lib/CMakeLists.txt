@@ -47,6 +47,10 @@ endfunction()
 
 stun_add_library(stun)
 
+# The namespaced name a parent project links; the plain one stays for the
+# examples and tests here
+add_library(stun::stun ALIAS stun)
+
 # The tests check the library's own code with ASan and UBSan too, and the
 # library that gets used is never sanitized
 if(STUN_BUILD_TESTS)
