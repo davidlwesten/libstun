@@ -1,7 +1,6 @@
 #include "message.h"
 
-#include "crc32.h"
-#include "integrity.h"
+#include "attributes/attributes.h"
 #include "stun_wire_gen.h"
 
 #include <assert.h>
@@ -188,23 +187,18 @@ stun_message_builder_header(stun_message_builder_t *builder,
   return STUN_RESULT_OK;
 }
 
-stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
-                                         stun_attribute_t const *attribute) {
-  assert(builder);
-  assert(attribute);
-
+// where the next attribute's value goes, after room for its header
+static stun_view_t value_room(stun_message_builder_t const *builder) {
   auto const buffer = builder->buffer;
-  auto const size = builder->size;
-  if (size + ATTRIBUTE_HEADER_SIZE >= buffer.size) {
-    return STUN_RESULT_NO_SPACE;
-  }
+  auto const offset = builder->size + ATTRIBUTE_HEADER_SIZE;
+  return view_subview(buffer, offset, buffer.size - offset);
+}
 
-  stun_view_t out = view_subview(buffer, size + ATTRIBUTE_HEADER_SIZE,
-                                 buffer.size - size - ATTRIBUTE_HEADER_SIZE);
-
-  uint16_t type = 0;
-  auto const built = stun_attribute_build(attribute, &type, out);
-
+// frame the value just built into value_room(): its header before it, its
+// padding after it, and the message grown by all three
+static stun_result_t append(stun_message_builder_t *builder,
+                            uint16_t type,
+                            stun_attribute_write_result_t built) {
   if (built.status == STUN_WIRE_INVALID) {
     return STUN_RESULT_INVALID;
   }
@@ -216,30 +210,37 @@ stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
   // the padding counts toward the attribute but not its length
   auto const padding =
       (ATTRIBUTE_PAD - (built.written % ATTRIBUTE_PAD)) % ATTRIBUTE_PAD;
-  if (built.written + padding > out.size) {
+  if (built.written + padding > value_room(builder).size) {
     return STUN_RESULT_NO_SPACE;
   }
 
   // the length counts the value only; the padding after it is already zero
-  write_attribute_header(buffer.data + size, type, (uint16_t)built.written);
+  auto const size = builder->size;
+  write_attribute_header(builder->buffer.data + size, type,
+                         (uint16_t)built.written);
   builder->size = size + ATTRIBUTE_HEADER_SIZE + built.written + padding;
   return STUN_RESULT_OK;
 }
 
-// append MESSAGE-INTEGRITY, which the caller has made room for
-static void sign(stun_message_builder_t *builder, stun_const_view_t key) {
-  auto const buffer = builder->buffer;
-  auto const size = builder->size;
-  uint8_t hmac[STUN_HMAC_SHA1_SIZE];
-  stun_integrity_hmac((stun_const_view_t){.size = size, .data = buffer.data},
-                      key, hmac);
+// the message as written so far, which the next attribute's value may cover
+static stun_const_view_t covered(stun_message_builder_t const *builder) {
+  return (stun_const_view_t){.size = builder->size,
+                             .data = builder->buffer.data};
+}
 
-  // the length counts the value only, and MESSAGE-INTEGRITY needs no padding
-  write_attribute_header(buffer.data + size,
-                         STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY,
-                         (uint16_t)STUN_HMAC_SHA1_SIZE);
-  memcpy(buffer.data + size + ATTRIBUTE_HEADER_SIZE, hmac, sizeof(hmac));
-  builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE;
+stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
+                                         stun_attribute_t const *attribute) {
+  assert(builder);
+  assert(attribute);
+
+  if (builder->size + ATTRIBUTE_HEADER_SIZE >= builder->buffer.size) {
+    return STUN_RESULT_NO_SPACE;
+  }
+
+  uint16_t type = 0;
+  auto const built =
+      stun_attribute_build(attribute, &type, value_room(builder));
+  return append(builder, type, built);
 }
 
 stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
@@ -255,11 +256,14 @@ stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
     return STUN_RESULT_NO_SPACE;
   }
 
+  // with room for both, neither can fail
   if (integrity_key.size > 0) {
-    sign(builder, integrity_key);
+    [[maybe_unused]] auto const integrity =
+        append(builder, STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY,
+               stun_attribute_build_message_integrity(
+                   covered(builder), integrity_key, value_room(builder)));
+    assert(integrity == STUN_RESULT_OK);
   }
-
-  auto const size = builder->size;
 
   // the length counts the FINGERPRINT, and the CRC covers the message as it
   // will be sent, so it's set before the CRC is computed
@@ -268,30 +272,17 @@ stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
       stun_wire_header_decode(&wire, buffer.data, STUN_WIRE_HEADER_MIN_SIZE);
   assert(decoded == STUN_WIRE_OK);
   wire.length =
-      (uint16_t)(size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE -
-                 STUN_WIRE_HEADER_MIN_SIZE);
+      (uint16_t)(builder->size + ATTRIBUTE_HEADER_SIZE +
+                 STUN_WIRE_FINGERPRINT_MIN_SIZE - STUN_WIRE_HEADER_MIN_SIZE);
   size_t header_written = 0;
   [[maybe_unused]] auto const encoded = stun_wire_header_encode(
       &wire, buffer.data, STUN_WIRE_HEADER_MIN_SIZE, &header_written);
   assert(encoded == STUN_WIRE_OK);
 
-  write_attribute_header(buffer.data + size,
-                         STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT,
-                         STUN_WIRE_FINGERPRINT_MIN_SIZE);
-
-  auto const crc =
-      stun_crc32((stun_const_view_t){.data = buffer.data, .size = size});
-  struct stun_wire_fingerprint const fingerprint = {
-      .crc = crc ^ STUN_FINGERPRINT_XOR,
-  };
-
-  size_t written = 0;
-  [[maybe_unused]] auto const status = stun_wire_fingerprint_encode(
-      &fingerprint, buffer.data + size + ATTRIBUTE_HEADER_SIZE,
-      buffer.size - size - ATTRIBUTE_HEADER_SIZE, &written);
-  assert(status == STUN_WIRE_OK);
-
-  builder->size = size + ATTRIBUTE_HEADER_SIZE + STUN_WIRE_FINGERPRINT_MIN_SIZE;
+  [[maybe_unused]] auto const fingerprint = append(
+      builder, STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT,
+      stun_attribute_build_fingerprint(covered(builder), value_room(builder)));
+  assert(fingerprint == STUN_RESULT_OK);
   return STUN_RESULT_OK;
 }
 

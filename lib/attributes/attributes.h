@@ -236,6 +236,24 @@ stun_attribute_parse_message_integrity(stun_wire_attribute_t const *attribute,
                                        stun_attribute_reader_t const *reader);
 
 /**
+ * @brief Encode a MESSAGE-INTEGRITY value, the HMAC-SHA1 of the message
+ *        before it
+ *
+ * Not in the builder's table: the value covers the message, which the
+ * table's build functions don't see.
+ *
+ * @param[in]  covered The message up to where the attribute goes
+ * @param[in]  key     The key to sign with
+ * @param[out] out     Where the value goes
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_message_integrity(stun_const_view_t covered,
+                                       stun_const_view_t key,
+                                       stun_view_t out);
+
+/**
  * @brief Parse a FINGERPRINT, which has to match the message up to it
  *
  * @returns STUN_ATTRIBUTE_READ_INVALID if it doesn't
@@ -243,3 +261,17 @@ stun_attribute_parse_message_integrity(stun_wire_attribute_t const *attribute,
 stun_attribute_read_result_t
 stun_attribute_parse_fingerprint(stun_wire_attribute_t const *attribute,
                                  stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Encode a FINGERPRINT value, the CRC of the message before it
+ *
+ * Not in the builder's table, like MESSAGE-INTEGRITY's. The header's length
+ * must already count the FINGERPRINT.
+ *
+ * @param[in]  covered The message up to where the attribute goes
+ * @param[out] out     Where the value goes
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_fingerprint(stun_const_view_t covered, stun_view_t out);

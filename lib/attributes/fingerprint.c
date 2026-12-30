@@ -30,3 +30,15 @@ stun_attribute_parse_fingerprint(stun_wire_attribute_t const *attribute,
           },
   };
 }
+
+stun_attribute_write_result_t
+stun_attribute_build_fingerprint(stun_const_view_t covered, stun_view_t out) {
+  struct stun_wire_fingerprint const fingerprint = {
+      .crc = stun_crc32(covered) ^ STUN_FINGERPRINT_XOR,
+  };
+
+  size_t written = 0;
+  auto const status =
+      stun_wire_fingerprint_encode(&fingerprint, out.data, out.size, &written);
+  return (stun_attribute_write_result_t){.status = status, .written = written};
+}

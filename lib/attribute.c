@@ -18,7 +18,10 @@ builder_t(stun_attribute_t const *attribute, stun_view_t out);
 typedef struct descriptor {
   uint16_t wire_type;
   parser_t *parse;
-  /// nullptr for a type that can't be sent
+  /// nullptr for a type stun_message_builder_write doesn't send:
+  /// MESSAGE-INTEGRITY and FINGERPRINT, whose values cover the message and
+  /// which stun_message_builder_end writes with their own build functions, and
+  /// MAPPED-ADDRESS, which isn't built yet
   builder_t *build;
 } descriptor_t;
 
