@@ -108,7 +108,7 @@ static stun_integrity_t checked;
 static uint8_t checked_key[STUN_LONG_TERM_KEY_SHA256_SIZE];
 
 // the key a check's lookup finds, none when empty, and what it was asked
-static struct {
+static struct looked {
   stun_const_view_t key;
   size_t calls;
   stun_const_view_t username;
@@ -134,7 +134,7 @@ static bool lookup(void * /*ctx*/,
 
 // a lookup that finds `key`
 static stun_auth_key_lookup_t giving(stun_const_view_t key) {
-  looked = (typeof(looked)){.key = key};
+  looked = (struct looked){.key = key};
   return (stun_auth_key_lookup_t){.fn = lookup};
 }
 
@@ -271,18 +271,21 @@ static void learn(stun_auth_long_term_client_t *client,
                         challenge.response.attributes));
 }
 
-static uint8_t realm_buf[64];
-static uint8_t nonce_buf[STUN_AUTH_NONCE_SIZE];
+static uint8_t learned_buf[256];
+
+// where a client keeps the nonce it learned, after the realm, which starts
+// the buffer
+static uint8_t *nonce_in(stun_auth_long_term_client_t const *client) {
+  return learned_buf + client->realm_size;
+}
 
 static stun_auth_long_term_client_t make_client() {
   stun_auth_long_term_client_t client = {
       .username = USER,
       .password = PASSWORD,
-      .realm_buffer = {.size = sizeof(realm_buf), .data = realm_buf},
-      .nonce_buffer = {.size = sizeof(nonce_buf), .data = nonce_buf},
+      .learned = {.size = sizeof(learned_buf), .data = learned_buf},
   };
-  memset(realm_buf, 0, sizeof(realm_buf));
-  memset(nonce_buf, 0, sizeof(nonce_buf));
+  memset(learned_buf, 0, sizeof(learned_buf));
   return client;
 }
 
@@ -319,7 +322,7 @@ static void test_long_term_handshake() {
                         &client, &first, challenge.response.message,
                         challenge.response.attributes));
   TEST_ASSERT_EQUAL(REALM.size, client.realm_size);
-  TEST_ASSERT_EQUAL_MEMORY(REALM.data, realm_buf, REALM.size);
+  TEST_ASSERT_EQUAL_MEMORY(REALM.data, learned_buf, REALM.size);
   TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
 
   // the retry carries the credentials and the caller's attributes, and
@@ -368,7 +371,7 @@ static void test_long_term_challenge_unchanged() {
   learn(&client, &first);
 
   uint8_t before[STUN_AUTH_NONCE_SIZE];
-  memcpy(before, nonce_buf, sizeof(before));
+  memcpy(before, nonce_in(&client), sizeof(before));
 
   // the signed request goes out, and comes back refused by a server
   // repeating its challenge verbatim: same realm, same nonce
@@ -388,11 +391,11 @@ static void test_long_term_challenge_unchanged() {
       },
       {
           .type = STUN_ATTRIBUTE_REALM,
-          .realm = {.size = client.realm_size, .data = realm_buf},
+          .realm = {.size = client.realm_size, .data = learned_buf},
       },
       {
           .type = STUN_ATTRIBUTE_NONCE,
-          .nonce = {.size = client.nonce_size, .data = nonce_buf},
+          .nonce = {.size = client.nonce_size, .data = nonce_in(&client)},
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
@@ -410,7 +413,7 @@ static void test_long_term_challenge_unchanged() {
   // nothing was learned: the state is what the first challenge filled in
   TEST_ASSERT_EQUAL(REALM.size, client.realm_size);
   TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
-  TEST_ASSERT_EQUAL_MEMORY(before, nonce_buf, client.nonce_size);
+  TEST_ASSERT_EQUAL_MEMORY(before, nonce_in(&client), client.nonce_size);
 
   end();
 }
@@ -421,7 +424,7 @@ static void test_long_term_no_space() {
   // a realm that doesn't fit the buffer lent for it: nothing is learned,
   // so the client stays as bare as it started
   stun_auth_long_term_client_t client = make_client();
-  client.realm_buffer.size = 4;
+  client.learned.size = 4;
 
   init(&first, first_bytes, sizeof(first_bytes));
   auto b14 = body(&first, 0, nullptr);
@@ -451,7 +454,7 @@ static void test_long_term_two_in_flight() {
   learn(&client, &first);
 
   uint8_t old_nonce[STUN_AUTH_NONCE_SIZE];
-  memcpy(old_nonce, nonce_buf, sizeof(old_nonce));
+  memcpy(old_nonce, nonce_in(&client), sizeof(old_nonce));
 
   // two signed requests, both in flight, each answered as it arrives
   uint8_t second_wire[512];
@@ -504,7 +507,8 @@ static void test_long_term_two_in_flight() {
                         &client, &first, refused.response.message,
                         refused.response.attributes));
   TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
-  TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_buf, sizeof(old_nonce)) != 0);
+  TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_in(&client), sizeof(old_nonce)) !=
+                   0);
 
   // the second comes back a signed success: still checked with the key
   // the request signed with, whatever the other transaction learned
@@ -819,7 +823,7 @@ static void test_long_term_new_realm() {
                         &client, &second, challenged.response.message,
                         challenged.response.attributes));
   TEST_ASSERT_EQUAL(OTHER.size, client.realm_size);
-  TEST_ASSERT_EQUAL_MEMORY(OTHER.data, realm_buf, OTHER.size);
+  TEST_ASSERT_EQUAL_MEMORY(OTHER.data, learned_buf, OTHER.size);
 
   end();
 }
@@ -872,7 +876,7 @@ static void test_long_term_stale_repeat() {
       },
       {
           .type = STUN_ATTRIBUTE_NONCE,
-          .nonce = {.size = client.nonce_size, .data = nonce_buf},
+          .nonce = {.size = client.nonce_size, .data = nonce_in(&client)},
       },
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
@@ -887,12 +891,12 @@ static void test_long_term_stale_repeat() {
                         &client, &second, refused.response.message,
                         refused.response.attributes));
   TEST_ASSERT_EQUAL(STUN_AUTH_NONCE_SIZE, client.nonce_size);
-  TEST_ASSERT_EQUAL_MEMORY(REALM.data, realm_buf, REALM.size);
+  TEST_ASSERT_EQUAL_MEMORY(REALM.data, learned_buf, REALM.size);
 
   // a 438 with a nonce that is genuinely new is another matter: RETRY,
   // and the new nonce stands in for the old
   uint8_t old_nonce[STUN_AUTH_NONCE_SIZE];
-  memcpy(old_nonce, nonce_buf, sizeof(old_nonce));
+  memcpy(old_nonce, nonce_in(&client), sizeof(old_nonce));
 
   init(&second, second_bytes, sizeof(second_bytes));
   auto b28 = body(&second, 0, nullptr);
@@ -928,7 +932,8 @@ static void test_long_term_stale_repeat() {
                     stun_auth_long_term_client_check(
                         &client, &second, challenged.response.message,
                         challenged.response.attributes));
-  TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_buf, sizeof(old_nonce)) != 0);
+  TEST_ASSERT_TRUE(memcmp(old_nonce, nonce_in(&client), sizeof(old_nonce)) !=
+                   0);
 
   end();
 }
@@ -967,6 +972,269 @@ static void test_long_term_answer_walked_iterator() {
   end();
 }
 
+// a server offering SHA-256, then MD5, and one offering MD5 alone
+static stun_auth_long_term_server_t const OFFERING = {
+    .realm = REALM,
+    .secret = SECRET,
+    .lifetime = LIFETIME,
+    .algorithms = STUN_AUTH_ALGORITHM_SHA256 | STUN_AUTH_ALGORITHM_MD5,
+};
+
+static stun_auth_long_term_server_t const MD5_ONLY = {
+    .realm = REALM,
+    .secret = SECRET,
+    .lifetime = LIFETIME,
+    .algorithms = STUN_AUTH_ALGORITHM_MD5,
+};
+
+// the client's request on `transaction`, onto the wire and into the server
+static stun_event_t send_through(stun_auth_long_term_client_t const *client,
+                                 stun_transaction_t *transaction) {
+  init(transaction, first_bytes, sizeof(first_bytes));
+  auto b = body(transaction, 0, nullptr);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_long_term_client_request(
+                                        client, client_agent, transaction,
+                                        STUN_METHOD_BINDING, retransmit, &b));
+  send_to_wire(client_agent, transaction, request_wire, &request_size);
+  return server_receive();
+}
+
+// `server`'s 401 to the last request, back on the client
+static stun_auth_verdict_t
+challenged_by(stun_auth_long_term_server_t const *server,
+              stun_auth_long_term_client_t *client,
+              stun_transaction_t *transaction) {
+  auto answer_body = init(&answer, answer_bytes, sizeof(answer_bytes));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_long_term_server_reject(
+                        server, server_agent, &answer, &answer_body,
+                        &last_request, STUN_AUTH_UNAUTHENTICATED, NOW));
+  auto const challenge = client_receive();
+  return stun_auth_long_term_client_check(client, transaction,
+                                          challenge.response.message,
+                                          challenge.response.attributes);
+}
+
+// a 401 with `nonce` and, when it isn't empty, `list`, as an attacker or a
+// broken server would hand it back
+static stun_auth_verdict_t challenged_with(stun_auth_long_term_client_t *client,
+                                           stun_transaction_t *transaction,
+                                           stun_const_view_t nonce,
+                                           stun_const_view_t list) {
+  stun_attribute_t const attributes[] = {
+      {.type = STUN_ATTRIBUTE_ERROR_CODE,
+       .error_code = STUN_ERROR_CODE_UNAUTHENTICATED},
+      {.type = STUN_ATTRIBUTE_REALM, .realm = REALM},
+      {.type = STUN_ATTRIBUTE_NONCE, .nonce = nonce},
+      {.type = STUN_ATTRIBUTE_PASSWORD_ALGORITHMS, .password_algorithms = list},
+  };
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto b = body(&answer, list.size > 0 ? 4 : 3, attributes);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_agent_error_response(
+                                        server_agent, &answer, &last_request,
+                                        (stun_integrity_t){}, &b));
+  auto const challenge = client_receive();
+  return stun_auth_long_term_client_check(client, transaction,
+                                          challenge.response.message,
+                                          challenge.response.attributes);
+}
+
+// the key for USER under `algorithm`
+static stun_const_view_t
+user_key(stun_password_algorithm_t algorithm,
+         uint8_t bytes[STUN_LONG_TERM_KEY_SHA256_SIZE]) {
+  size_t size;
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_long_term_key(algorithm, USER, REALM,
+                                                       PASSWORD, bytes, &size));
+  return (stun_const_view_t){.size = size, .data = bytes};
+}
+
+// the server's success to the last request, signed with `key` and
+// `algorithms`, back on the client
+static stun_auth_verdict_t answered_with(stun_auth_long_term_client_t *client,
+                                         stun_transaction_t *transaction,
+                                         stun_const_view_t key,
+                                         uint8_t algorithms) {
+  init(&answer, answer_bytes, sizeof(answer_bytes));
+  auto b = body(&answer, 0, nullptr);
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_agent_success_response(
+          server_agent, &answer, &last_request,
+          (stun_integrity_t){.key = key, .algorithms = algorithms}, &b));
+  auto const success = client_receive();
+  return stun_auth_long_term_client_check(client, transaction,
+                                          success.response.message,
+                                          success.response.attributes);
+}
+
+// the handshake with `server`, up to the server verifying the signed
+// retry, which used `expected` to derive its key
+static stun_const_view_t
+handshake_with(stun_auth_long_term_server_t const *server,
+               stun_auth_long_term_client_t *client,
+               stun_password_algorithm_t expected,
+               uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE]) {
+  send_through(client, &first);
+  TEST_ASSERT_EQUAL(STUN_AUTH_RETRY, challenged_by(server, client, &first));
+  // an entry for each algorithm offered
+  size_t const offered = (size_t)__builtin_popcount(server->algorithms) * 4;
+  TEST_ASSERT_EQUAL_size_t(offered, client->algorithms_size);
+
+  auto const request = send_through(client, &first);
+  auto const message = request.request.message;
+  TEST_ASSERT_TRUE(
+      stun_message_has(&message, STUN_ATTRIBUTE_PASSWORD_ALGORITHMS));
+  TEST_ASSERT_TRUE(
+      stun_message_has(&message, STUN_ATTRIBUTE_PASSWORD_ALGORITHM));
+  TEST_ASSERT_TRUE(
+      stun_message_has(&message, STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256));
+  TEST_ASSERT_FALSE(
+      stun_message_has(&message, STUN_ATTRIBUTE_MESSAGE_INTEGRITY));
+
+  stun_const_view_t const key = user_key(expected, key_bytes);
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_long_term_server_check(
+                        server, request.request.attributes, giving(key), NOW,
+                        checked_key, &checked));
+  TEST_ASSERT_EQUAL_UINT16(expected, looked.algorithm);
+  TEST_ASSERT_EQUAL(STUN_INTEGRITY_SHA256, checked.algorithms);
+  return key;
+}
+
+static void test_long_term_sha256_handshake() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
+  auto const key = handshake_with(&OFFERING, &client,
+                                  STUN_PASSWORD_ALGORITHM_SHA256, key_bytes);
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    answered_with(&client, &first, key, STUN_INTEGRITY_SHA256));
+
+  end();
+}
+
+static void test_long_term_md5_with_algorithms() {
+  begin();
+
+  // MD5 the only one offered: an MD5 key, signed with
+  // MESSAGE-INTEGRITY-SHA256 all the same
+  stun_auth_long_term_client_t client = make_client();
+  uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
+  auto const key = handshake_with(&MD5_ONLY, &client,
+                                  STUN_PASSWORD_ALGORITHM_MD5, key_bytes);
+  TEST_ASSERT_EQUAL_size_t(STUN_LONG_TERM_KEY_MD5_SIZE, key.size);
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    answered_with(&client, &first, key, STUN_INTEGRITY_SHA256));
+
+  end();
+}
+
+static void test_long_term_answer_in_other_attribute() {
+  // the right key, but MESSAGE-INTEGRITY, or both, to a SHA-256 request
+  uint8_t const others[] = {STUN_INTEGRITY_SHA1,
+                            STUN_INTEGRITY_SHA1 | STUN_INTEGRITY_SHA256};
+  for (size_t i = 0; i < sizeof(others); ++i) {
+    begin();
+
+    stun_auth_long_term_client_t client = make_client();
+    uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
+    auto const key = handshake_with(&OFFERING, &client,
+                                    STUN_PASSWORD_ALGORITHM_SHA256, key_bytes);
+    TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED,
+                      answered_with(&client, &first, key, others[i]));
+
+    end();
+  }
+}
+
+static void test_long_term_stripped_list_refused() {
+  begin();
+
+  // a nonce whose cookie says there was a list, the list gone
+  stun_auth_long_term_client_t client = make_client();
+  send_through(&client, &first);
+
+  uint8_t const list_bytes[] = {0, 2, 0, 0, 0, 1, 0, 0};
+  stun_const_view_t const list = {.size = sizeof(list_bytes),
+                                  .data = list_bytes};
+  uint8_t nonce_bytes[STUN_AUTH_NONCE_SIZE];
+  stun_view_t const out = {.size = sizeof(nonce_bytes), .data = nonce_bytes};
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_auth_nonce_make(SECRET, list, NOW + LIFETIME, RNG, out));
+  stun_const_view_t const nonce = {.size = sizeof(nonce_bytes),
+                                   .data = nonce_bytes};
+
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    challenged_with(&client, &first, nonce, EMPTY));
+  TEST_ASSERT_EQUAL_size_t(0, client.realm_size);
+
+  end();
+}
+
+static void test_long_term_unsupported_list_refused() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  send_through(&client, &first);
+
+  // only an algorithm this client can't derive with
+  uint8_t const list_bytes[] = {0x12, 0x34, 0, 0};
+  stun_const_view_t const list = {.size = sizeof(list_bytes),
+                                  .data = list_bytes};
+  uint8_t nonce_bytes[STUN_AUTH_NONCE_SIZE];
+  stun_view_t const out = {.size = sizeof(nonce_bytes), .data = nonce_bytes};
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_auth_nonce_make(SECRET, list, NOW + LIFETIME, RNG, out));
+
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
+      challenged_with(
+          &client, &first,
+          (stun_const_view_t){.size = sizeof(nonce_bytes), .data = nonce_bytes},
+          list));
+
+  end();
+}
+
+static void test_long_term_username_anonymity_refused() {
+  begin();
+
+  stun_auth_long_term_client_t client = make_client();
+  send_through(&client, &first);
+
+  // bits 0 and 1: password algorithms and username anonymity
+  uint8_t const nonce_bytes[] = "obMatJos2wAAAsomething";
+  uint8_t const list_bytes[] = {0, 2, 0, 0};
+  TEST_ASSERT_EQUAL(
+      STUN_AUTH_UNAUTHENTICATED,
+      challenged_with(
+          &client, &first,
+          (stun_const_view_t){.size = sizeof(nonce_bytes) - 1,
+                              .data = nonce_bytes},
+          (stun_const_view_t){.size = sizeof(list_bytes), .data = list_bytes}));
+
+  end();
+}
+
+static void test_long_term_list_no_space() {
+  begin();
+
+  // room for one entry, and the server lists two
+  stun_auth_long_term_client_t client = make_client();
+  client.learned.size = REALM.size + STUN_AUTH_NONCE_SIZE + 4;
+  send_through(&client, &first);
+  TEST_ASSERT_EQUAL(STUN_AUTH_NO_SPACE,
+                    challenged_by(&OFFERING, &client, &first));
+  TEST_ASSERT_EQUAL_size_t(0, client.realm_size);
+  TEST_ASSERT_EQUAL_size_t(0, client.algorithms_size);
+
+  end();
+}
+
 void long_term_client_tests() {
   RUN_TEST(test_long_term_handshake);
   RUN_TEST(test_long_term_challenge_unchanged);
@@ -981,4 +1249,11 @@ void long_term_client_tests() {
   RUN_TEST(test_long_term_bad_request);
   RUN_TEST(test_long_term_empty_password);
   RUN_TEST(test_long_term_answer_walked_iterator);
+  RUN_TEST(test_long_term_sha256_handshake);
+  RUN_TEST(test_long_term_md5_with_algorithms);
+  RUN_TEST(test_long_term_answer_in_other_attribute);
+  RUN_TEST(test_long_term_stripped_list_refused);
+  RUN_TEST(test_long_term_unsupported_list_refused);
+  RUN_TEST(test_long_term_username_anonymity_refused);
+  RUN_TEST(test_long_term_list_no_space);
 }

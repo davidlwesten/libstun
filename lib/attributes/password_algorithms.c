@@ -68,3 +68,26 @@ stun_const_view_t stun_attribute_encode_password_algorithms(
 
   return (stun_const_view_t){.size = offset, .data = out.data};
 }
+
+bool stun_attribute_pick_password_algorithm(
+    stun_const_view_t value,
+    stun_password_algorithm_t *algorithm) {
+  struct stun_wire_password_algorithms wire;
+  if (stun_wire_password_algorithms_decode(&wire, value.data, value.size) !=
+      STUN_WIRE_OK) {
+    return false;
+  }
+
+  struct stun_wire_password_algorithm_entry_iter entries;
+  stun_wire_password_algorithm_entry_iter_init(&entries, &wire.algorithms);
+  struct stun_wire_password_algorithm_entry entry;
+  while (stun_wire_password_algorithm_entry_iter_next(&entries, &entry)) {
+    if (entry.algorithm == STUN_PASSWORD_ALGORITHM_SHA256 ||
+        entry.algorithm == STUN_PASSWORD_ALGORITHM_MD5) {
+      *algorithm = entry.algorithm;
+      return true;
+    }
+  }
+
+  return false;
+}

@@ -1,7 +1,9 @@
 #include <byo/stun/auth.h>
 
 #include "../agent.h"
+#include "../attributes/attributes.h"
 #include "internal.h"
+#include "nonce.h"
 
 #include <assert.h>
 #include <string.h>
@@ -121,22 +123,38 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
                               (stun_integrity_t){}, body);
   }
 
+  // one after another in what the client learned
+  uint8_t const *const learned = client->learned.data;
   stun_const_view_t const realm = {
       .size = client->realm_size,
-      .data = client->realm_buffer.data,
+      .data = learned,
   };
   stun_const_view_t const nonce = {
       .size = client->nonce_size,
-      .data = client->nonce_buffer.data,
+      .data = learned + client->realm_size,
   };
+  stun_const_view_t const algorithms = {
+      .size = client->algorithms_size,
+      .data = learned + client->realm_size + client->nonce_size,
+  };
+
+  // a legacy server's MD5; otherwise the first on the list the client
+  // supports
+  stun_password_algorithm_t algorithm = STUN_PASSWORD_ALGORITHM_MD5;
+  bool const offered = algorithms.size > 0;
+  if (offered) {
+    [[maybe_unused]] bool const known =
+        stun_attribute_pick_password_algorithm(algorithms, &algorithm);
+    assert(known);
+  }
 
   // derived again every send, so a password fixed between retries is
   // in the next request
   uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
   size_t key_size;
   auto const key_result =
-      stun_long_term_key(STUN_PASSWORD_ALGORITHM_MD5, client->username, realm,
-                         client->password, key_bytes, &key_size);
+      stun_long_term_key(algorithm, client->username, realm, client->password,
+                         key_bytes, &key_size);
   if (key_result != STUN_RESULT_OK) {
     return key_result;
   }
@@ -160,17 +178,34 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
       },
   };
 
-  // the credentials after the caller's attributes, signed as the message
-  // ends
-  for (size_t i = 0; i < sizeof(credentials) / sizeof(credentials[0]); ++i) {
-    auto const result = stun_message_builder_write(body, &credentials[i]);
+  stun_attribute_t const choice[] = {
+      {
+          .type = STUN_ATTRIBUTE_PASSWORD_ALGORITHMS,
+          .password_algorithms = algorithms,
+      },
+      {
+          .type = STUN_ATTRIBUTE_PASSWORD_ALGORITHM,
+          .password_algorithm = algorithm,
+      },
+  };
+
+  // the credentials after the caller's attributes, then the list as it
+  // came and the choice from it, signed as the message ends
+  size_t const count = sizeof(credentials) / sizeof(credentials[0]);
+  size_t const choices = offered ? sizeof(choice) / sizeof(choice[0]) : 0;
+  for (size_t i = 0; i < count + choices; ++i) {
+    auto const result = stun_message_builder_write(
+        body, i < count ? &credentials[i] : &choice[i - count]);
     if (result != STUN_RESULT_OK) {
       return result;
     }
   }
 
-  stun_integrity_t const integrity = {.key = key,
-                                      .algorithms = STUN_INTEGRITY_SHA1};
+  // with the algorithms, MESSAGE-INTEGRITY-SHA256 alone, whichever
+  // derived the key
+  stun_integrity_t const integrity = {
+      .key = key,
+      .algorithms = offered ? STUN_INTEGRITY_SHA256 : STUN_INTEGRITY_SHA1};
   return stun_agent_request(agent, transaction, method, retransmit, integrity,
                             body);
 }
@@ -204,6 +239,27 @@ stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
       return STUN_AUTH_UNAUTHENTICATED;
     }
 
+    uint32_t const features = stun_auth_nonce_features(found.nonce);
+    if ((features & STUN_AUTH_FEATURE_USERNAME_ANONYMITY) != 0) {
+      // the server wants USERHASH in place of USERNAME, which this client
+      // doesn't send
+      return STUN_AUTH_UNAUTHENTICATED;
+    }
+
+    if ((features & STUN_AUTH_FEATURE_PASSWORD_ALGORITHMS) != 0 &&
+        !found.has_password_algorithms) {
+      // the nonce says there was a list, so someone took it out: retrying
+      // would be the downgrade they're after
+      return STUN_AUTH_UNAUTHENTICATED;
+    }
+
+    stun_password_algorithm_t supported;
+    if (found.has_password_algorithms &&
+        !stun_attribute_pick_password_algorithm(found.password_algorithms,
+                                                &supported)) {
+      return STUN_AUTH_UNAUTHENTICATED;
+    }
+
     if (code == STUN_ERROR_CODE_UNAUTHENTICATED) {
       // the realm is all a 401 can change: the password is invisible
       // here, and the nonce is salted, so a fresh one says nothing
@@ -218,36 +274,61 @@ stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
       return STUN_AUTH_UNAUTHENTICATED;
     }
 
-    if (found.realm.size > client->realm_buffer.size ||
-        found.nonce.size > client->nonce_buffer.size) {
+    // none from a legacy server
+    stun_const_view_t const algorithms = found.has_password_algorithms
+                                             ? found.password_algorithms
+                                             : (stun_const_view_t){};
+
+    // each is at most an attribute's 64 KiB, so the sum can't wrap
+    if (found.realm.size + found.nonce.size + algorithms.size >
+        client->learned.size) {
       // learning has to happen all at once: half a realm and a whole
       // nonce would sign nothing sensible
       return STUN_AUTH_NO_SPACE;
     }
 
-    memcpy(client->realm_buffer.data, found.realm.data, found.realm.size);
-    client->realm_size = found.realm.size;
+    // the realm, then the nonce, then the list
+    uint8_t *const learned = client->learned.data;
+    memcpy(learned, found.realm.data, found.realm.size);
+    memcpy(learned + found.realm.size, found.nonce.data, found.nonce.size);
+    if (algorithms.size > 0) {
+      memcpy(learned + found.realm.size + found.nonce.size, algorithms.data,
+             algorithms.size);
+    }
 
-    memcpy(client->nonce_buffer.data, found.nonce.data, found.nonce.size);
+    client->realm_size = found.realm.size;
     client->nonce_size = found.nonce.size;
+    client->algorithms_size = algorithms.size;
     return STUN_AUTH_RETRY;
+  }
+
+  if (found.has_nonce &&
+      (stun_auth_nonce_features(found.nonce) &
+       STUN_AUTH_FEATURE_PASSWORD_ALGORITHMS) != 0 &&
+      !found.has_password_algorithms) {
+    // a NONCE that says there was a list, without it: RFC 8489 has the
+    // response ignored
+    return STUN_AUTH_UNVERIFIED;
   }
 
   // every other response is checked against the credentials the request
   // itself carried, read from the transaction's buffer: what the client
   // has learned since belongs to other requests
-  if (!sent.has_integrity || !sent.has_username || !sent.has_realm) {
+  if ((!sent.has_integrity && !sent.has_integrity_sha256) ||
+      !sent.has_username || !sent.has_realm) {
     // the request went out bare, or with nothing to derive under: nothing
     // can check the answer
     return STUN_AUTH_UNVERIFIED;
   }
 
   // an empty password derives no key: one anyone could compute
+  stun_password_algorithm_t const algorithm = sent.has_password_algorithm
+                                                  ? sent.password_algorithm
+                                                  : STUN_PASSWORD_ALGORITHM_MD5;
   uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
   size_t key_size;
-  if (stun_long_term_key(STUN_PASSWORD_ALGORITHM_MD5, sent.username, sent.realm,
-                         client->password, key_bytes,
-                         &key_size) != STUN_RESULT_OK) {
+  if (stun_long_term_key(algorithm, sent.username, sent.realm, client->password,
+                         key_bytes, &key_size) != STUN_RESULT_OK) {
     return STUN_AUTH_UNVERIFIED;
   }
 
@@ -256,9 +337,16 @@ stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
       .data = key_bytes,
   };
 
-  if (!found.has_integrity || !stun_integrity_check(&found.integrity, key)) {
-    return STUN_AUTH_UNVERIFIED;
+  // answered with the attribute the request was signed with, and only it
+  bool verified;
+  if (sent.has_integrity_sha256) {
+    verified = found.has_integrity_sha256 && !found.has_integrity &&
+               found.integrity_sha256.hmac.size == STUN_HMAC_SHA256_SIZE &&
+               stun_integrity_sha256_check(&found.integrity_sha256, key);
+  } else {
+    verified = found.has_integrity && !found.has_integrity_sha256 &&
+               stun_integrity_check(&found.integrity, key);
   }
 
-  return STUN_AUTH_VERIFIED;
+  return verified ? STUN_AUTH_VERIFIED : STUN_AUTH_UNVERIFIED;
 }

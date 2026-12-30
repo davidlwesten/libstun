@@ -340,24 +340,32 @@ stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,
  * @brief One set of long-term client credentials, and what the server's
  *        challenges have taught it
  *
- * The application fills in the username and password and lends the two
- * buffers; the stored lengths say how much of each a challenge has
- * filled, zero meaning nothing learned yet. The key is derived again for
+ * The application fills in the username and password and lends one buffer
+ * for what a challenge teaches: its REALM, NONCE and PASSWORD-ALGORITHMS,
+ * kept one after another, whose sizes say how much of the buffer each
+ * takes, zero meaning nothing learned yet. The key is derived again for
  * every request and every answer, from that request's own credentials.
+ *
+ * A challenge listing PASSWORD-ALGORITHMS has the client derive its key
+ * with the first of SHA-256 and MD5 on the list, and sign with
+ * MESSAGE-INTEGRITY-SHA256 alone. One without the list, from a legacy
+ * server, has it derive an MD5 key and sign with MESSAGE-INTEGRITY.
  */
 typedef struct stun_auth_long_term_client {
   /// Who it authenticates as
   stun_const_view_t username;
   /// The password the key is derived from, with the learned realm
   stun_const_view_t password;
-  /// The buffer for the learned REALM, its capacity; the contents are
-  /// the library's while the client lives
-  stun_view_t realm_buffer;
-  /// The buffer for the learned NONCE, same terms
-  stun_view_t nonce_buffer;
-  /// How much of each buffer a challenge filled; 0 is nothing learned
+  /// Where the learned values are kept, its capacity; the contents are the
+  /// library's while the client lives. A challenge that doesn't fit
+  /// teaches nothing
+  stun_view_t learned;
+  /// How much of `learned` the REALM, NONCE and PASSWORD-ALGORITHMS take,
+  /// in that order; 0 is nothing learned, and for the algorithms a legacy
+  /// server
   size_t realm_size;
   size_t nonce_size;
+  size_t algorithms_size;
 } stun_auth_long_term_client_t;
 
 /**
@@ -366,9 +374,10 @@ typedef struct stun_auth_long_term_client {
  *
  * With nothing learned the body goes out unsigned, for its 401 to teach
  * the realm and nonce. Otherwise USERNAME, REALM and NONCE are written
- * after the body's attributes, so the body must not carry them, and the
- * request goes out signed with stun_long_term_key(username, realm,
- * password).
+ * after the body's attributes, so the body must not carry them, with
+ * PASSWORD-ALGORITHMS as learned and the PASSWORD-ALGORITHM chosen from
+ * it when the server listed some, and the request goes out signed with
+ * stun_long_term_key(algorithm, username, realm, password).
  *
  * @param[in]     client      The credentials and what's been learned
  * @param[in]     agent       The agent to send through
@@ -393,18 +402,24 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
 /**
  * @brief What a response means to a long-term client
  *
- * A 401 or 438 is a challenge. It retries, storing its REALM and NONCE,
- * when it carries both, non-empty, and has something new: a 401 when its
- * realm differs from the one the request carried, or the request carried
- * none; a 438 when its nonce differs from the one the request carried.
- * Any other challenge is UNAUTHENTICATED. RETRYs aren't capped here, and the
+ * A 401 or 438 is a challenge. It retries, storing its REALM, NONCE and
+ * PASSWORD-ALGORITHMS, when it carries the first two, non-empty, and has
+ * something new: a 401 when its realm differs from the one the request
+ * carried, or the request carried none; a 438 when its nonce differs from
+ * the one the request carried. Any other challenge is UNAUTHENTICATED, as
+ * is one whose NONCE says the server offers password algorithms but that
+ * lists none, which is how an attacker stripping them shows, one listing
+ * neither SHA-256 nor MD5, and one asking for username anonymity, which
+ * this client doesn't do. RETRYs aren't capped here, and the
  * realm is taken as sent: an application that wants a bound, or expects a
  * realm, checks before sending again, on a fresh transaction with the same
  * attributes.
  *
  * Any other response is checked with the key the request's own USERNAME,
- * REALM and the client's password give, read from the transaction's
- * buffer. An unsigned request's answer is UNVERIFIED. As with
+ * REALM, PASSWORD-ALGORITHM and the client's password give, read from the
+ * transaction's buffer, and with the integrity attribute it was signed
+ * with, alone. An unsigned request's answer is UNVERIFIED, as is one whose
+ * NONCE says the server offers password algorithms but that lists none. As with
  * stun_auth_short_term_client_check, any verdict but VERIFIED and
  * RETRY may come from a forged answer, and the application may resume the
  * request over an unreliable transport.

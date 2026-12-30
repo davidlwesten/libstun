@@ -109,6 +109,18 @@ stun_const_view_t stun_attribute_encode_password_algorithms(
     stun_view_t out);
 
 /**
+ * @brief The first of SHA-256 and MD5 a PASSWORD-ALGORITHMS value lists
+ *
+ * @param[in]  value     The value, as a parse that took it left it
+ * @param[out] algorithm The one found
+ *
+ * @returns Whether it lists either
+ */
+bool stun_attribute_pick_password_algorithm(
+    stun_const_view_t value,
+    stun_password_algorithm_t *algorithm);
+
+/**
  * @brief Parse a PASSWORD-ALGORITHM
  */
 stun_attribute_read_result_t

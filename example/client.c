@@ -318,9 +318,9 @@ static state_t long_term_mode(app_t *app,
                               stun_transaction_t *transaction,
                               stun_view_t buffer) {
   // what the challenges teach, kept for the whole exchange, which runs
-  // before this returns
-  uint8_t realm[STUN_REALM_MAX];
-  uint8_t nonce[STUN_NONCE_MAX];
+  // before this returns: a realm and a nonce at their largest, and a list
+  // of algorithms
+  uint8_t learned[STUN_REALM_MAX + STUN_NONCE_MAX + 64];
 
   app->mode = LONG_TERM;
   app->long_term = (long_term_t){
@@ -328,8 +328,7 @@ static state_t long_term_mode(app_t *app,
           {
               .username = view_of(credentials->user),
               .password = view_of(credentials->password),
-              .realm_buffer = {.size = sizeof(realm), .data = realm},
-              .nonce_buffer = {.size = sizeof(nonce), .data = nonce},
+              .learned = {.size = sizeof(learned), .data = learned},
           },
       .buffer = buffer,
   };
