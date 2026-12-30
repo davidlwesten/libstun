@@ -100,8 +100,8 @@ stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
  *
  * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
  * type. So far the agent can send SOFTWARE, USERNAME, REALM, NONCE,
- * XOR-MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and
- * ALTERNATE-DOMAIN.
+ * PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM, XOR-MAPPED-ADDRESS, ERROR-CODE,
+ * UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and ALTERNATE-DOMAIN.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN = 0,
@@ -115,6 +115,8 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_USERNAME,
   STUN_ATTRIBUTE_REALM,
   STUN_ATTRIBUTE_NONCE,
+  STUN_ATTRIBUTE_PASSWORD_ALGORITHMS,
+  STUN_ATTRIBUTE_PASSWORD_ALGORITHM,
   STUN_ATTRIBUTE_ALTERNATE_SERVER,
   STUN_ATTRIBUTE_ALTERNATE_DOMAIN,
   STUN_ATTRIBUTE_FINGERPRINT,
@@ -131,6 +133,20 @@ enum {
   STUN_NONCE_MAX = 763,
   /// The most bytes an ALTERNATE-DOMAIN value holds
   STUN_ALTERNATE_DOMAIN_MAX = 255,
+};
+
+/**
+ * @brief A password algorithm, its wire value: how a long-term key is
+ *        derived from the password
+ *
+ * Any 16-bit value can be received; the auth module derives keys with
+ * those below.
+ */
+typedef uint16_t stun_password_algorithm_t;
+
+enum {
+  STUN_PASSWORD_ALGORITHM_MD5 = 0x0001,
+  STUN_PASSWORD_ALGORITHM_SHA256 = 0x0002,
 };
 
 typedef struct stun_unknown_attributes {
@@ -200,6 +216,14 @@ typedef struct stun_attribute {
     /// bytes, as RFC 8489 asks; values received are accepted, and can be
     /// sent back, up to STUN_NONCE_MAX.
     stun_const_view_t nonce;
+    /// Points into the message: the value as it came, a list of
+    /// algorithms, each a 16-bit stun_password_algorithm_t, a 16-bit
+    /// length and its parameters padded to 4 bytes. Parsing checks that
+    /// the entries frame the value; a client sends it back byte for byte.
+    stun_const_view_t password_algorithms;
+    /// The algorithm alone: its parameters, which neither MD5 nor SHA-256
+    /// has, are neither kept nor sent
+    stun_password_algorithm_t password_algorithm;
     /// Comprehension-required types the agent answering 420 didn't
     /// understand; a longer list keeps its first STUN_UNKNOWN_ATTRIBUTES_MAX
     stun_unknown_attributes_t unknown_attributes;

@@ -165,14 +165,16 @@ static stun_event_t server_receive_request() {
 
 // the long-term key for a triple, in a view over a static buffer: good
 // until the next call
-static uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
+static uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
 
 static stun_const_view_t key_for(stun_const_view_t name,
                                  stun_const_view_t realm,
                                  stun_const_view_t password) {
+  size_t size;
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_long_term_key(name, realm, password, key_bytes));
-  return (stun_const_view_t){.size = sizeof(key_bytes), .data = key_bytes};
+                    stun_long_term_key(STUN_PASSWORD_ALGORITHM_MD5, name, realm,
+                                       password, key_bytes, &size));
+  return (stun_const_view_t){.size = size, .data = key_bytes};
 }
 
 // a nonce made for `secret` and expiring at `expiry`, in a view over

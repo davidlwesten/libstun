@@ -18,6 +18,8 @@ function(stun_add_library target)
       attributes/message_integrity.c
       attributes/message_integrity_sha256.c
       attributes/nonce.c
+      attributes/password_algorithm.c
+      attributes/password_algorithms.c
       attributes/realm.c
       attributes/software.c
       attributes/username.c

@@ -34,7 +34,9 @@ enum stun_wire_attribute_type : uint16_t {
     STUN_WIRE_ATTRIBUTE_TYPE_REALM                    = 20,
     STUN_WIRE_ATTRIBUTE_TYPE_NONCE                    = 21,
     STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY_SHA256 = 28,
+    STUN_WIRE_ATTRIBUTE_TYPE_PASSWORD_ALGORITHM       = 29,
     STUN_WIRE_ATTRIBUTE_TYPE_XOR_MAPPED_ADDRESS       = 32,
+    STUN_WIRE_ATTRIBUTE_TYPE_PASSWORD_ALGORITHMS      = 32770,
     STUN_WIRE_ATTRIBUTE_TYPE_ALTERNATE_DOMAIN         = 32771,
     STUN_WIRE_ATTRIBUTE_TYPE_SOFTWARE                 = 32802,
     STUN_WIRE_ATTRIBUTE_TYPE_ALTERNATE_SERVER         = 32803,
@@ -233,6 +235,55 @@ struct stun_wire_unknown_attributes {
 /* Size limits of an encoded UnknownAttributes, in bytes. */
 constexpr size_t STUN_WIRE_UNKNOWN_ATTRIBUTES_MIN_SIZE = 0;
 
+/* struct PasswordAlgorithmEntry {
+ *     algorithm: u16;
+ *     length: u16;
+ *     parameters: u8[length] pad 4;
+ * } */
+struct stun_wire_password_algorithm_entry {
+    uint16_t algorithm;
+    struct stun_wire_bytes parameters;
+};
+
+/* PasswordAlgorithmEntry[..]
+ * decode: raw/raw_len cover the validated wire bytes; walk them with
+ *         stun_wire_password_algorithm_entry_iter. items is NULL.
+ * encode: if items is non-NULL, the count entries are written;
+ *         otherwise raw is copied as-is (so decode -> encode round-trips). */
+struct stun_wire_password_algorithm_entry_list {
+    const uint8_t *raw;
+    size_t raw_len;
+    const struct stun_wire_password_algorithm_entry *items;
+    size_t count;
+};
+
+struct stun_wire_password_algorithm_entry_iter {
+    const uint8_t *pos;
+    const uint8_t *end;
+};
+
+/* message PasswordAlgorithms { algorithms: PasswordAlgorithmEntry[..]; } */
+struct stun_wire_password_algorithms {
+    struct stun_wire_password_algorithm_entry_list algorithms;
+};
+
+/* Size limits of an encoded PasswordAlgorithms, in bytes. */
+constexpr size_t STUN_WIRE_PASSWORD_ALGORITHMS_MIN_SIZE = 0;
+
+/* message PasswordAlgorithm {
+ *     algorithm: u16;
+ *     length: u16;
+ *     parameters: u8[length] pad 4;
+ * } */
+struct stun_wire_password_algorithm {
+    uint16_t algorithm;
+    struct stun_wire_bytes parameters;
+};
+
+/* Size limits of an encoded PasswordAlgorithm, in bytes. */
+constexpr size_t STUN_WIRE_PASSWORD_ALGORITHM_MIN_SIZE = 4;
+constexpr size_t STUN_WIRE_PASSWORD_ALGORITHM_MAX_SIZE = 65540;
+
 /* message MessageIntegrity { hmac: u8[20]; } */
 struct stun_wire_message_integrity {
     uint8_t hmac[20];
@@ -398,6 +449,34 @@ stun_wire_status stun_wire_unknown_attributes_encode(
 size_t stun_wire_unknown_attributes_encoded_size(
     const struct stun_wire_unknown_attributes *in);
 
+/* Decode one PasswordAlgorithms. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_password_algorithms_decode(
+    struct stun_wire_password_algorithms *out, const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_password_algorithms_encode(
+    const struct stun_wire_password_algorithms *in, uint8_t *buf, size_t cap,
+    size_t *written);
+
+/* Exact number of bytes stun_wire_password_algorithms_encode will write, if it succeeds. */
+size_t stun_wire_password_algorithms_encoded_size(
+    const struct stun_wire_password_algorithms *in);
+
+/* Decode one PasswordAlgorithm. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_password_algorithm_decode(
+    struct stun_wire_password_algorithm *out, const uint8_t *buf, size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_password_algorithm_encode(
+    const struct stun_wire_password_algorithm *in, uint8_t *buf, size_t cap,
+    size_t *written);
+
+/* Exact number of bytes stun_wire_password_algorithm_encode will write, if it succeeds. */
+size_t stun_wire_password_algorithm_encoded_size(
+    const struct stun_wire_password_algorithm *in);
+
 /* Decode one MessageIntegrity. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */
 stun_wire_status stun_wire_message_integrity_decode(
@@ -434,5 +513,14 @@ void stun_wire_attribute_iter_init(
     const struct stun_wire_attribute_list *list);
 bool stun_wire_attribute_iter_next(struct stun_wire_attribute_iter *it,
                                    struct stun_wire_attribute *out);
+
+/* Iterate a decoded PasswordAlgorithmEntry[..]. Decode already validated it,
+ * so next() only returns false at the end. */
+void stun_wire_password_algorithm_entry_iter_init(
+    struct stun_wire_password_algorithm_entry_iter *it,
+    const struct stun_wire_password_algorithm_entry_list *list);
+bool stun_wire_password_algorithm_entry_iter_next(
+    struct stun_wire_password_algorithm_entry_iter *it,
+    struct stun_wire_password_algorithm_entry *out);
 
 #endif

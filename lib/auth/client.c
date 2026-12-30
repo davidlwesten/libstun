@@ -132,14 +132,16 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
 
   // derived again every send, so a password fixed between retries is
   // in the next request
-  uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
+  uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
+  size_t key_size;
   auto const key_result =
-      stun_long_term_key(client->username, realm, client->password, key_bytes);
+      stun_long_term_key(STUN_PASSWORD_ALGORITHM_MD5, client->username, realm,
+                         client->password, key_bytes, &key_size);
   if (key_result != STUN_RESULT_OK) {
     return key_result;
   }
   stun_const_view_t const key = {
-      .size = sizeof(key_bytes),
+      .size = key_size,
       .data = key_bytes,
   };
 
@@ -241,14 +243,16 @@ stun_auth_long_term_client_check(stun_auth_long_term_client_t *client,
   }
 
   // an empty password derives no key: one anyone could compute
-  uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
-  if (stun_long_term_key(sent.username, sent.realm, client->password,
-                         key_bytes) != STUN_RESULT_OK) {
+  uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
+  size_t key_size;
+  if (stun_long_term_key(STUN_PASSWORD_ALGORITHM_MD5, sent.username, sent.realm,
+                         client->password, key_bytes,
+                         &key_size) != STUN_RESULT_OK) {
     return STUN_AUTH_UNVERIFIED;
   }
 
   stun_const_view_t const key = {
-      .size = sizeof(key_bytes),
+      .size = key_size,
       .data = key_bytes,
   };
 

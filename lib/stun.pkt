@@ -59,7 +59,9 @@ enum AttributeType : u16 {
   REALM = 0x0014,
   NONCE = 0x0015,
   MESSAGE_INTEGRITY_SHA256 = 0x001C,
+  PASSWORD_ALGORITHM = 0x001D,
   XOR_MAPPED_ADDRESS = 0x0020,
+  PASSWORD_ALGORITHMS = 0x8002,
   ALTERNATE_DOMAIN = 0x8003,
   SOFTWARE = 0x8022,
   ALTERNATE_SERVER = 0x8023,
@@ -140,6 +142,28 @@ message AlternateDomain max 255 {
 // answering 420 didn't understand. Odd length is invalid.
 message UnknownAttributes {
   types: u16[..];
+}
+
+// An algorithm PASSWORD-ALGORITHMS lists, with its parameters, which neither
+// MD5 nor SHA-256 has. The length counts the parameters but not the padding.
+struct PasswordAlgorithmEntry {
+  algorithm: u16;
+  length: u16;
+  parameters: u8[length] pad 4;
+}
+
+// The value of PASSWORD-ALGORITHMS: the algorithms a server derives keys
+// with, in its order of preference
+message PasswordAlgorithms {
+  algorithms: PasswordAlgorithmEntry[..];
+}
+
+// The value of PASSWORD-ALGORITHM: the one a request's key was derived with,
+// laid out as an entry of PASSWORD-ALGORITHMS
+message PasswordAlgorithm {
+  algorithm: u16;
+  length: u16;
+  parameters: u8[length] pad 4;
 }
 
 // The value of MESSAGE-INTEGRITY: HMAC-SHA1 over the message up to this

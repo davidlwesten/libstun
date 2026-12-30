@@ -653,6 +653,47 @@ static void test_message_build_alternate_domain_too_long() {
                     stun_message_builder_write(&builder, &domain));
 }
 
+static void test_message_build_password_algorithms() {
+  uint8_t buffer[64];
+  uint8_t const list[] = {0, 2, 0, 0, 0, 1, 0, 0};
+  stun_attribute_t const algorithms = {
+      .type = STUN_ATTRIBUTE_PASSWORD_ALGORITHMS,
+      .password_algorithms = {sizeof(list), list},
+  };
+  stun_attribute_t const algorithm = {
+      .type = STUN_ATTRIBUTE_PASSWORD_ALGORITHM,
+      .password_algorithm = STUN_PASSWORD_ALGORITHM_SHA256,
+  };
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &algorithms));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &algorithm));
+
+  // each as the wire has it, the list unchanged
+  uint8_t const expected[] = {0x80, 0x02, 0,    8,    0, 2, 0, 0, 0, 1,
+                              0,    0,    0x00, 0x1D, 0, 4, 0, 2, 0, 0};
+  TEST_ASSERT_EQUAL_size_t(20 + sizeof(expected), builder.size);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, buffer + 20, sizeof(expected));
+}
+
+static void test_message_build_rejects_unframed_password_algorithms() {
+  uint8_t buffer[64];
+  uint8_t const list[] = {0, 2, 0, 8, 0, 1, 0, 0};
+  stun_attribute_t const algorithms = {
+      .type = STUN_ATTRIBUTE_PASSWORD_ALGORITHMS,
+      .password_algorithms = {sizeof(list), list},
+  };
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_message_builder_write(&builder, &algorithms));
+  TEST_ASSERT_EQUAL_size_t(20, builder.size);
+}
+
 static void test_message_build_rejects_a_zeroed_xor_address() {
   uint8_t buffer[64];
   auto builder =
@@ -1327,6 +1368,8 @@ void message_tests() {
   RUN_TEST(test_message_build_alternate_server_that_doesnt_fit);
   RUN_TEST(test_message_build_alternate_domain);
   RUN_TEST(test_message_build_alternate_domain_too_long);
+  RUN_TEST(test_message_build_password_algorithms);
+  RUN_TEST(test_message_build_rejects_unframed_password_algorithms);
   RUN_TEST(test_message_build_rejects_a_zeroed_xor_address);
   RUN_TEST(test_message_build_write_rejects_unsupported_types);
   RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);

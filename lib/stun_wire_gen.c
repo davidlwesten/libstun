@@ -863,6 +863,189 @@ size_t stun_wire_unknown_attributes_encoded_size(
     return stun_wire_unknown_attributes_size(in);
 }
 
+/* ---- struct PasswordAlgorithmEntry -------------------------------------- */
+
+static bool stun_wire_password_algorithm_entry_read(
+    struct stun_wire_rd *r, struct stun_wire_password_algorithm_entry *out) {
+    STUN_WIRE_CHECK(stun_wire_rd_u16(r, &out->algorithm));
+    uint16_t parameters_len;
+    STUN_WIRE_CHECK(stun_wire_rd_u16(r, &parameters_len));
+    STUN_WIRE_CHECK(stun_wire_rd_bytes(r, &out->parameters, parameters_len));
+    return stun_wire_rd_skip(r, stun_wire_pad_len(parameters_len, 4));
+}
+
+static stun_wire_status stun_wire_password_algorithm_entry_write(
+    struct stun_wire_wr *w,
+    const struct stun_wire_password_algorithm_entry *in) {
+    STUN_WIRE_TRY(stun_wire_wr_u16(w, in->algorithm));
+    if (in->parameters.len > 0xffff)
+        return STUN_WIRE_INVALID;
+    STUN_WIRE_TRY(stun_wire_wr_u16(w, (uint16_t)(in->parameters.len)));
+    STUN_WIRE_TRY(stun_wire_wr_raw(w, in->parameters.ptr, in->parameters.len));
+    return stun_wire_wr_zero(w, stun_wire_pad_len(in->parameters.len, 4));
+}
+
+static size_t stun_wire_password_algorithm_entry_size(
+    const struct stun_wire_password_algorithm_entry *in) {
+    return 4 + in->parameters.len + stun_wire_pad_len(in->parameters.len, 4);
+}
+
+/* ---- PasswordAlgorithmEntry[..] ----------------------------------------- */
+
+/* Consumes the rest of r. Fails unless it is a whole number of PasswordAlgorithmEntrys. */
+static bool stun_wire_password_algorithm_entry_list_read(
+    struct stun_wire_rd *r,
+    struct stun_wire_password_algorithm_entry_list *out) {
+    const uint8_t *start = r->p;
+    struct stun_wire_password_algorithm_entry tmp;
+    while (r->p != r->end)
+        if (!stun_wire_password_algorithm_entry_read(r, &tmp))
+            return false;
+    out->raw = start;
+    out->raw_len = (size_t)(r->p - start);
+    out->items = NULL;
+    out->count = 0;
+    return true;
+}
+
+static stun_wire_status stun_wire_password_algorithm_entry_list_write(
+    struct stun_wire_wr *w,
+    const struct stun_wire_password_algorithm_entry_list *in) {
+    if (in->items != NULL) {
+        for (size_t i = 0; i < in->count; i++)
+            STUN_WIRE_TRY(stun_wire_password_algorithm_entry_write(w, &in->items[i]));
+        return STUN_WIRE_OK;
+    }
+    if (in->raw_len == 0)
+        return STUN_WIRE_OK;
+    /* raw may have been filled in by hand: encode never emits bytes that
+     * decode would reject. */
+    struct stun_wire_rd r = { in->raw, in->raw + in->raw_len };
+    struct stun_wire_password_algorithm_entry_list check;
+    if (!stun_wire_password_algorithm_entry_list_read(&r, &check))
+        return STUN_WIRE_INVALID;
+    return stun_wire_wr_raw(w, in->raw, in->raw_len);
+}
+
+static size_t stun_wire_password_algorithm_entry_list_size(
+    const struct stun_wire_password_algorithm_entry_list *in) {
+    if (in->items == NULL)
+        return in->raw_len;
+    size_t n = 0;
+    for (size_t i = 0; i < in->count; i++)
+        n += stun_wire_password_algorithm_entry_size(&in->items[i]);
+    return n;
+}
+
+void stun_wire_password_algorithm_entry_iter_init(
+    struct stun_wire_password_algorithm_entry_iter *it,
+    const struct stun_wire_password_algorithm_entry_list *list) {
+    it->pos = list->raw;
+    it->end = list->raw_len != 0 ? list->raw + list->raw_len : list->raw;
+}
+
+bool stun_wire_password_algorithm_entry_iter_next(
+    struct stun_wire_password_algorithm_entry_iter *it,
+    struct stun_wire_password_algorithm_entry *out) {
+    if (it->pos == it->end)
+        return false;
+    struct stun_wire_rd r = { it->pos, it->end };
+    if (!stun_wire_password_algorithm_entry_read(&r, out))
+        return false;
+    it->pos = r.p;
+    return true;
+}
+
+/* ---- message PasswordAlgorithms ----------------------------------------- */
+
+static bool stun_wire_password_algorithms_read(
+    struct stun_wire_rd *r, struct stun_wire_password_algorithms *out) {
+    return stun_wire_password_algorithm_entry_list_read(r, &out->algorithms);
+}
+
+static stun_wire_status stun_wire_password_algorithms_write(
+    struct stun_wire_wr *w, const struct stun_wire_password_algorithms *in) {
+    return stun_wire_password_algorithm_entry_list_write(w, &in->algorithms);
+}
+
+static size_t stun_wire_password_algorithms_size(
+    const struct stun_wire_password_algorithms *in) {
+    return stun_wire_password_algorithm_entry_list_size(&in->algorithms);
+}
+
+stun_wire_status stun_wire_password_algorithms_decode(
+    struct stun_wire_password_algorithms *out, const uint8_t *buf,
+    size_t len) {
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_password_algorithms_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_password_algorithms_encode(
+    const struct stun_wire_password_algorithms *in, uint8_t *buf, size_t cap,
+    size_t *written) {
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_password_algorithms_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_password_algorithms_encoded_size(
+    const struct stun_wire_password_algorithms *in) {
+    return stun_wire_password_algorithms_size(in);
+}
+
+/* ---- message PasswordAlgorithm ------------------------------------------ */
+
+static bool stun_wire_password_algorithm_read(
+    struct stun_wire_rd *r, struct stun_wire_password_algorithm *out) {
+    STUN_WIRE_CHECK(stun_wire_rd_u16(r, &out->algorithm));
+    uint16_t parameters_len;
+    STUN_WIRE_CHECK(stun_wire_rd_u16(r, &parameters_len));
+    STUN_WIRE_CHECK(stun_wire_rd_bytes(r, &out->parameters, parameters_len));
+    return stun_wire_rd_skip(r, stun_wire_pad_len(parameters_len, 4));
+}
+
+static stun_wire_status stun_wire_password_algorithm_write(
+    struct stun_wire_wr *w, const struct stun_wire_password_algorithm *in) {
+    STUN_WIRE_TRY(stun_wire_wr_u16(w, in->algorithm));
+    if (in->parameters.len > 0xffff)
+        return STUN_WIRE_INVALID;
+    STUN_WIRE_TRY(stun_wire_wr_u16(w, (uint16_t)(in->parameters.len)));
+    STUN_WIRE_TRY(stun_wire_wr_raw(w, in->parameters.ptr, in->parameters.len));
+    return stun_wire_wr_zero(w, stun_wire_pad_len(in->parameters.len, 4));
+}
+
+static size_t stun_wire_password_algorithm_size(
+    const struct stun_wire_password_algorithm *in) {
+    return 4 + in->parameters.len + stun_wire_pad_len(in->parameters.len, 4);
+}
+
+stun_wire_status stun_wire_password_algorithm_decode(
+    struct stun_wire_password_algorithm *out, const uint8_t *buf, size_t len) {
+    struct stun_wire_rd r = { buf, len != 0 ? buf + len : buf };
+    /* The message must account for every byte of the input. */
+    if (!stun_wire_password_algorithm_read(&r, out) || r.p != r.end)
+        return STUN_WIRE_INVALID;
+    return STUN_WIRE_OK;
+}
+
+stun_wire_status stun_wire_password_algorithm_encode(
+    const struct stun_wire_password_algorithm *in, uint8_t *buf, size_t cap,
+    size_t *written) {
+    struct stun_wire_wr w = { buf, cap != 0 ? buf + cap : buf };
+    STUN_WIRE_TRY(stun_wire_password_algorithm_write(&w, in));
+    *written = (size_t)(w.p - buf);
+    return STUN_WIRE_OK;
+}
+
+size_t stun_wire_password_algorithm_encoded_size(
+    const struct stun_wire_password_algorithm *in) {
+    return stun_wire_password_algorithm_size(in);
+}
+
 /* ---- message MessageIntegrity ------------------------------------------- */
 
 static bool stun_wire_message_integrity_read(

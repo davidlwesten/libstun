@@ -90,6 +90,18 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
             stun_attribute_parse_nonce,
             stun_attribute_build_nonce,
         },
+    [STUN_ATTRIBUTE_PASSWORD_ALGORITHMS] =
+        {
+            STUN_WIRE_ATTRIBUTE_TYPE_PASSWORD_ALGORITHMS,
+            stun_attribute_parse_password_algorithms,
+            stun_attribute_build_password_algorithms,
+        },
+    [STUN_ATTRIBUTE_PASSWORD_ALGORITHM] =
+        {
+            STUN_WIRE_ATTRIBUTE_TYPE_PASSWORD_ALGORITHM,
+            stun_attribute_parse_password_algorithm,
+            stun_attribute_build_password_algorithm,
+        },
     [STUN_ATTRIBUTE_ALTERNATE_SERVER] =
         {
             STUN_WIRE_ATTRIBUTE_TYPE_ALTERNATE_SERVER,

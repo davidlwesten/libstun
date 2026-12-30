@@ -437,6 +437,59 @@ static void test_attribute_alternate_domain_length() {
                     read_request(sizeof(too_long), too_long));
 }
 
+static void test_attribute_password_algorithms() {
+  // SHA-256 then MD5, neither with parameters
+  uint8_t const data[] = {0x80, 0x02, 0, 8, 0, 2, 0, 0, 0, 1, 0, 0};
+  auto const attribute =
+      parse_one(STUN_ATTRIBUTE_PASSWORD_ALGORITHMS, sizeof(data), data);
+
+  // the value as it came, in place
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
+                        attribute.password_algorithms.data);
+  TEST_ASSERT_EQUAL_size_t(8, attribute.password_algorithms.size);
+}
+
+static void test_attribute_password_algorithms_with_parameters() {
+  // an algorithm we don't know, with 3 bytes of parameters padded to 4,
+  // then MD5
+  uint8_t const data[] = {0x80, 0x02, 0,   12, 0x12, 0x34, 0, 3,
+                          'a',  'b',  'c', 0,  0,    1,    0, 0};
+  TEST_ASSERT_EQUAL_size_t(
+      12, parse_one(STUN_ATTRIBUTE_PASSWORD_ALGORITHMS, sizeof(data), data)
+              .password_algorithms.size);
+}
+
+static void test_attribute_password_algorithms_unframed() {
+  // an entry's parameters running past the value
+  uint8_t const overrun[] = {0x80, 0x02, 0, 8, 0, 2, 0, 8, 0, 1, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(overrun), overrun));
+
+  // half an entry's header left over
+  uint8_t const leftover[] = {0x80, 0x02, 0, 6, 0, 2, 0, 0, 0, 1, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(leftover), leftover));
+}
+
+static void test_attribute_password_algorithm() {
+  uint8_t const data[] = {0x00, 0x1D, 0, 4, 0, 2, 0, 0};
+  TEST_ASSERT_EQUAL_UINT16(
+      STUN_PASSWORD_ALGORITHM_SHA256,
+      parse_one(STUN_ATTRIBUTE_PASSWORD_ALGORITHM, sizeof(data), data)
+          .password_algorithm);
+
+  // parameters are skipped, and must frame the value too
+  uint8_t const parameters[] = {0x00, 0x1D, 0,   8, 0x12, 0x34,
+                                0,    1,    'x', 0, 0,    0};
+  TEST_ASSERT_EQUAL_UINT16(0x1234, parse_one(STUN_ATTRIBUTE_PASSWORD_ALGORITHM,
+                                             sizeof(parameters), parameters)
+                                       .password_algorithm);
+
+  uint8_t const short_value[] = {0x00, 0x1D, 0, 2, 0, 2, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(short_value), short_value));
+}
+
 static void test_attribute_realm() {
   uint8_t const data[] = {RFC5769_LONG_TERM_REALM};
   auto const attribute = parse_one(STUN_ATTRIBUTE_REALM, sizeof(data), data);
@@ -747,6 +800,10 @@ void attribute_tests() {
   RUN_TEST(test_attribute_username_length);
   RUN_TEST(test_attribute_alternate_domain);
   RUN_TEST(test_attribute_alternate_domain_length);
+  RUN_TEST(test_attribute_password_algorithms);
+  RUN_TEST(test_attribute_password_algorithms_with_parameters);
+  RUN_TEST(test_attribute_password_algorithms_unframed);
+  RUN_TEST(test_attribute_password_algorithm);
   RUN_TEST(test_attribute_realm);
   RUN_TEST(test_attribute_realm_length);
   RUN_TEST(test_attribute_nonce);

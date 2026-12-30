@@ -73,6 +73,46 @@ stun_attribute_build_alternate_domain(stun_attribute_t const *attribute,
                                       stun_view_t out);
 
 /**
+ * @brief Parse a PASSWORD-ALGORITHMS, checking its entries frame it
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_password_algorithms(stun_wire_attribute_t const *attribute,
+                                         stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a PASSWORD-ALGORITHMS' value, without its attribute header
+ *        or padding
+ *
+ * @param[in]  attribute The attribute, with the entries' bytes
+ * @param[out] out       Where the value goes
+ *
+ * @returns STUN_WIRE_OK, STUN_WIRE_INVALID if the entries don't frame the
+ *          value, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_password_algorithms(stun_attribute_t const *attribute,
+                                         stun_view_t out);
+
+/**
+ * @brief Parse a PASSWORD-ALGORITHM
+ */
+stun_attribute_read_result_t
+stun_attribute_parse_password_algorithm(stun_wire_attribute_t const *attribute,
+                                        stun_attribute_reader_t const *reader);
+
+/**
+ * @brief Build a PASSWORD-ALGORITHM's value, with no parameters
+ *
+ * @param[in]  attribute The attribute, with its algorithm
+ * @param[out] out       Where the value goes
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_password_algorithm(stun_attribute_t const *attribute,
+                                        stun_view_t out);
+
+/**
  * @brief Parse an ERROR-CODE
  */
 stun_attribute_read_result_t

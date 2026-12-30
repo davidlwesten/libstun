@@ -247,19 +247,17 @@ static void long_term_request(stun_event_t const *event,
                               void *ctx) {
   long_term_t const *const long_term = (long_term_t const *)ctx;
   stun_const_view_t username = {};
-  uint8_t derived_key[STUN_LONG_TERM_KEY_SIZE];
+  uint8_t derived_key[STUN_LONG_TERM_KEY_SHA256_SIZE];
   stun_const_view_t key = {};
   if (stun_auth_username(event->request.attributes, &username) &&
       is_user(&long_term->user, username)) {
     // an empty password derives no key, and an empty key checks nothing
-    auto const derived =
-        stun_long_term_key(username, long_term->server.realm,
-                           long_term->user.password, derived_key);
+    size_t size;
+    auto const derived = stun_long_term_key(
+        STUN_PASSWORD_ALGORITHM_MD5, username, long_term->server.realm,
+        long_term->user.password, derived_key, &size);
     if (derived == STUN_RESULT_OK) {
-      key = (stun_const_view_t){
-          .size = sizeof(derived_key),
-          .data = derived_key,
-      };
+      key = (stun_const_view_t){.size = size, .data = derived_key};
     }
   }
 

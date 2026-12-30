@@ -135,6 +135,24 @@ static void walk_unknown_attributes(const struct stun_wire_unknown_attributes *v
     walk_bytes(&v->types);
 }
 
+static void walk_password_algorithm_entry(const struct stun_wire_password_algorithm_entry *v) {
+    walk_bytes(&v->parameters);
+}
+
+static void walk_password_algorithms(const struct stun_wire_password_algorithms *v) {
+    {
+        struct stun_wire_password_algorithm_entry_iter it;
+        struct stun_wire_password_algorithm_entry item;
+        stun_wire_password_algorithm_entry_iter_init(&it, &v->algorithms);
+        while (stun_wire_password_algorithm_entry_iter_next(&it, &item))
+            walk_password_algorithm_entry(&item);
+    }
+}
+
+static void walk_password_algorithm(const struct stun_wire_password_algorithm *v) {
+    walk_bytes(&v->parameters);
+}
+
 static void walk_message_integrity(const struct stun_wire_message_integrity *v) {
     (void)v;
 }
@@ -232,6 +250,29 @@ static void build_alternate_domain(struct src *in, struct stun_wire_alternate_do
 
 static void build_unknown_attributes(struct src *in, struct stun_wire_unknown_attributes *v) {
     take_bytes(in, &v->types, SIZE_MAX);
+}
+
+static void build_password_algorithm_entry(struct src *in, struct stun_wire_password_algorithm_entry *v) {
+    v->algorithm = (uint16_t)(take_u32(in) & 0xffff);
+    take_bytes(in, &v->parameters, 0xffff);
+}
+
+static void build_password_algorithms(struct src *in, struct stun_wire_password_algorithms *v) {
+    {
+        size_t n = take_u8(in) % 4;
+        struct stun_wire_password_algorithm_entry *items = arena_alloc(n * sizeof *items);
+        if (items == NULL)
+            n = 0;
+        for (size_t i = 0; i < n; i++)
+            build_password_algorithm_entry(in, &items[i]);
+        struct stun_wire_password_algorithm_entry_list list = { .items = items, .count = n };
+        v->algorithms = list;
+    }
+}
+
+static void build_password_algorithm(struct src *in, struct stun_wire_password_algorithm *v) {
+    v->algorithm = (uint16_t)(take_u32(in) & 0xffff);
+    take_bytes(in, &v->parameters, 0xffff);
 }
 
 static void build_message_integrity(struct src *in, struct stun_wire_message_integrity *v) {
@@ -797,6 +838,108 @@ static void encode_unknown_attributes(const uint8_t *data, size_t len) {
 }
 
 /* Decode then encode must give back the input exactly. */
+static void decode_password_algorithms(const uint8_t *buf, size_t size) {
+    struct stun_wire_password_algorithms msg;
+    if (stun_wire_password_algorithms_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_password_algorithms(&msg);
+    if (stun_wire_password_algorithms_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_password_algorithms_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_password_algorithms_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    if (memcmp(a, buf, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid PasswordAlgorithms from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_password_algorithms(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_password_algorithms msg = {};
+    arena_used = 0;
+    build_password_algorithms(&in, &msg);
+    size_t size = stun_wire_password_algorithms_encoded_size(&msg);
+    size_t n = 0;
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_password_algorithms_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_password_algorithms back;
+    if (stun_wire_password_algorithms_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_password_algorithms_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* PasswordAlgorithm has reserved fields or padding, which decode ignores and
+ * encode writes as zeros, so the first encode may differ from the
+ * input there. It must still have the same length, decode again, and
+ * encode to identical bytes. */
+static void decode_password_algorithm(const uint8_t *buf, size_t size) {
+    struct stun_wire_password_algorithm msg;
+    if (stun_wire_password_algorithm_decode(&msg, buf, size) != STUN_WIRE_OK)
+        return;
+    walk_password_algorithm(&msg);
+    if (stun_wire_password_algorithm_encoded_size(&msg) != size)
+        abort();
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    size_t n = 0;
+    if (stun_wire_password_algorithm_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    if (size != 0 &&
+        stun_wire_password_algorithm_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
+        abort();
+    struct stun_wire_password_algorithm again;
+    if (stun_wire_password_algorithm_decode(&again, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_password_algorithm_encode(&again, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Build a valid PasswordAlgorithm from the input, then encode it: it must take
+ * exactly encoded_size bytes, decode, and encode to identical bytes. */
+static void encode_password_algorithm(const uint8_t *data, size_t len) {
+    struct src in = { data, data + len };
+    struct stun_wire_password_algorithm msg = {};
+    arena_used = 0;
+    build_password_algorithm(&in, &msg);
+    size_t size = stun_wire_password_algorithm_encoded_size(&msg);
+    size_t n = 0;
+    if (size > STUN_WIRE_PASSWORD_ALGORITHM_MAX_SIZE) {
+        if (stun_wire_password_algorithm_encode(&msg, NULL, 0, &n) != STUN_WIRE_INVALID)
+            abort();
+        return;
+    }
+    uint8_t *a = malloc(size != 0 ? size : 1);
+    uint8_t *b = malloc(size != 0 ? size : 1);
+    if (stun_wire_password_algorithm_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+        abort();
+    struct stun_wire_password_algorithm back;
+    if (stun_wire_password_algorithm_decode(&back, a, size) != STUN_WIRE_OK)
+        abort();
+    if (stun_wire_password_algorithm_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
+        memcmp(a, b, size) != 0)
+        abort();
+    free(a);
+    free(b);
+}
+
+/* Decode then encode must give back the input exactly. */
 static void decode_message_integrity(const uint8_t *buf, size_t size) {
     struct stun_wire_message_integrity msg;
     if (stun_wire_message_integrity_decode(&msg, buf, size) != STUN_WIRE_OK)
@@ -923,6 +1066,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     encode_alternate_domain(buf, size);
     decode_unknown_attributes(buf, size);
     encode_unknown_attributes(buf, size);
+    decode_password_algorithms(buf, size);
+    encode_password_algorithms(buf, size);
+    decode_password_algorithm(buf, size);
+    encode_password_algorithm(buf, size);
     decode_message_integrity(buf, size);
     encode_message_integrity(buf, size);
     decode_message_integrity_sha256(buf, size);

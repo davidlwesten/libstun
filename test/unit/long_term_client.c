@@ -169,14 +169,16 @@ static stun_event_t client_receive() {
 
 static stun_const_view_t const EMPTY = {.size = 0, .data = nullptr};
 
-static uint8_t key_bytes[STUN_LONG_TERM_KEY_SIZE];
+static uint8_t key_bytes[STUN_LONG_TERM_KEY_SHA256_SIZE];
 
 static stun_const_view_t key_for(stun_const_view_t name,
                                  stun_const_view_t realm,
                                  stun_const_view_t password) {
+  size_t size;
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_long_term_key(name, realm, password, key_bytes));
-  return (stun_const_view_t){.size = sizeof(key_bytes), .data = key_bytes};
+                    stun_long_term_key(STUN_PASSWORD_ALGORITHM_MD5, name, realm,
+                                       password, key_bytes, &size));
+  return (stun_const_view_t){.size = size, .data = key_bytes};
 }
 
 static stun_const_view_t make_nonce(uint8_t bytes[STUN_AUTH_NONCE_SIZE],
@@ -573,8 +575,8 @@ static void test_long_term_two_bare_in_flight() {
   // all zeroes: the request carried nothing to check an answer with,
   // whatever else the client has learned in the meantime
   stun_const_view_t const zero = {
-      .size = STUN_LONG_TERM_KEY_SIZE,
-      .data = (uint8_t const[STUN_LONG_TERM_KEY_SIZE]){0},
+      .size = STUN_LONG_TERM_KEY_MD5_SIZE,
+      .data = (uint8_t const[STUN_LONG_TERM_KEY_MD5_SIZE]){0},
   };
   init(&answer, answer_bytes, sizeof(answer_bytes));
   auto b4 = body(&answer, 0, nullptr);

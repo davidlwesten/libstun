@@ -7,32 +7,41 @@ extern "C" {
 #endif
 
 enum {
-  /// The size of the key stun_long_term_key derives
-  STUN_LONG_TERM_KEY_SIZE = 16,
+  /// The size of the key the MD5 password algorithm derives
+  STUN_LONG_TERM_KEY_MD5_SIZE = 16,
+  /// The size of the key the SHA-256 password algorithm derives, the
+  /// largest
+  STUN_LONG_TERM_KEY_SHA256_SIZE = 32,
 };
 
 /**
- * @brief The key for long-term credentials, MD5(username ":" realm ":"
- *        password)
+ * @brief The key for long-term credentials, the password algorithm's hash
+ *        of username ":" realm ":" password
  *
  * Pass it as the key of a stun_integrity_t to the send calls, and to
- * stun_integrity_check.
- * All three are used byte for byte, with no Unicode normalization. An empty
- * password derives no key: anyone who knows the username could compute
- * it.
+ * stun_integrity_check or stun_integrity_sha256_check: either HMAC takes a
+ * key of either size. All three are used byte for byte, with no Unicode
+ * normalization. An empty password derives no key: anyone who knows the
+ * username could compute it.
  *
- * @param[in]  username The USERNAME value
- * @param[in]  realm    The REALM value the server sent
- * @param[in]  password The user's password
- * @param[out] key      Where the STUN_LONG_TERM_KEY_SIZE bytes go
+ * @param[in]  algorithm STUN_PASSWORD_ALGORITHM_MD5 or
+ *                       STUN_PASSWORD_ALGORITHM_SHA256
+ * @param[in]  username  The USERNAME value
+ * @param[in]  realm     The REALM value the server sent
+ * @param[in]  password  The user's password
+ * @param[out] key       Where the key goes, STUN_LONG_TERM_KEY_MD5_SIZE or
+ *                       STUN_LONG_TERM_KEY_SHA256_SIZE bytes of it
+ * @param[out] size      The key's size
  * @return STUN_RESULT_OK once the key is written, STUN_RESULT_INVALID
- *         for an empty password
+ *         for an empty password or another algorithm
  */
 STUN_NODISCARD stun_result_t
-stun_long_term_key(stun_const_view_t username,
+stun_long_term_key(stun_password_algorithm_t algorithm,
+                   stun_const_view_t username,
                    stun_const_view_t realm,
                    stun_const_view_t password,
-                   uint8_t key[STUN_LONG_TERM_KEY_SIZE]);
+                   uint8_t key[STUN_LONG_TERM_KEY_SHA256_SIZE],
+                   size_t *size);
 
 /** @brief What one of the auth calls made of the credentials a message
  *        carries */
