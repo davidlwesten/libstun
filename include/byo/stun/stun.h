@@ -111,6 +111,7 @@ typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
   STUN_ATTRIBUTE_MAPPED_ADDRESS,
   STUN_ATTRIBUTE_MESSAGE_INTEGRITY,
+  STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256,
   STUN_ATTRIBUTE_USERNAME,
   STUN_ATTRIBUTE_REALM,
   STUN_ATTRIBUTE_NONCE,
@@ -140,17 +141,23 @@ typedef struct stun_unknown_attributes {
 
 enum {
   STUN_HMAC_SHA1_SIZE = 20,
+  STUN_HMAC_SHA256_SIZE = 32,
+  /// The shortest MESSAGE-INTEGRITY-SHA256 a STUN usage may truncate to
+  STUN_HMAC_SHA256_MIN_SIZE = 16,
 };
 
 /**
- * @brief The MESSAGE-INTEGRITY attribute's value
+ * @brief The value of MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256
  *
  * Both views borrow from the received datagram.
  */
 typedef struct stun_message_integrity {
   /// The message from its first byte up to the attribute, as received
   stun_const_view_t covered;
-  /// STUN_HMAC_SHA1_SIZE bytes
+  /// STUN_HMAC_SHA1_SIZE bytes for MESSAGE-INTEGRITY. For
+  /// MESSAGE-INTEGRITY-SHA256, STUN_HMAC_SHA256_MIN_SIZE to
+  /// STUN_HMAC_SHA256_SIZE in multiples of 4, the full size unless the STUN
+  /// usage allows truncating it
   stun_const_view_t hmac;
 } stun_message_integrity_t;
 
@@ -199,6 +206,8 @@ typedef struct stun_attribute {
     uint32_t fingerprint;
     /// The HMAC and the covered portion of the message
     stun_message_integrity_t message_integrity;
+    /// The same for HMAC-SHA256
+    stun_message_integrity_t message_integrity_sha256;
   };
 } stun_attribute_t;
 
@@ -768,6 +777,21 @@ stun_agent_deadline(stun_agent_t const *agent);
 STUN_NODISCARD bool
 stun_integrity_check(stun_message_integrity_t const *integrity,
                      stun_const_view_t key);
+
+/**
+ * @brief Check a MESSAGE-INTEGRITY-SHA256 attribute's HMAC against the key
+ *
+ * A truncated HMAC is compared over the bytes it has; whether to accept one
+ * is the caller's to decide.
+ *
+ * @param[in] integrity The attribute, as received
+ * @param[in] key       The key the sender used
+ *
+ * @returns True if the HMAC matches
+ */
+STUN_NODISCARD bool
+stun_integrity_sha256_check(stun_message_integrity_t const *integrity,
+                            stun_const_view_t key);
 
 #ifdef __cplusplus
 }

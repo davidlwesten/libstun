@@ -66,6 +66,12 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
             stun_attribute_parse_message_integrity,
             nullptr,
         },
+    [STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256] =
+        {
+            STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY_SHA256,
+            stun_attribute_parse_message_integrity_sha256,
+            nullptr,
+        },
     [STUN_ATTRIBUTE_USERNAME] =
         {
             STUN_WIRE_ATTRIBUTE_TYPE_USERNAME,
@@ -122,6 +128,23 @@ static bool is_comprehension_required(uint16_t wire_type) {
   return wire_type < COMPREHENSION_OPTIONAL;
 }
 
+// whether an attribute of `type` is read in `section`, or skipped
+static bool is_read_in(stun_attribute_section_t section,
+                       stun_attribute_type_t type) {
+  switch (section) {
+  case STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY:
+    return type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256 ||
+           type == STUN_ATTRIBUTE_FINGERPRINT;
+  case STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY_SHA256:
+    return type == STUN_ATTRIBUTE_FINGERPRINT;
+  case STUN_ATTRIBUTE_SECTION_BEFORE_INTEGRITY:
+  case STUN_ATTRIBUTE_SECTION_AFTER_FINGERPRINT:
+    break;
+  }
+
+  return true;
+}
+
 stun_attribute_reader_t stun_attribute_reader_init(stun_message_t const *header,
                                                    stun_const_view_t message) {
   assert(header);
@@ -153,7 +176,9 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
   // frame the attribute at `offset`: its type and length come first, and the
   // length says where its value ends and, with the padding, where the next
   // attribute starts. This only fails if it runs past the end. After
-  // MESSAGE-INTEGRITY, anything but FINGERPRINT is skipped unparsed.
+  // MESSAGE-INTEGRITY, anything but MESSAGE-INTEGRITY-SHA256 and FINGERPRINT
+  // is skipped unparsed, and after MESSAGE-INTEGRITY-SHA256 anything but
+  // FINGERPRINT.
   stun_wire_attribute_t wire;
   size_t next;
   stun_attribute_type_t type;
@@ -168,8 +193,7 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
     // so a parser sees `offset` at its own attribute
     next = (size_t)(it.pos - message.data);
     type = type_from_wire(wire.type);
-    if (reader->section != STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY ||
-        type == STUN_ATTRIBUTE_FINGERPRINT) {
+    if (is_read_in(reader->section, type)) {
       break;
     }
 
@@ -209,6 +233,10 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
 
   if (type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
     reader->section = STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY;
+  }
+
+  if (type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256) {
+    reader->section = STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY_SHA256;
   }
   return result;
 }

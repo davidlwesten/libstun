@@ -619,6 +619,84 @@ static void test_attribute_message_integrity_invalid() {
                     read_request(sizeof(too_short), too_short));
 }
 
+// MESSAGE-INTEGRITY-SHA256 with a zeroed HMAC of its full size, and truncated
+#define MESSAGE_INTEGRITY_SHA256                                               \
+  0x00, 0x1C, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  \
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+#define MESSAGE_INTEGRITY_SHA256_16                                            \
+  0x00, 0x1C, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+
+static void test_attribute_message_integrity_sha256() {
+  uint8_t const data[] = {SOFTWARE, MESSAGE_INTEGRITY_SHA256};
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, read_attribute(&it).type);
+  auto const integrity = read_attribute(&it);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256, integrity.type);
+
+  // it covers the header and SOFTWARE
+  TEST_ASSERT_EQUAL_PTR(message,
+                        integrity.message_integrity_sha256.covered.data);
+  TEST_ASSERT_EQUAL(STUN_WIRE_HEADER_MIN_SIZE + 8,
+                    integrity.message_integrity_sha256.covered.size);
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 12,
+                        integrity.message_integrity_sha256.hmac.data);
+  TEST_ASSERT_EQUAL(32, integrity.message_integrity_sha256.hmac.size);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
+                    stun_attribute_reader_next(&it).status);
+}
+
+static void test_attribute_message_integrity_sha256_truncated() {
+  uint8_t const data[] = {MESSAGE_INTEGRITY_SHA256_16};
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(data), data);
+  auto const integrity = read_attribute(&it);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256, integrity.type);
+  TEST_ASSERT_EQUAL(16, integrity.message_integrity_sha256.hmac.size);
+}
+
+static void test_attribute_message_integrity_sha256_invalid() {
+  // shorter than 16 bytes, not a multiple of 4, longer than 32 bytes
+  uint8_t const too_short[] = {0x00, 0x1C, 0, 12, 0, 0, 0, 0,
+                               0,    0,    0, 0,  0, 0, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_short), too_short));
+
+  uint8_t const unaligned[] = {0x00, 0x1C, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0,
+                               0,    0,    0, 0,  0, 0, 0, 0, 0, 0, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(unaligned), unaligned));
+
+  uint8_t const too_long[] = {0x00, 0x1C, 0, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                              0,    0,    0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                              0,    0,    0, 0,  0, 0, 0, 0, 0, 0, 0, 0};
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_INVALID,
+                    read_request(sizeof(too_long), too_long));
+}
+
+static void test_reader_reads_sha256_after_message_integrity() {
+  // MESSAGE-INTEGRITY-SHA256 may follow MESSAGE-INTEGRITY, after which only
+  // FINGERPRINT would be read
+  uint8_t const data[] = {MESSAGE_INTEGRITY, SOFTWARE, MESSAGE_INTEGRITY_SHA256,
+                          MESSAGE_INTEGRITY, XOR_MAPPED_ADDRESS_UNKNOWN_FAMILY};
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, read_attribute(&it).type);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256,
+                    read_attribute(&it).type);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
+                    stun_attribute_reader_next(&it).status);
+}
+
+static void test_reader_skips_after_message_integrity_sha256() {
+  // without MESSAGE-INTEGRITY before it, even a MESSAGE-INTEGRITY after it is
+  // skipped
+  uint8_t const data[] = {MESSAGE_INTEGRITY_SHA256, MESSAGE_INTEGRITY,
+                          MESSAGE_INTEGRITY_SHA256_16, SOFTWARE};
+  auto it = reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(data), data);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256,
+                    read_attribute(&it).type);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
+                    stun_attribute_reader_next(&it).status);
+}
+
 static void test_reader_skips_after_message_integrity() {
   // even attributes that wouldn't parse
   uint8_t const data[] = {MESSAGE_INTEGRITY,
@@ -680,6 +758,11 @@ void attribute_tests() {
   RUN_TEST(test_attribute_message_integrity);
   RUN_TEST(test_attribute_message_integrity_invalid);
   RUN_TEST(test_reader_skips_after_message_integrity);
+  RUN_TEST(test_attribute_message_integrity_sha256);
+  RUN_TEST(test_attribute_message_integrity_sha256_truncated);
+  RUN_TEST(test_attribute_message_integrity_sha256_invalid);
+  RUN_TEST(test_reader_reads_sha256_after_message_integrity);
+  RUN_TEST(test_reader_skips_after_message_integrity_sha256);
   RUN_TEST(test_attribute_fingerprint_mismatch);
   RUN_TEST(test_attribute_fingerprint_invalid);
 }

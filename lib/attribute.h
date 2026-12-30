@@ -15,7 +15,8 @@
  * Parses each one, and checks the message against the rules for its
  * attributes as it goes: no attribute may fail to decode or parse, and
  * nothing may follow a FINGERPRINT. After MESSAGE-INTEGRITY it skips anything
- * but FINGERPRINT.
+ * but MESSAGE-INTEGRITY-SHA256 and FINGERPRINT, and after
+ * MESSAGE-INTEGRITY-SHA256 anything but FINGERPRINT.
  *
  * This is how stun_message_parse checks a message. To read the attributes of
  * one it parsed, use its `attributes`, which can't fail.
@@ -26,8 +27,10 @@
 typedef enum stun_attribute_section {
   /// Any attribute
   STUN_ATTRIBUTE_SECTION_BEFORE_INTEGRITY = 0,
-  /// Only FINGERPRINT, the rest is skipped
+  /// Only MESSAGE-INTEGRITY-SHA256 and FINGERPRINT, the rest is skipped
   STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY,
+  /// Only FINGERPRINT, the rest is skipped
+  STUN_ATTRIBUTE_SECTION_AFTER_INTEGRITY_SHA256,
   /// Nothing
   STUN_ATTRIBUTE_SECTION_AFTER_FINGERPRINT,
 } stun_attribute_section_t;
