@@ -282,7 +282,7 @@ plain_mode(app_t *app, stun_transaction_t *transaction, stun_view_t buffer) {
   app->mode = PLAIN;
   return start(app, stun_agent_request(app->agent, transaction,
                                        STUN_METHOD_BINDING, app->retransmit,
-                                       (stun_const_view_t){}, &body));
+                                       (stun_integrity_t){}, &body));
 }
 
 static state_t short_term_mode(app_t *app,

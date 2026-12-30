@@ -36,8 +36,10 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
     return result;
   }
 
-  return stun_agent_request(agent, transaction, method, retransmit,
-                            client->password, body);
+  stun_integrity_t const integrity = {.key = client->password,
+                                      .algorithms = STUN_INTEGRITY_SHA1};
+  return stun_agent_request(agent, transaction, method, retransmit, integrity,
+                            body);
 }
 
 stun_auth_verdict_t
@@ -104,7 +106,7 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
     // nothing learned yet: the body goes out as it is, so the 401 has
     // something to teach
     return stun_agent_request(agent, transaction, method, retransmit,
-                              (stun_const_view_t){}, body);
+                              (stun_integrity_t){}, body);
   }
 
   stun_const_view_t const realm = {
@@ -153,7 +155,10 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
     }
   }
 
-  return stun_agent_request(agent, transaction, method, retransmit, key, body);
+  stun_integrity_t const integrity = {.key = key,
+                                      .algorithms = STUN_INTEGRITY_SHA1};
+  return stun_agent_request(agent, transaction, method, retransmit, integrity,
+                            body);
 }
 
 stun_auth_verdict_t

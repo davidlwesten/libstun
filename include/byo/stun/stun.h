@@ -505,6 +505,29 @@ STUN_NODISCARD stun_result_t
 stun_message_builder_write(stun_message_builder_t *builder,
                            stun_attribute_t const *attribute);
 
+/** @brief An HMAC a message is signed with, each a bit of a set */
+typedef enum stun_integrity_algorithm {
+  /// MESSAGE-INTEGRITY, HMAC-SHA1
+  STUN_INTEGRITY_SHA1 = 1 << 0,
+  /// MESSAGE-INTEGRITY-SHA256, HMAC-SHA256 at its full STUN_HMAC_SHA256_SIZE
+  STUN_INTEGRITY_SHA256 = 1 << 1,
+} stun_integrity_algorithm_t;
+
+/**
+ * @brief How a sent message is signed
+ *
+ * An attribute for each algorithm, MESSAGE-INTEGRITY first, before
+ * FINGERPRINT. The key is the same for either HMAC: the short-term
+ * password, or the long-term key stun_long_term_key derives. An empty
+ * one, `(stun_integrity_t){}`, sends the message unsigned.
+ */
+typedef struct stun_integrity {
+  /// Borrowed for the send call; empty only when unsigned
+  stun_const_view_t key;
+  /// STUN_INTEGRITY_* bits; none only when unsigned
+  uint8_t algorithms;
+} stun_integrity_t;
+
 /**
  * @brief Send a request whose body the caller built
  *
@@ -512,7 +535,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * transaction ID. The next poll gives its first SEND, and it's retransmitted
  * as `retransmit` has it until a RESPONSE ends it, or a FAILURE does.
  *
- * MESSAGE-INTEGRITY, when `integrity_key` isn't empty, and FINGERPRINT go
+ * The integrity attributes, when `integrity` isn't empty, and FINGERPRINT go
  * after the body's attributes. The body is read during the call and left
  * as it is.
  *
@@ -520,13 +543,14 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     method        The request's method
  * @param[in]     retransmit    How the request is retransmitted
- * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
- *                              empty means it isn't signed
+ * @param[in]     integrity     How the message is signed; empty for unsigned
  * @param[in]     body          The body stun_transaction_init returned for
  *                              `transaction`
  *
  * @returns STUN_RESULT_OK, or
- *          - STUN_RESULT_INVALID: `method` doesn't fit in 12 bits
+ *          - STUN_RESULT_INVALID: `method` doesn't fit in 12 bits, or
+ *            `integrity` has a key but no algorithm, an algorithm but no
+ *            key, or an unknown algorithm
  *          - STUN_RESULT_NO_SPACE: the message doesn't fit in the buffer
  *          - STUN_RESULT_CALLBACK: the RNG failed
  */
@@ -535,7 +559,7 @@ stun_agent_request(stun_agent_t *agent,
                    stun_transaction_t *transaction,
                    stun_method_type_t method,
                    stun_retransmit_config_t retransmit,
-                   stun_const_view_t integrity_key,
+                   stun_integrity_t integrity,
                    stun_message_builder_t const *body);
 
 /**
@@ -548,8 +572,7 @@ stun_agent_request(stun_agent_t *agent,
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     method        The indication's method
- * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
- *                              empty means it isn't signed
+ * @param[in]     integrity     How the message is signed; empty for unsigned
  * @param[in]     body          The body stun_transaction_init returned for
  *                              `transaction`
  *
@@ -559,7 +582,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_indication(stun_agent_t *agent,
                       stun_transaction_t *transaction,
                       stun_method_type_t method,
-                      stun_const_view_t integrity_key,
+                      stun_integrity_t integrity,
                       stun_message_builder_t const *body);
 
 /**
@@ -577,14 +600,14 @@ stun_agent_indication(stun_agent_t *agent,
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     request       The received request to answer
- * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
- *                              empty means it isn't signed
+ * @param[in]     integrity     How the message is signed; empty for unsigned
  * @param[in]     body          The body stun_transaction_init returned for
  *                              `transaction`
  *
  * @returns STUN_RESULT_OK, or
  *          - STUN_RESULT_INVALID: `request`'s method doesn't fit in 12 bits,
- *            or `request` isn't a request
+ *            `request` isn't a request, or `integrity` is invalid as for
+ *            stun_agent_request
  *          - STUN_RESULT_NO_SPACE: the answer doesn't fit in the transaction's
  *            buffer
  */
@@ -592,7 +615,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_success_response(stun_agent_t *agent,
                             stun_transaction_t *transaction,
                             stun_message_t const *request,
-                            stun_const_view_t integrity_key,
+                            stun_integrity_t integrity,
                             stun_message_builder_t const *body);
 
 /**
@@ -603,8 +626,7 @@ stun_agent_success_response(stun_agent_t *agent,
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     request       The received request to answer
- * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
- *                              empty means it isn't signed
+ * @param[in]     integrity     How the message is signed; empty for unsigned
  * @param[in]     body          The body stun_transaction_init returned for
  *                              `transaction`
  *
@@ -614,7 +636,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_error_response(stun_agent_t *agent,
                           stun_transaction_t *transaction,
                           stun_message_t const *request,
-                          stun_const_view_t integrity_key,
+                          stun_integrity_t integrity,
                           stun_message_builder_t const *body);
 
 /**

@@ -143,10 +143,14 @@ static void send_request(stun_const_view_t key,
                          stun_attribute_t const attributes[]) {
   init(&request_transaction, request_bytes, sizeof(request_bytes));
   auto const b1 = body(&request_transaction, count, attributes);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_agent_request(client, &request_transaction,
-                                       STUN_METHOD_BINDING, retransmit, key,
-                                       &b1));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_agent_request(
+          client, &request_transaction, STUN_METHOD_BINDING, retransmit,
+          (stun_integrity_t){.key = key,
+                             .algorithms =
+                                 key.size > 0 ? STUN_INTEGRITY_SHA1 : 0},
+          &b1));
   send_to_wire(client, &request_transaction, request_wire, &request_size);
 }
 

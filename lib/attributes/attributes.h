@@ -261,6 +261,23 @@ stun_attribute_read_result_t stun_attribute_parse_message_integrity_sha256(
     stun_attribute_reader_t const *reader);
 
 /**
+ * @brief Encode a MESSAGE-INTEGRITY-SHA256 value, the full HMAC-SHA256 of
+ *        the message before it
+ *
+ * Not in the builder's table, like MESSAGE-INTEGRITY's.
+ *
+ * @param[in]  covered The message up to where the attribute goes
+ * @param[in]  key     The key to sign with
+ * @param[out] out     Where the value goes
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_message_integrity_sha256(stun_const_view_t covered,
+                                              stun_const_view_t key,
+                                              stun_view_t out);
+
+/**
  * @brief Parse a FINGERPRINT, which has to match the message up to it
  *
  * @returns STUN_ATTRIBUTE_READ_INVALID if it doesn't

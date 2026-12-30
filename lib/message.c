@@ -243,26 +243,64 @@ stun_result_t stun_message_builder_write(stun_message_builder_t *builder,
   return append(builder, type, built);
 }
 
+// the size of the HMAC `algorithm` signs with, 0 for one we don't know
+static constexpr uint8_t INTEGRITY_ALGORITHMS =
+    STUN_INTEGRITY_SHA1 | STUN_INTEGRITY_SHA256;
+
+// append the integrity attributes, which the caller has made room for:
+// MESSAGE-INTEGRITY first, so the SHA-256 HMAC covers it
+static void sign(stun_message_builder_t *builder,
+                 stun_integrity_t const *integrity) {
+  if (integrity->algorithms & STUN_INTEGRITY_SHA1) {
+    [[maybe_unused]] auto const result =
+        append(builder, STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY,
+               stun_attribute_build_message_integrity(
+                   covered(builder), integrity->key, value_room(builder)));
+    assert(result == STUN_RESULT_OK);
+  }
+
+  if (integrity->algorithms & STUN_INTEGRITY_SHA256) {
+    [[maybe_unused]] auto const result =
+        append(builder, STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY_SHA256,
+               stun_attribute_build_message_integrity_sha256(
+                   covered(builder), integrity->key, value_room(builder)));
+    assert(result == STUN_RESULT_OK);
+  }
+}
+
 stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
-                                       stun_const_view_t integrity_key) {
+                                       stun_integrity_t integrity) {
   assert(builder);
 
+  // an empty one is unsigned; a key without an algorithm, or the reverse,
+  // is a mistake
+  auto const algorithms = integrity.algorithms;
+  bool const signs = integrity.key.size > 0 || algorithms != 0;
+  size_t integrity_size = 0;
+  if (signs) {
+    if (integrity.key.size == 0 || algorithms == 0 ||
+        (algorithms & ~INTEGRITY_ALGORITHMS) != 0) {
+      return STUN_RESULT_INVALID;
+    }
+
+    if (algorithms & STUN_INTEGRITY_SHA1) {
+      integrity_size += ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE;
+    }
+
+    if (algorithms & STUN_INTEGRITY_SHA256) {
+      integrity_size += ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA256_SIZE;
+    }
+  }
+
   auto const buffer = builder->buffer;
-  size_t const integrity_size =
-      integrity_key.size > 0 ? ATTRIBUTE_HEADER_SIZE + STUN_HMAC_SHA1_SIZE : 0;
   if (builder->size + integrity_size + ATTRIBUTE_HEADER_SIZE +
           STUN_WIRE_FINGERPRINT_MIN_SIZE >
       buffer.size) {
     return STUN_RESULT_NO_SPACE;
   }
 
-  // with room for both, neither can fail
-  if (integrity_key.size > 0) {
-    [[maybe_unused]] auto const integrity =
-        append(builder, STUN_WIRE_ATTRIBUTE_TYPE_MESSAGE_INTEGRITY,
-               stun_attribute_build_message_integrity(
-                   covered(builder), integrity_key, value_room(builder)));
-    assert(integrity == STUN_RESULT_OK);
+  if (signs) {
+    sign(builder, &integrity);
   }
 
   // the length counts the FINGERPRINT, and the CRC covers the message as it

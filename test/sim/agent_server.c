@@ -86,7 +86,7 @@ static void answer_one(sim_agent_server_t *server, size_t index) {
     TEST_ASSERT_EQUAL_MESSAGE(
         STUN_RESULT_OK,
         stun_agent_error_response(server->agent, &server->transactions[index],
-                                  request, (stun_const_view_t){}, &body),
+                                  request, (stun_integrity_t){}, &body),
         "agent server failed to redirect a request");
     return;
   }
@@ -103,7 +103,7 @@ static void answer_one(sim_agent_server_t *server, size_t index) {
 
   auto const result =
       stun_agent_success_response(server->agent, &server->transactions[index],
-                                  request, (stun_const_view_t){}, &body);
+                                  request, (stun_integrity_t){}, &body);
   TEST_ASSERT_EQUAL_MESSAGE(STUN_RESULT_OK, result,
                             "agent server failed to answer a request");
 }

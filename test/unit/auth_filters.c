@@ -164,10 +164,14 @@ static void send_plain(stun_const_view_t key,
                        stun_attribute_t const attributes[]) {
   init(&client_transaction, client_bytes, sizeof(client_bytes));
   auto const b1 = body(&client_transaction, count, attributes);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_agent_request(client, &client_transaction,
-                                       STUN_METHOD_BINDING, retransmit, key,
-                                       &b1));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_agent_request(
+          client, &client_transaction, STUN_METHOD_BINDING, retransmit,
+          (stun_integrity_t){.key = key,
+                             .algorithms =
+                                 key.size > 0 ? STUN_INTEGRITY_SHA1 : 0},
+          &b1));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
 }
 
@@ -215,9 +219,14 @@ static void answer_success(stun_message_t const *request,
   };
 
   auto const b2 = body(&answer_transaction, 1, &software);
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_agent_success_response(server, &answer_transaction,
-                                                request, key, &b2));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_OK,
+      stun_agent_success_response(
+          server, &answer_transaction, request,
+          (stun_integrity_t){.key = key,
+                             .algorithms =
+                                 key.size > 0 ? STUN_INTEGRITY_SHA1 : 0},
+          &b2));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 }
 
@@ -234,13 +243,14 @@ static void answer_forged() {
   auto const b3 = body(&answer_transaction, 1, &error);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_error_response(server, &answer_transaction,
-                                              &last_request, EMPTY, &b3));
+                                              &last_request,
+                                              (stun_integrity_t){}, &b3));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 }
 
 // the last answer on the wire, with a MESSAGE-INTEGRITY keyed with nothing
-// added: the agent signs nothing with an empty key, empty meaning "don't",
-// so the wire gets this by hand, after first dropping the answer's
+// added: the agent refuses to sign with an empty key, so the wire gets this
+// by hand, after first dropping the answer's
 // FINGERPRINT, past which nothing parses
 static void answer_signed_with_nothing() {
   // the FINGERPRINT is 8 bytes, 8 of length
@@ -738,8 +748,11 @@ static void test_client_and_server_one_agent() {
   };
   auto const b4 = body(&reply_transaction, 1, &software);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_agent_success_response(client, &reply_transaction,
-                                                &peer_request, peer_key, &b4));
+                    stun_agent_success_response(
+                        client, &reply_transaction, &peer_request,
+                        (stun_integrity_t){.key = peer_key,
+                                           .algorithms = STUN_INTEGRITY_SHA1},
+                        &b4));
   send_to_wire(client, &reply_transaction, reply_wire, &reply_size);
 
   auto const reply = receive_on(server, reply_size, reply_wire);

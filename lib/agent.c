@@ -122,10 +122,10 @@ static stun_result_t new_id(stun_agent_t *agent, stun_transaction_id_t *id) {
 static stun_result_t finish(stun_agent_t *agent,
                             stun_transaction_t *transaction,
                             stun_message_builder_t *builder,
-                            stun_const_view_t integrity_key,
+                            stun_integrity_t integrity,
                             stun_retransmit_config_t retransmit,
                             stun_transport_kind_t kind) {
-  auto const result = stun_message_builder_end(builder, integrity_key);
+  auto const result = stun_message_builder_end(builder, integrity);
   if (result != STUN_RESULT_OK) {
     return result;
   }
@@ -142,7 +142,7 @@ static stun_result_t send(stun_agent_t *agent,
                           stun_class_t message_class,
                           stun_method_type_t method,
                           stun_transaction_id_t const *id,
-                          stun_const_view_t integrity_key,
+                          stun_integrity_t integrity,
                           stun_retransmit_config_t retransmit,
                           stun_transport_kind_t kind) {
   assert(transaction);
@@ -166,33 +166,33 @@ static stun_result_t send(stun_agent_t *agent,
     return result;
   }
 
-  return finish(agent, transaction, &message, integrity_key, retransmit, kind);
+  return finish(agent, transaction, &message, integrity, retransmit, kind);
 }
 
 stun_result_t stun_agent_request(stun_agent_t *agent,
                                  stun_transaction_t *transaction,
                                  stun_method_type_t method,
                                  stun_retransmit_config_t retransmit,
-                                 stun_const_view_t integrity_key,
+                                 stun_integrity_t integrity,
                                  stun_message_builder_t const *body) {
 
   return send(agent, transaction, body, STUN_CLASS_REQUEST, method, nullptr,
-              integrity_key, retransmit, STUN_TRANSPORT_RELIABLE);
+              integrity, retransmit, STUN_TRANSPORT_RELIABLE);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,
                                     stun_transaction_t *transaction,
                                     stun_method_type_t method,
-                                    stun_const_view_t integrity_key,
+                                    stun_integrity_t integrity,
                                     stun_message_builder_t const *body) {
   return send(agent, transaction, body, STUN_CLASS_INDICATION, method, nullptr,
-              integrity_key, (stun_retransmit_config_t){}, STUN_TRANSPORT_ONCE);
+              integrity, (stun_retransmit_config_t){}, STUN_TRANSPORT_ONCE);
 }
 
 stun_result_t stun_agent_success_response(stun_agent_t *agent,
                                           stun_transaction_t *transaction,
                                           stun_message_t const *request,
-                                          stun_const_view_t integrity_key,
+                                          stun_integrity_t integrity,
                                           stun_message_builder_t const *body) {
   assert(request);
 
@@ -202,14 +202,14 @@ stun_result_t stun_agent_success_response(stun_agent_t *agent,
 
   // a response answers its request's transaction, so it takes the request's ID
   return send(agent, transaction, body, STUN_CLASS_SUCCESS, request->method,
-              &request->transaction_id, integrity_key,
-              (stun_retransmit_config_t){}, STUN_TRANSPORT_ONCE);
+              &request->transaction_id, integrity, (stun_retransmit_config_t){},
+              STUN_TRANSPORT_ONCE);
 }
 
 stun_result_t stun_agent_error_response(stun_agent_t *agent,
                                         stun_transaction_t *transaction,
                                         stun_message_t const *request,
-                                        stun_const_view_t integrity_key,
+                                        stun_integrity_t integrity,
                                         stun_message_builder_t const *body) {
   assert(request);
 
@@ -219,8 +219,8 @@ stun_result_t stun_agent_error_response(stun_agent_t *agent,
 
   // a response answers its request's transaction, so it takes the request's ID
   return send(agent, transaction, body, STUN_CLASS_ERROR, request->method,
-              &request->transaction_id, integrity_key,
-              (stun_retransmit_config_t){}, STUN_TRANSPORT_ONCE);
+              &request->transaction_id, integrity, (stun_retransmit_config_t){},
+              STUN_TRANSPORT_ONCE);
 }
 
 void stun_agent_cancel(stun_agent_t *agent, stun_transaction_t *transaction) {

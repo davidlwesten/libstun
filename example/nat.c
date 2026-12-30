@@ -171,7 +171,7 @@ static int classify(int fd,
                               &probes[i]);
     auto const result =
         stun_agent_request(agent, &probes[i].transaction, STUN_METHOD_BINDING,
-                           probes[i].retransmit, (stun_const_view_t){}, &body);
+                           probes[i].retransmit, (stun_integrity_t){}, &body);
     if (result != STUN_RESULT_OK) {
       fprintf(stderr, "stun_agent_request: %s\n", result_name(result));
       exit(EXIT_FAILURE);

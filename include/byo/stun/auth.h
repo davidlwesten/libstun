@@ -15,7 +15,8 @@ enum {
  * @brief The key for long-term credentials, MD5(username ":" realm ":"
  *        password)
  *
- * Pass it as integrity_key to the send calls and to stun_integrity_check.
+ * Pass it as the key of a stun_integrity_t to the send calls, and to
+ * stun_integrity_check.
  * All three are used byte for byte, with no Unicode normalization. An empty
  * password derives no key: anyone who knows the username could compute
  * it.

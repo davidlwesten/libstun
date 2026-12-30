@@ -61,10 +61,9 @@ stun_message_builder_t body = stun_transaction_init(
     &server);
 
 // with the attributes to send, in order, each written with
-// stun_message_builder_write; none here
+// stun_message_builder_write; none here, and unsigned
 stun_result_t const result = stun_agent_request(
-    agent, &transaction, STUN_METHOD_BINDING, &server.retransmit,
-    (stun_const_view_t){}, &body);
+    agent, &transaction, STUN_METHOD_BINDING, &server.retransmit, NULL, &body);
 if (result != STUN_RESULT_OK) {
   // STUN_RESULT_INVALID, STUN_RESULT_NO_SPACE or STUN_RESULT_CALLBACK
 }
@@ -150,7 +149,7 @@ case STUN_EVENT_REQUEST: {
       &client);
   stun_message_builder_write(&body, &mapped);
   stun_result_t const answered = stun_agent_success_response(
-      agent, &answer, &event->request.message, (stun_const_view_t){}, &body);
+      agent, &answer, &event->request.message, NULL, &body);
   if (answered != STUN_RESULT_OK) {
     // STUN_RESULT_INVALID or STUN_RESULT_NO_SPACE
   }
@@ -172,9 +171,10 @@ event, and the application answers it so the client ends up in the same state
 whichever answer it gets: by reprocessing an idempotent request such as Binding,
 as RFC 8489 suggests, or from its own state.
 
-A message signed with MESSAGE-INTEGRITY comes through whether or not its HMAC
-matches: the application finds the attribute among the others and checks it
-with its key using `stun_integrity_check`.
+A signed message comes through whether or not its HMAC matches: the
+application finds MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256 among the
+other attributes and checks it with its key, using `stun_integrity_check` or
+`stun_integrity_sha256_check`.
 
 A server answers a request with comprehension-required types it doesn't
 understand (`unknown.required`) with 420 and UNKNOWN-ATTRIBUTES listing
@@ -186,9 +186,11 @@ treat such a response as failed, as RFC 8489 says.
 
 ### Authentication
 
-MESSAGE-INTEGRITY is an HMAC over the message that shows it came from
-someone holding the password and wasn't changed on the way. Check it with
-`stun_integrity_check`, using the password as the key. The library uses passwords, usernames and
+MESSAGE-INTEGRITY and MESSAGE-INTEGRITY-SHA256 are HMACs over the message
+that show it came from someone holding the password and wasn't changed on
+the way. The send calls sign with them when given a `stun_integrity_t`: the
+key, and `STUN_INTEGRITY_SHA1`, `STUN_INTEGRITY_SHA256` or both. Check them with `stun_integrity_check` and
+`stun_integrity_sha256_check`, using the password as the key. The library uses passwords, usernames and
 realms byte for byte and doesn't normalize Unicode: ASCII needs none, and
 other text must already be in the form the other side uses.
 

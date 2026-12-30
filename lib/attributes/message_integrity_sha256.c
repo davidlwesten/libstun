@@ -2,6 +2,8 @@
 
 #include <assert.h>
 
+#include "integrity.h"
+
 stun_attribute_read_result_t stun_attribute_parse_message_integrity_sha256(
     stun_wire_attribute_t const *attribute,
     stun_attribute_reader_t const *reader) {
@@ -27,4 +29,18 @@ stun_attribute_read_result_t stun_attribute_parse_message_integrity_sha256(
                   },
           },
   };
+}
+
+stun_attribute_write_result_t
+stun_attribute_build_message_integrity_sha256(stun_const_view_t covered,
+                                              stun_const_view_t key,
+                                              stun_view_t out) {
+  struct stun_wire_message_integrity_sha256 integrity;
+  stun_integrity_hmac_sha256(covered, key, STUN_HMAC_SHA256_SIZE,
+                             integrity.hmac);
+
+  size_t written = 0;
+  auto const status = stun_wire_message_integrity_sha256_encode(
+      &integrity, out.data, out.size, &written);
+  return (stun_attribute_write_result_t){.status = status, .written = written};
 }

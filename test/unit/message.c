@@ -45,7 +45,7 @@ static void test_message_build() {
   auto builder =
       begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(28, builder.size);
 
   // its header and FINGERPRINT
@@ -78,14 +78,14 @@ static void test_message_build_interleaves_class_and_method() {
   auto builder =
       begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_HEX8(0x01, buffer[0]);
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 
   builder =
       begin(buffer, sizeof(buffer), STUN_CLASS_INDICATION, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_HEX8(0x00, buffer[0]);
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 }
@@ -103,7 +103,7 @@ static void test_message_build_software() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &software));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(36, builder.size);
 
   // its header, SOFTWARE "abc" padded to 4 bytes, and the FINGERPRINT
@@ -144,7 +144,7 @@ static void test_message_build_username() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &username));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   // and it parses back with the same bytes
   auto const parsed = parse(builder.size, buffer);
@@ -172,7 +172,7 @@ static void test_message_build_username_max_fits() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &username));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   auto const parsed = parse(builder.size, buffer);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
@@ -197,7 +197,7 @@ static void test_message_build_realm() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &realm));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   // and it parses back with the same bytes
   auto const parsed = parse(builder.size, buffer);
@@ -226,7 +226,7 @@ static void test_message_build_realm_max_fits() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &realm));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   auto const parsed = parse(builder.size, buffer);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
@@ -268,7 +268,7 @@ static void test_message_build_nonce() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &nonce));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   // and it parses back with the same bytes
   auto const parsed = parse(builder.size, buffer);
@@ -297,7 +297,7 @@ static void test_message_build_nonce_max_fits() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &nonce));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   auto const parsed = parse(builder.size, buffer);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
@@ -337,7 +337,7 @@ static void test_message_build_error_code() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &error));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(48, builder.size);
 
   // a header, ERROR-CODE 400 with its phrase and padding, and the FINGERPRINT
@@ -376,7 +376,7 @@ static void test_message_build_error_code_without_phrase() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &error));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   uint8_t const expected[] = {
       0x01, 0x11, 0,    0x10, COOKIE, TRANSACTION_ID, 0x00, 0x09,
@@ -427,7 +427,7 @@ static void test_message_build_unknown_attributes() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &unknown));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   // it parses back as an error response with both attributes
   auto const parsed = stun_message_parse(
@@ -487,7 +487,7 @@ static void test_message_build_xor_mapped_address_ipv4() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &attribute));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(40, builder.size);
 
   // a header, the RFC's IPv4 sample address and port, and a FINGERPRINT
@@ -512,7 +512,7 @@ static void test_message_build_xor_mapped_address_ipv6() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &attribute));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(52, builder.size);
 
   // a header, the RFC's IPv6 sample address and port, and a FINGERPRINT
@@ -565,7 +565,7 @@ static void expect_alternate_server(stun_socket_address_t address,
   TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, buffer + STUN_WIRE_HEADER_MIN_SIZE,
                                 size);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   auto const parsed = parse(builder.size, buffer);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
@@ -625,7 +625,7 @@ static void test_message_build_alternate_domain() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &domain));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   auto const parsed = parse(builder.size, buffer);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
@@ -751,7 +751,10 @@ static void test_message_build_sign() {
       .size = sizeof(RFC5769_PASSWORD) - 1,
       .data = (uint8_t const *)RFC5769_PASSWORD,
   };
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_message_builder_end(&builder, key));
+  stun_integrity_t const integrity = {.key = key,
+                                      .algorithms = STUN_INTEGRITY_SHA1};
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, integrity));
   TEST_ASSERT_EQUAL_size_t(52, builder.size);
 
   // it parses back as a request whose last two attributes are
@@ -759,9 +762,9 @@ static void test_message_build_sign() {
   auto const parsed = parse(builder.size, buffer);
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
-  auto const integrity = stun_attribute_next(&attributes);
-  TEST_ASSERT_TRUE(integrity.has_value);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, integrity.value.type);
+  auto const signature = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(signature.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, signature.value.type);
 
   auto const fingerprint = stun_attribute_next(&attributes);
   TEST_ASSERT_TRUE(fingerprint.has_value);
@@ -769,12 +772,116 @@ static void test_message_build_sign() {
   TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
 
   TEST_ASSERT_TRUE(
-      stun_integrity_check(&integrity.value.message_integrity, key));
+      stun_integrity_check(&signature.value.message_integrity, key));
 
   // room for FINGERPRINT but not MESSAGE-INTEGRITY too leaves it unchanged
   builder = begin(buffer, 51, STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
-                    stun_message_builder_end(&builder, key));
+                    stun_message_builder_end(&builder, integrity));
+  TEST_ASSERT_EQUAL_size_t(20, builder.size);
+}
+
+static void test_message_build_sign_sha256() {
+  uint8_t buffer[64];
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+
+  stun_integrity_t const integrity = {
+      .key = {.size = sizeof(RFC5769_PASSWORD) - 1,
+              .data = (uint8_t const *)RFC5769_PASSWORD},
+      .algorithms = STUN_INTEGRITY_SHA256,
+  };
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, integrity));
+  TEST_ASSERT_EQUAL_size_t(64, builder.size);
+
+  // MESSAGE-INTEGRITY-SHA256 at its full size, then FINGERPRINT
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const signature = stun_attribute_next(&attributes);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256,
+                    signature.value.type);
+  TEST_ASSERT_EQUAL_size_t(STUN_HMAC_SHA256_SIZE,
+                           signature.value.message_integrity_sha256.hmac.size);
+  TEST_ASSERT_TRUE(stun_integrity_sha256_check(
+      &signature.value.message_integrity_sha256, integrity.key));
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT,
+                    stun_attribute_next(&attributes).value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+
+  // room for FINGERPRINT and a MESSAGE-INTEGRITY, but not the longer
+  // MESSAGE-INTEGRITY-SHA256, leaves it unchanged
+  builder = begin(buffer, 63, STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
+                    stun_message_builder_end(&builder, integrity));
+  TEST_ASSERT_EQUAL_size_t(20, builder.size);
+}
+
+static void test_message_build_sign_both() {
+  uint8_t buffer[88];
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+
+  stun_integrity_t const integrity = {
+      .key = {.size = sizeof(RFC5769_PASSWORD) - 1,
+              .data = (uint8_t const *)RFC5769_PASSWORD},
+      .algorithms = STUN_INTEGRITY_SHA1 | STUN_INTEGRITY_SHA256,
+  };
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, integrity));
+  TEST_ASSERT_EQUAL_size_t(sizeof(buffer), builder.size);
+
+  // MESSAGE-INTEGRITY, MESSAGE-INTEGRITY-SHA256 and FINGERPRINT, each HMAC
+  // checking
+  auto const parsed = parse(builder.size, buffer);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto const sha1 = stun_attribute_next(&attributes);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY, sha1.value.type);
+  TEST_ASSERT_TRUE(
+      stun_integrity_check(&sha1.value.message_integrity, integrity.key));
+
+  auto const sha256 = stun_attribute_next(&attributes);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256, sha256.value.type);
+  TEST_ASSERT_TRUE(stun_integrity_sha256_check(
+      &sha256.value.message_integrity_sha256, integrity.key));
+
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT,
+                    stun_attribute_next(&attributes).value.type);
+  TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+
+  // room for all but the last byte leaves it unchanged
+  builder = begin(buffer, sizeof(buffer) - 1, STUN_CLASS_REQUEST,
+                  STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
+                    stun_message_builder_end(&builder, integrity));
+  TEST_ASSERT_EQUAL_size_t(20, builder.size);
+}
+
+static void test_message_build_rejects_invalid_integrity() {
+  uint8_t buffer[64];
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+
+  stun_integrity_t const empty_key = {.algorithms = STUN_INTEGRITY_SHA1};
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_message_builder_end(&builder, empty_key));
+  TEST_ASSERT_EQUAL_size_t(20, builder.size);
+
+  stun_integrity_t const no_algorithm = {
+      .key = {.size = 3, .data = (uint8_t const *)"key"},
+  };
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_message_builder_end(&builder, no_algorithm));
+  TEST_ASSERT_EQUAL_size_t(20, builder.size);
+
+  stun_integrity_t const unknown = {
+      .key = no_algorithm.key,
+      .algorithms = STUN_INTEGRITY_SHA1 | 1u << 2,
+  };
+  TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
+                    stun_message_builder_end(&builder, unknown));
   TEST_ASSERT_EQUAL_size_t(20, builder.size);
 }
 
@@ -784,7 +891,7 @@ static void test_message_build_rejects_a_message_that_doesnt_fit() {
   auto builder =
       begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
   TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
 }
 
@@ -798,7 +905,7 @@ static void test_message_build_caps_a_large_buffer() {
 
   // and a message still builds into it, with a correct length
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   TEST_ASSERT_EQUAL_size_t(28, builder.size);
   auto const parsed = stun_message_parse(
       (stun_const_view_t){.size = builder.size, .data = buffer}, &attributes);
@@ -838,7 +945,7 @@ static void test_message_parse_class_and_method() {
   uint8_t buffer[28];
   auto builder = begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, 0xFFF);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   uint8_t const fff_header[] = {0x3E, 0xEF};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(fff_header, buffer, sizeof(fff_header));
   parsed = parse(sizeof(buffer), buffer);
@@ -848,7 +955,7 @@ static void test_message_parse_class_and_method() {
   // method 0x0A5 exercises each of the three method parts differently
   builder = begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, 0x0A5);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
   uint8_t const a5_header[] = {0x02, 0x45};
   TEST_ASSERT_EQUAL_UINT8_ARRAY(a5_header, buffer, sizeof(a5_header));
   parsed = parse(sizeof(buffer), buffer);
@@ -1169,7 +1276,7 @@ static void test_message_broken_by_attribute_after_fingerprint() {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_message_builder_write(&builder, &mapped));
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_message_builder_end(&builder, (stun_const_view_t){}));
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
 
   // without the extra attribute it parses as VALID
   auto const valid = parse(builder.size, buffer);
@@ -1224,6 +1331,9 @@ void message_tests() {
   RUN_TEST(test_message_build_write_rejects_unsupported_types);
   RUN_TEST(test_message_build_write_rejects_what_doesnt_fit);
   RUN_TEST(test_message_build_sign);
+  RUN_TEST(test_message_build_sign_sha256);
+  RUN_TEST(test_message_build_sign_both);
+  RUN_TEST(test_message_build_rejects_invalid_integrity);
   RUN_TEST(test_message_build_rejects_a_message_that_doesnt_fit);
   RUN_TEST(test_message_build_caps_a_large_buffer);
   RUN_TEST(test_message_parse);

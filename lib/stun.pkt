@@ -147,3 +147,9 @@ message UnknownAttributes {
 message MessageIntegrity {
   hmac: u8[20];
 }
+
+// The value of MESSAGE-INTEGRITY-SHA256 as we send it: HMAC-SHA256 over the
+// message up to this attribute, in full. Received values may be truncated.
+message MessageIntegritySha256 {
+  hmac: u8[32];
+}

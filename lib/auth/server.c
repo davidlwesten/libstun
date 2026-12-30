@@ -60,7 +60,7 @@ static stun_result_t reject(stun_agent_t *agent,
   }
 
   return stun_agent_error_response(agent, transaction, message,
-                                   (stun_const_view_t){}, body);
+                                   (stun_integrity_t){}, body);
 }
 
 stun_result_t
@@ -200,5 +200,5 @@ stun_auth_long_term_server_reject(stun_auth_long_term_server_t const *server,
 
   // unsigned, as every rejection is
   return stun_agent_error_response(agent, transaction, message,
-                                   (stun_const_view_t){}, body);
+                                   (stun_integrity_t){}, body);
 }

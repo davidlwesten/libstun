@@ -90,17 +90,19 @@ stun_message_builder_header(stun_message_builder_t *builder,
 /**
  * @brief End a message: append its trailing attributes and set its length
  *
- * With a key, MESSAGE-INTEGRITY goes after the attributes written so far,
+ * With `integrity`, its attributes go after the attributes written so far,
  * then FINGERPRINT last. The key is borrowed for the call. The builder is
  * done once this is called.
  *
- * @param[in,out] builder       The message being written
- * @param[in]     integrity_key The key to sign with, empty for no
- *                              MESSAGE-INTEGRITY
+ * @param[in,out] builder   The message being written
+ * @param[in]     integrity How to sign it, empty for unsigned
  *
  * @returns STUN_RESULT_OK if they fit, in which case `builder->size` is the
- *          message's size; STUN_RESULT_NO_SPACE if not, the builder's size
- *          unchanged
+ *          message's size; STUN_RESULT_INVALID for a key without an
+ *          algorithm, an algorithm without a key, or an unknown algorithm,
+ *          or STUN_RESULT_NO_SPACE if they
+ *          don't fit,
+ *          the builder's size unchanged either way
  */
 stun_result_t stun_message_builder_end(stun_message_builder_t *builder,
-                                       stun_const_view_t integrity_key);
+                                       stun_integrity_t integrity);

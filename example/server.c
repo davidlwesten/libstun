@@ -39,11 +39,11 @@ typedef struct request_handler {
 } request_handler_t;
 
 // what an accepted request gets back, built into the exchange's body and
-// sent signed with `key`
+// sent signed as `integrity` says
 typedef stun_result_t (*reply_handler_fn)(stun_event_t const *event,
                                           app_t *app,
                                           exchange_t *exchange,
-                                          stun_const_view_t key,
+                                          stun_integrity_t integrity,
                                           void *ctx);
 
 typedef struct reply_handler {
@@ -108,7 +108,7 @@ socket_address_of(struct sockaddr_storage const *address) {
 static stun_result_t reflect(stun_event_t const *event,
                              app_t *app,
                              exchange_t *exchange,
-                             stun_const_view_t key,
+                             stun_integrity_t integrity,
                              void *) {
   stun_socket_address_t source = {
       .port = ntohs(exchange->peer.sin6_port),
@@ -127,7 +127,7 @@ static stun_result_t reflect(stun_event_t const *event,
   }
 
   return stun_agent_success_response(app->agent, &exchange->transaction,
-                                     &event->request.message, key,
+                                     &event->request.message, integrity,
                                      &exchange->body);
 }
 
@@ -135,7 +135,7 @@ static stun_result_t reflect(stun_event_t const *event,
 static stun_result_t redirect(stun_event_t const *event,
                               app_t *app,
                               exchange_t *exchange,
-                              stun_const_view_t key,
+                              stun_integrity_t integrity,
                               void *ctx) {
   stun_socket_address_t const *const alternate =
       (stun_socket_address_t const *)ctx;
@@ -155,19 +155,19 @@ static stun_result_t redirect(stun_event_t const *event,
 
   if (result == STUN_RESULT_OK) {
     result = stun_agent_error_response(app->agent, &exchange->transaction,
-                                       &event->request.message, key,
+                                       &event->request.message, integrity,
                                        &exchange->body);
   }
 
   return result;
 }
 
-// answer a request that passed its checks, signed with `key`: a 420 for
-// comprehension-required attributes we don't know, else the reply
+// answer a request that passed its checks, signed as `integrity` says: a 420
+// for comprehension-required attributes we don't know, else the reply
 static void answer(stun_event_t const *event,
                    app_t *app,
                    exchange_t *exchange,
-                   stun_const_view_t key) {
+                   stun_integrity_t integrity) {
   stun_result_t result;
 
   if (event->request.message.unknown.count > 0) {
@@ -186,11 +186,11 @@ static void answer(stun_event_t const *event,
 
     if (result == STUN_RESULT_OK) {
       result = stun_agent_error_response(app->agent, &exchange->transaction,
-                                         &event->request.message, key,
+                                         &event->request.message, integrity,
                                          &exchange->body);
     }
   } else {
-    result = app->reply.fn(event, app, exchange, key, app->reply.ctx);
+    result = app->reply.fn(event, app, exchange, integrity, app->reply.ctx);
   }
 
   if (result != STUN_RESULT_OK) {
@@ -202,7 +202,7 @@ static void plain_request(stun_event_t const *event,
                           app_t *app,
                           exchange_t *exchange,
                           void *) {
-  answer(event, app, exchange, (stun_const_view_t){});
+  answer(event, app, exchange, (stun_integrity_t){});
 }
 
 // whether a request's username is the one given on the command line
@@ -226,7 +226,8 @@ static void short_term_request(stun_event_t const *event,
   auto const verdict =
       stun_auth_short_term_server_check(event->request.attributes, key);
   if (verdict == STUN_AUTH_VERIFIED) {
-    answer(event, app, exchange, key);
+    answer(event, app, exchange,
+           (stun_integrity_t){.key = key, .algorithms = STUN_INTEGRITY_SHA1});
     return;
   }
 
@@ -266,7 +267,8 @@ static void long_term_request(stun_event_t const *event,
       &long_term->server, event->request.attributes, key, current);
 
   if (verdict == STUN_AUTH_VERIFIED) {
-    answer(event, app, exchange, key);
+    answer(event, app, exchange,
+           (stun_integrity_t){.key = key, .algorithms = STUN_INTEGRITY_SHA1});
     return;
   }
 

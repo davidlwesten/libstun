@@ -36,9 +36,9 @@ int main(void) {
                                          STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
                                          STUN_RETRANSMIT_DEFAULT_LAST_WAIT};
 
+  stun_integrity_t unsigned_send = {{0, NULL}, 0};
   if (stun_agent_request(agent, &transaction, STUN_METHOD_BINDING, retransmit,
-                         (stun_const_view_t){0, NULL},
-                         &body) != STUN_RESULT_OK) {
+                         unsigned_send, &body) != STUN_RESULT_OK) {
     return 1;
   }
 

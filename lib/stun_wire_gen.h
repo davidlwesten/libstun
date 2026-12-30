@@ -242,6 +242,15 @@ struct stun_wire_message_integrity {
 constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_MIN_SIZE = 20;
 constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_MAX_SIZE = 20;
 
+/* message MessageIntegritySha256 { hmac: u8[32]; } */
+struct stun_wire_message_integrity_sha256 {
+    uint8_t hmac[32];
+};
+
+/* Size limits of an encoded MessageIntegritySha256, in bytes. */
+constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_SHA256_MIN_SIZE = 32;
+constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_SHA256_MAX_SIZE = 32;
+
 /* Decode one Header. Views in *out borrow buf: keep buf alive and
  * unchanged while using them. */
 stun_wire_status stun_wire_header_decode(struct stun_wire_header *out,
@@ -402,6 +411,21 @@ stun_wire_status stun_wire_message_integrity_encode(
 /* Exact number of bytes stun_wire_message_integrity_encode will write, if it succeeds. */
 size_t stun_wire_message_integrity_encoded_size(
     const struct stun_wire_message_integrity *in);
+
+/* Decode one MessageIntegritySha256. Views in *out borrow buf: keep buf alive and
+ * unchanged while using them. */
+stun_wire_status stun_wire_message_integrity_sha256_decode(
+    struct stun_wire_message_integrity_sha256 *out, const uint8_t *buf,
+    size_t len);
+
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+stun_wire_status stun_wire_message_integrity_sha256_encode(
+    const struct stun_wire_message_integrity_sha256 *in, uint8_t *buf,
+    size_t cap, size_t *written);
+
+/* Exact number of bytes stun_wire_message_integrity_sha256_encode will write, if it succeeds. */
+size_t stun_wire_message_integrity_sha256_encoded_size(
+    const struct stun_wire_message_integrity_sha256 *in);
 
 /* Iterate a decoded Attribute[..]. Decode already validated it,
  * so next() only returns false at the end. */
