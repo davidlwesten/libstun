@@ -37,6 +37,7 @@ function(stun_add_library target)
       retransmit.c
       sha.c
       sha1.c
+      sha256.c
       transport.c
       stun_wire_gen.c)
 

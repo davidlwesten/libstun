@@ -6,6 +6,7 @@ void tearDown() {}
 extern void attribute_tests();
 extern void crc32_tests();
 extern void hmac_sha1_tests();
+extern void sha256_tests();
 extern void message_tests();
 extern void retransmit_tests();
 extern void transport_tests();
@@ -28,6 +29,7 @@ int main(int argc, char *argv[]) {
   attribute_tests();
   crc32_tests();
   hmac_sha1_tests();
+  sha256_tests();
   message_tests();
   retransmit_tests();
   transport_tests();

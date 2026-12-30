@@ -13,6 +13,7 @@ stun_add_test_executable(unit_tests
   message.c
   nonce.c
   retransmit.c
+  sha256.c
   transport.c)
 
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/lib)

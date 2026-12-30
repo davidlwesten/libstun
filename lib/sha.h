@@ -6,7 +6,8 @@
 #include <byo/stun/stun.h>
 
 static constexpr size_t STUN_SHA_BLOCK_SIZE = 64;
-static constexpr size_t STUN_SHA_MAX_SIZE = 32;
+static constexpr size_t STUN_SHA256_SIZE = 32;
+static constexpr size_t STUN_SHA_MAX_SIZE = STUN_SHA256_SIZE;
 /** @brief The largest hash state, in 32-bit words */
 static constexpr size_t STUN_SHA_MAX_WORDS = STUN_SHA_MAX_SIZE / 4;
 

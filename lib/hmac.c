@@ -47,8 +47,6 @@
 
 #include <assert.h>
 
-#include "sha.h"
-
 static void hmac(stun_sha_algorithm_t const *algorithm,
                  stun_const_view_t key,
                  size_t count,
@@ -98,4 +96,11 @@ void stun_hmac_sha1(stun_const_view_t key,
                     stun_const_view_t const pieces[count],
                     uint8_t out[static STUN_HMAC_SHA1_SIZE]) {
   hmac(&STUN_SHA1, key, count, pieces, out);
+}
+
+void stun_hmac_sha256(stun_const_view_t key,
+                      size_t count,
+                      stun_const_view_t const pieces[count],
+                      uint8_t out[static STUN_SHA256_SIZE]) {
+  hmac(&STUN_SHA256, key, count, pieces, out);
 }
