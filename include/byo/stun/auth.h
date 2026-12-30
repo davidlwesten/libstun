@@ -76,20 +76,23 @@ stun_auth_username(stun_attribute_iterator_t const *attributes,
 /**
  * @brief A short-term credential, one per username and password
  *
- * The application fills both members in and keeps the bytes they borrow
- * valid while the client is in use. An answer finds its client through
- * the transaction's ctx.
+ * The application fills all three members in and keeps the bytes they
+ * borrow valid while the client is in use. An answer finds its client
+ * through the transaction's ctx.
  */
 typedef struct stun_auth_short_term_client {
   /// The USERNAME to send
   stun_const_view_t username;
   /// The password to sign requests with, and check their answers with
   stun_const_view_t password;
+  /// The HMAC its requests are signed with, and their answers must be:
+  /// the one the server uses, which MESSAGE-INTEGRITY is for older ones
+  stun_integrity_algorithm_t algorithm;
 } stun_auth_short_term_client_t;
 
 /**
  * @brief Send a request carrying `client`'s USERNAME, signed with its
- *        password
+ *        password and algorithm
  *
  * USERNAME is written after the body's attributes, so the body must not
  * carry one of its own. The answer may not be used until
@@ -104,7 +107,8 @@ typedef struct stun_auth_short_term_client {
  *                            `transaction`
  *
  * @returns STUN_RESULT_OK, or
- *          - STUN_RESULT_INVALID: the password is empty
+ *          - STUN_RESULT_INVALID: the password is empty, or the algorithm
+ *            unknown; nothing is written or sent
  *          - as stun_message_builder_write and stun_agent_request otherwise
  */
 STUN_NODISCARD stun_result_t
@@ -119,7 +123,9 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
  * @brief Whether a response to a request `client` sent can be trusted
  *
  * Nothing taken from the response may be used until this says
- * STUN_AUTH_VERIFIED. An empty password never verifies. A response this
+ * STUN_AUTH_VERIFIED. An empty password never verifies, and neither does an
+ * answer signed with the other algorithm, signed with both, or with a
+ * truncated MESSAGE-INTEGRITY-SHA256. A response this
  * turns down ends the request; over an unreliable transport the
  * application may put it back in flight with stun_agent_resume, so that
  * one forged answer can't end a working request.
@@ -138,22 +144,30 @@ stun_auth_short_term_client_check(stun_auth_short_term_client_t const *client,
  * @brief How a request stands against `key`, which the application looked
  *        up for its username
  *
- * A request this verifies is answered like any other, with the same key:
- * stun_agent_success_response or stun_agent_error_response. Any other is
- * answered with stun_auth_short_term_server_reject.
+ * MESSAGE-INTEGRITY-SHA256 is checked when the request carries it, at its
+ * full size, else MESSAGE-INTEGRITY. A request this verifies is answered
+ * like any other, signed with `integrity`: stun_agent_success_response or
+ * stun_agent_error_response. Any other is answered with
+ * stun_auth_short_term_server_reject.
  *
- * @param[in] attributes The request's attributes, from its event, not
- *                       walked yet
- * @param[in] key        The looked-up key, empty when the username has none
+ * @param[in]  attributes The request's attributes, from its event, not
+ *                        walked yet
+ * @param[in]  key        The looked-up key, empty when the username has
+ *                        none
+ * @param[out] integrity  What to sign the answer with: `key` and the
+ *                        algorithm the request was checked with, set for
+ *                        STUN_AUTH_VERIFIED only
  *
- * @returns - STUN_AUTH_BAD_REQUEST: no USERNAME or no MESSAGE-INTEGRITY
- *          - STUN_AUTH_UNAUTHENTICATED: MESSAGE-INTEGRITY doesn't check
- *            with the key, an empty one checking nothing
+ * @returns - STUN_AUTH_BAD_REQUEST: no USERNAME, or neither integrity
+ *            attribute
+ *          - STUN_AUTH_UNAUTHENTICATED: the one checked doesn't check with
+ *            the key, an empty one checking nothing
  *          - STUN_AUTH_VERIFIED: it checks
  */
 STUN_NODISCARD stun_auth_verdict_t
 stun_auth_short_term_server_check(stun_attribute_iterator_t const *attributes,
-                                  stun_const_view_t key);
+                                  stun_const_view_t key,
+                                  stun_integrity_t *integrity);
 
 /**
  * @brief Answer a request the short-term check turned down, unsigned

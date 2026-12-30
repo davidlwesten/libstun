@@ -223,11 +223,12 @@ static void short_term_request(stun_event_t const *event,
     key = user->password;
   }
 
-  auto const verdict =
-      stun_auth_short_term_server_check(event->request.attributes, key);
+  // answered with the algorithm the request was checked with
+  stun_integrity_t integrity;
+  auto const verdict = stun_auth_short_term_server_check(
+      event->request.attributes, key, &integrity);
   if (verdict == STUN_AUTH_VERIFIED) {
-    answer(event, app, exchange,
-           (stun_integrity_t){.key = key, .algorithms = STUN_INTEGRITY_SHA1});
+    answer(event, app, exchange, integrity);
     return;
   }
 

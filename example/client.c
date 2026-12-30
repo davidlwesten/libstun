@@ -4,6 +4,7 @@
 //   stun-client 192.0.2.1:3478
 //   stun-client '[2001:db8::1]:3478'
 //   stun-client -u user -p password stun.example.org
+//   stun-client -u user -p password -s stun.example.org
 //   stun-client -u user -p password -l stun.example.org
 
 #include "common.h"
@@ -204,21 +205,26 @@ static void handle_event(stun_event_t const *event, app_t *app) {
 }
 
 // the options, false on an unknown one or when the user and password
-// don't come together, or -l comes without them
+// don't come together, or -s or -l comes without them, or both come
 static bool parse_options(int argc,
                           char *argv[],
                           credentials_t *credentials,
+                          bool *sha256,
                           bool *long_term) {
   *credentials = (credentials_t){};
+  *sha256 = false;
   *long_term = false;
   int opt;
-  while ((opt = getopt(argc, argv, "u:p:l")) != -1) {
+  while ((opt = getopt(argc, argv, "u:p:sl")) != -1) {
     switch (opt) {
     case 'u':
       credentials->user = optarg;
       break;
     case 'p':
       credentials->password = optarg;
+      break;
+    case 's':
+      *sha256 = true;
       break;
     case 'l':
       *long_term = true;
@@ -229,15 +235,19 @@ static bool parse_options(int argc,
   }
 
   return (credentials->user == nullptr) == (credentials->password == nullptr) &&
-         (!*long_term || credentials->password != nullptr);
+         (!(*sha256 || *long_term) || credentials->password != nullptr) &&
+         !(*sha256 && *long_term);
 }
 
 static void usage(char const *program) {
-  fprintf(stderr, "usage: %s [-u user -p password [-l]] <server>\n", program);
+  fprintf(stderr, "usage: %s [-u user -p password [-s | -l]] <server>\n",
+          program);
   fprintf(stderr, "       server is host[:port] or [host][:port], port 3478 by "
                   "default\n"
                   "       the password is used byte for byte, with no Unicode\n"
                   "       normalization; ASCII passwords need none\n"
+                  "       with -s, requests are signed with\n"
+                  "       MESSAGE-INTEGRITY-SHA256, else MESSAGE-INTEGRITY\n"
                   "       with -l, credentials are long-term: the first\n"
                   "       request goes out bare and the server's 401 says\n"
                   "       which realm to authenticate under\n");
@@ -287,12 +297,14 @@ plain_mode(app_t *app, stun_transaction_t *transaction, stun_view_t buffer) {
 
 static state_t short_term_mode(app_t *app,
                                credentials_t const *credentials,
+                               stun_integrity_algorithm_t algorithm,
                                stun_transaction_t *transaction,
                                stun_view_t buffer) {
   app->mode = SHORT_TERM;
   app->short_term = (stun_auth_short_term_client_t){
       .username = view_of(credentials->user),
       .password = view_of(credentials->password),
+      .algorithm = algorithm,
   };
 
   auto body = stun_transaction_init(transaction, buffer, app);
@@ -328,8 +340,9 @@ static state_t long_term_mode(app_t *app,
 
 int main(int argc, char *argv[]) {
   credentials_t credentials;
+  bool sha256;
   bool long_term;
-  if (!parse_options(argc, argv, &credentials, &long_term) ||
+  if (!parse_options(argc, argv, &credentials, &sha256, &long_term) ||
       argc - optind != 1) {
     usage(argv[0]);
     return EXIT_FAILURE;
@@ -374,7 +387,10 @@ int main(int argc, char *argv[]) {
   if (long_term) {
     state = long_term_mode(&app, &credentials, &transaction, buffer);
   } else if (credentials.password != nullptr) {
-    state = short_term_mode(&app, &credentials, &transaction, buffer);
+    state =
+        short_term_mode(&app, &credentials,
+                        sha256 ? STUN_INTEGRITY_SHA256 : STUN_INTEGRITY_SHA1,
+                        &transaction, buffer);
   } else {
     state = plain_mode(&app, &transaction, buffer);
   }

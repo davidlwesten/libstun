@@ -61,10 +61,17 @@ static stun_const_view_t const OTHER = {.size = 5,
                                         .data = (uint8_t const *)"other"};
 static stun_const_view_t const EMPTY = {.size = 0, .data = nullptr};
 
-static stun_auth_short_term_client_t const user_client = {.username = USER,
-                                                          .password = PASSWORD};
-static stun_auth_short_term_client_t const second_client = {.username = SECOND,
-                                                            .password = OTHER};
+// the algorithm the last short-term server check verified with
+static stun_integrity_t checked;
+
+static stun_auth_short_term_client_t const user_client = {
+    .username = USER,
+    .password = PASSWORD,
+    .algorithm = STUN_INTEGRITY_SHA1};
+static stun_auth_short_term_client_t const second_client = {
+    .username = SECOND,
+    .password = OTHER,
+    .algorithm = STUN_INTEGRITY_SHA1};
 
 // the application's own table: PASSWORD for "user", OTHER for "second",
 // none for anyone else
@@ -159,9 +166,10 @@ static void send_user_request() {
 
 // A request straight through the agent, as a peer that signs nothing, or
 // not everything, would send it
-static void send_plain(stun_const_view_t key,
-                       size_t count,
-                       stun_attribute_t const attributes[]) {
+static void send_signed(stun_const_view_t key,
+                        uint8_t algorithms,
+                        size_t count,
+                        stun_attribute_t const attributes[]) {
   init(&client_transaction, client_bytes, sizeof(client_bytes));
   auto const b1 = body(&client_transaction, count, attributes);
   TEST_ASSERT_EQUAL(
@@ -169,10 +177,15 @@ static void send_plain(stun_const_view_t key,
       stun_agent_request(
           client, &client_transaction, STUN_METHOD_BINDING, retransmit,
           (stun_integrity_t){.key = key,
-                             .algorithms =
-                                 key.size > 0 ? STUN_INTEGRITY_SHA1 : 0},
+                             .algorithms = key.size > 0 ? algorithms : 0},
           &b1));
   send_to_wire(client, &client_transaction, request_wire, &request_size);
+}
+
+static void send_plain(stun_const_view_t key,
+                       size_t count,
+                       stun_attribute_t const attributes[]) {
+  send_signed(key, STUN_INTEGRITY_SHA1, count, attributes);
 }
 
 static stun_event_t
@@ -203,14 +216,17 @@ static stun_const_view_t accept(stun_event_t request) {
   TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
 
   stun_const_view_t const key = key_for(name);
-  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, stun_auth_short_term_server_check(
-                                            request.request.attributes, key));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, key, &checked));
   return key;
 }
 
-// the server's success for `request`, signed with `key`, onto the wire
-static void answer_success(stun_message_t const *request,
-                           stun_const_view_t key) {
+// the server's success for `request`, signed with `key` and `algorithms`,
+// onto the wire
+static void answer_success_with(stun_message_t const *request,
+                                stun_const_view_t key,
+                                uint8_t algorithms) {
   init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
 
   stun_attribute_t const software = {
@@ -224,10 +240,14 @@ static void answer_success(stun_message_t const *request,
       stun_agent_success_response(
           server, &answer_transaction, request,
           (stun_integrity_t){.key = key,
-                             .algorithms =
-                                 key.size > 0 ? STUN_INTEGRITY_SHA1 : 0},
+                             .algorithms = key.size > 0 ? algorithms : 0},
           &b2));
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
+}
+
+static void answer_success(stun_message_t const *request,
+                           stun_const_view_t key) {
+  answer_success_with(request, key, STUN_INTEGRITY_SHA1);
 }
 
 // an error answer sent unsigned, as a server without the key, or an
@@ -248,30 +268,45 @@ static void answer_forged() {
   send_to_wire(server, &answer_transaction, answer_wire, &answer_size);
 }
 
-// the last answer on the wire, with a MESSAGE-INTEGRITY keyed with nothing
-// added: the agent refuses to sign with an empty key, so the wire gets this
-// by hand, after first dropping the answer's
-// FINGERPRINT, past which nothing parses
-static void answer_signed_with_nothing() {
+// a message on the wire with its FINGERPRINT, past which nothing parses,
+// dropped, and an integrity attribute of `type` keyed with `key` added by
+// hand, as the agent wouldn't sign it: with an empty key, keyed unlike the
+// one before it, or a truncated MESSAGE-INTEGRITY-SHA256 of `hmac_size`
+// bytes
+static void sign_by_hand(uint8_t wire[],
+                         size_t *wire_size,
+                         uint8_t type,
+                         stun_const_view_t key,
+                         size_t hmac_size) {
   // the FINGERPRINT is 8 bytes, 8 of length
-  size_t const length = ((size_t)answer_wire[2] << 8 | answer_wire[3]) - 8;
-  size_t const size = answer_size - 8;
+  size_t const length = ((size_t)wire[2] << 8 | wire[3]) - 8;
+  size_t const size = *wire_size - 8;
+  stun_const_view_t const covered = {.size = size, .data = wire};
 
-  uint8_t hmac[STUN_HMAC_SHA1_SIZE];
-  stun_integrity_hmac((stun_const_view_t){.size = size, .data = answer_wire},
-                      EMPTY, hmac);
+  uint8_t hmac[STUN_HMAC_SHA256_SIZE];
+  if (type == 0x08) {
+    stun_integrity_hmac(covered, key, hmac);
+  } else {
+    stun_integrity_hmac_sha256(covered, key, hmac_size, hmac);
+  }
 
-  // the length counts the MESSAGE-INTEGRITY, as it did for the HMAC
-  answer_wire[2] = (uint8_t)((length + 24) >> 8);
-  answer_wire[3] = (uint8_t)(length + 24);
+  // the length counts the attribute, as it did for the HMAC
+  wire[2] = (uint8_t)((length + 4 + hmac_size) >> 8);
+  wire[3] = (uint8_t)(length + 4 + hmac_size);
 
-  uint8_t *const attribute = answer_wire + size;
+  uint8_t *const attribute = wire + size;
   attribute[0] = 0x00;
-  attribute[1] = 0x08; // MESSAGE-INTEGRITY on the wire
+  attribute[1] = type;
   attribute[2] = 0x00;
-  attribute[3] = (uint8_t)STUN_HMAC_SHA1_SIZE;
-  memcpy(attribute + 4, hmac, STUN_HMAC_SHA1_SIZE);
-  answer_size = size + 24;
+  attribute[3] = (uint8_t)hmac_size;
+  memcpy(attribute + 4, hmac, hmac_size);
+  *wire_size = size + 4 + hmac_size;
+}
+
+// the last answer on the wire, with a MESSAGE-INTEGRITY keyed with nothing
+// added: the agent refuses to sign with an empty key
+static void answer_signed_with_nothing() {
+  sign_by_hand(answer_wire, &answer_size, 0x08, EMPTY, STUN_HMAC_SHA1_SIZE);
 }
 
 static stun_attribute_t next_attribute(stun_attribute_iterator_t *walk) {
@@ -310,8 +345,10 @@ static void test_signed_request_verified() {
   TEST_ASSERT_EQUAL_MEMORY(USER.data, name.data, USER.size);
 
   stun_const_view_t const key = key_for(name);
-  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, stun_auth_short_term_server_check(
-                                            request.request.attributes, key));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, key, &checked));
+  TEST_ASSERT_EQUAL(STUN_INTEGRITY_SHA1, checked.algorithms);
 
   // the checks walked copies, so the application's walk still starts at
   // its own attribute, before the USERNAME the filter added
@@ -374,7 +411,9 @@ static void test_client_empty_password_refused() {
   init(&client_transaction, client_bytes, sizeof(client_bytes));
 
   stun_auth_short_term_client_t const empty = {.username = USER,
-                                               .password = EMPTY};
+                                               .password = EMPTY,
+                                               .algorithm =
+                                                   STUN_INTEGRITY_SHA1};
   auto b11 = body(&client_transaction, 0, nullptr);
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_auth_short_term_client_request(
@@ -415,7 +454,9 @@ static void test_empty_password_never_verifies() {
   TEST_ASSERT_TRUE(stun_integrity_check(&forged, EMPTY));
 
   stun_auth_short_term_client_t const empty = {.username = USER,
-                                               .password = EMPTY};
+                                               .password = EMPTY,
+                                               .algorithm =
+                                                   STUN_INTEGRITY_SHA1};
   TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&empty, response));
 
   end();
@@ -500,9 +541,9 @@ static void test_request_without_username() {
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
   TEST_ASSERT_FALSE(stun_auth_username(request.request.attributes, &name));
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_BAD_REQUEST,
-      stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
+  TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, PASSWORD, &checked));
 
   end();
 }
@@ -519,9 +560,9 @@ static void test_request_without_integrity() {
   auto const request = server_receive_request(request_size, request_wire);
   stun_const_view_t name;
   TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_BAD_REQUEST,
-      stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
+  TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, PASSWORD, &checked));
 
   end();
 }
@@ -549,9 +590,9 @@ static void test_first_username_counts() {
   stun_const_view_t name;
   TEST_ASSERT_TRUE(stun_auth_username(request.request.attributes, &name));
   TEST_ASSERT_EQUAL_MEMORY(SECOND.data, name.data, SECOND.size);
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_VERIFIED,
-      stun_auth_short_term_server_check(request.request.attributes, PASSWORD));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, PASSWORD, &checked));
 
   answer_success(&request.request.message, PASSWORD);
   client_receive();
@@ -560,7 +601,9 @@ static void test_first_username_counts() {
   // signature is real under "user"'s password, which is not what
   // "second" is keyed with, so the first USERNAME's key turns it down
   stun_auth_short_term_client_t const misleading = {.username = USER,
-                                                    .password = PASSWORD};
+                                                    .password = PASSWORD,
+                                                    .algorithm =
+                                                        STUN_INTEGRITY_SHA1};
   init(&client_transaction, client_bytes, sizeof(client_bytes));
   auto b13 = body(&client_transaction, 1, &another);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
@@ -574,7 +617,7 @@ static void test_first_username_counts() {
   TEST_ASSERT_EQUAL_MEMORY(SECOND.data, name.data, SECOND.size);
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
                     stun_auth_short_term_server_check(later.request.attributes,
-                                                      key_for(name)));
+                                                      key_for(name), &checked));
 
   end();
 }
@@ -590,13 +633,13 @@ static void test_request_check_keys() {
 
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
                     stun_auth_short_term_server_check(
-                        request.request.attributes, key_for(name)));
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_short_term_server_check(request.request.attributes, OTHER));
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_UNAUTHENTICATED,
-      stun_auth_short_term_server_check(request.request.attributes, EMPTY));
+                        request.request.attributes, key_for(name), &checked));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, OTHER, &checked));
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, EMPTY, &checked));
 
   end();
 }
@@ -638,8 +681,8 @@ static void test_reject_unauthenticated() {
   send_user_request();
 
   auto const request = server_receive_request(request_size, request_wire);
-  auto const verdict =
-      stun_auth_short_term_server_check(request.request.attributes, OTHER);
+  auto const verdict = stun_auth_short_term_server_check(
+      request.request.attributes, OTHER, &checked);
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED, verdict);
 
   auto refused = init(&answer_transaction, answer_bytes, sizeof(answer_bytes));
@@ -725,9 +768,9 @@ static void test_client_and_server_one_agent() {
   stun_const_view_t name;
   TEST_ASSERT_TRUE(stun_auth_username(incoming.request.attributes, &name));
   stun_const_view_t const peer_key = key_for(name);
-  TEST_ASSERT_EQUAL(
-      STUN_AUTH_VERIFIED,
-      stun_auth_short_term_server_check(incoming.request.attributes, peer_key));
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_short_term_server_check(
+                        incoming.request.attributes, peer_key, &checked));
   stun_message_t const peer_request = incoming.request.message;
 
   auto const ours = server_receive_request(request_size, request_wire);
@@ -813,6 +856,154 @@ static void test_client_request_limits() {
 // an iterator walked to the end has nothing left to collect, and what
 // the message carries on its own says nothing about what the checks
 // were given to read
+static stun_auth_short_term_client_t const sha256_client = {
+    .username = USER,
+    .password = PASSWORD,
+    .algorithm = STUN_INTEGRITY_SHA256};
+
+static void send_sha256_request() {
+  send_request(&sha256_client, &client_transaction, client_bytes,
+               sizeof(client_bytes), request_wire, &request_size);
+}
+
+static void test_sha256_request_verified() {
+  begin();
+
+  send_sha256_request();
+
+  auto const request = server_receive_request(request_size, request_wire);
+  TEST_ASSERT_TRUE(stun_message_has(&request.request.message,
+                                    STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256));
+  TEST_ASSERT_FALSE(stun_message_has(&request.request.message,
+                                     STUN_ATTRIBUTE_MESSAGE_INTEGRITY));
+  auto const key = accept(request);
+  TEST_ASSERT_EQUAL(STUN_INTEGRITY_SHA256, checked.algorithms);
+  TEST_ASSERT_EQUAL_size_t(key.size, checked.key.size);
+  TEST_ASSERT_EQUAL_PTR(key.data, checked.key.data);
+
+  answer_success_with(&request.request.message, key, checked.algorithms);
+
+  auto const response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED, verdict(&sha256_client, response));
+
+  end();
+}
+
+static void test_answer_in_other_algorithm_not_verified() {
+  begin();
+
+  // a SHA-256 request answered with MESSAGE-INTEGRITY, under the right key
+  send_sha256_request();
+  auto request = server_receive_request(request_size, request_wire);
+  auto key = accept(request);
+  answer_success_with(&request.request.message, key, STUN_INTEGRITY_SHA1);
+  auto response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&sha256_client, response));
+
+  // and a SHA-1 request answered with MESSAGE-INTEGRITY-SHA256
+  send_user_request();
+  request = server_receive_request(request_size, request_wire);
+  key = accept(request);
+  answer_success_with(&request.request.message, key, STUN_INTEGRITY_SHA256);
+  response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&user_client, response));
+
+  end();
+}
+
+static void test_answer_signed_with_both_not_verified() {
+  begin();
+
+  // MESSAGE-INTEGRITY and MESSAGE-INTEGRITY-SHA256, both keyed right
+  send_user_request();
+  auto const request = server_receive_request(request_size, request_wire);
+  auto const key = accept(request);
+  answer_success_with(&request.request.message, key,
+                      STUN_INTEGRITY_SHA1 | STUN_INTEGRITY_SHA256);
+
+  auto const response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&user_client, response));
+
+  end();
+}
+
+static void test_server_checks_sha256_of_both() {
+  begin();
+
+  // a MESSAGE-INTEGRITY keyed right, then a MESSAGE-INTEGRITY-SHA256 keyed
+  // wrong: the SHA-256 one decides
+  send_user_request();
+  sign_by_hand(request_wire, &request_size, 0x1C, OTHER, STUN_HMAC_SHA256_SIZE);
+  auto request = server_receive_request(request_size, request_wire);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, PASSWORD, &checked));
+
+  // both keyed right
+  stun_attribute_t const username = {.type = STUN_ATTRIBUTE_USERNAME,
+                                     .username = USER};
+  send_signed(PASSWORD, STUN_INTEGRITY_SHA1 | STUN_INTEGRITY_SHA256, 1,
+              &username);
+  request = server_receive_request(request_size, request_wire);
+  checked.algorithms = STUN_INTEGRITY_SHA1;
+  TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, PASSWORD, &checked));
+  TEST_ASSERT_EQUAL(STUN_INTEGRITY_SHA256, checked.algorithms);
+
+  end();
+}
+
+static void test_truncated_sha256_refused() {
+  begin();
+
+  // a request signed by hand with a 16-byte MESSAGE-INTEGRITY-SHA256
+  stun_attribute_t const username = {.type = STUN_ATTRIBUTE_USERNAME,
+                                     .username = USER};
+  send_plain(EMPTY, 1, &username);
+  sign_by_hand(request_wire, &request_size, 0x1C, PASSWORD,
+               STUN_HMAC_SHA256_MIN_SIZE);
+  auto const request = server_receive_request(request_size, request_wire);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
+                    stun_auth_short_term_server_check(
+                        request.request.attributes, PASSWORD, &checked));
+
+  // and an answer so signed
+  send_sha256_request();
+  auto const second = server_receive_request(request_size, request_wire);
+  accept(second);
+  answer_forged();
+  sign_by_hand(answer_wire, &answer_size, 0x1C, PASSWORD,
+               STUN_HMAC_SHA256_MIN_SIZE);
+  auto const response = client_receive();
+  TEST_ASSERT_EQUAL(STUN_EVENT_RESPONSE, response.type);
+  TEST_ASSERT_EQUAL(STUN_AUTH_UNVERIFIED, verdict(&sha256_client, response));
+
+  end();
+}
+
+static void test_client_unknown_algorithm_refused() {
+  begin();
+
+  init(&client_transaction, client_bytes, sizeof(client_bytes));
+  stun_auth_short_term_client_t const none = {.username = USER,
+                                              .password = PASSWORD};
+  auto b = body(&client_transaction, 0, nullptr);
+  size_t const before = b.size;
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_INVALID,
+      stun_auth_short_term_client_request(&none, client, &client_transaction,
+                                          STUN_METHOD_BINDING, retransmit, &b));
+  // nothing went into the body
+  TEST_ASSERT_EQUAL_size_t(before, b.size);
+
+  end();
+}
+
 static void test_walked_request_checks_nothing() {
   begin();
 
@@ -825,8 +1016,8 @@ static void test_walked_request_checks_nothing() {
 
   stun_const_view_t name;
   TEST_ASSERT_FALSE(stun_auth_username(&walked, &name));
-  TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST,
-                    stun_auth_short_term_server_check(&walked, PASSWORD));
+  TEST_ASSERT_EQUAL(STUN_AUTH_BAD_REQUEST, stun_auth_short_term_server_check(
+                                               &walked, PASSWORD, &checked));
 
   end();
 }
@@ -873,6 +1064,12 @@ void auth_filter_tests() {
   RUN_TEST(test_reject_carries_callers_attribute);
   RUN_TEST(test_client_and_server_one_agent);
   RUN_TEST(test_client_request_limits);
+  RUN_TEST(test_sha256_request_verified);
+  RUN_TEST(test_answer_in_other_algorithm_not_verified);
+  RUN_TEST(test_answer_signed_with_both_not_verified);
+  RUN_TEST(test_server_checks_sha256_of_both);
+  RUN_TEST(test_truncated_sha256_refused);
+  RUN_TEST(test_client_unknown_algorithm_refused);
   RUN_TEST(test_walked_request_checks_nothing);
   RUN_TEST(test_walked_response_checks_nothing);
 }

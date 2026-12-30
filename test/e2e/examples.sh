@@ -93,6 +93,18 @@ case $output in
 *) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
 esac
 
+# signed with MESSAGE-INTEGRITY-SHA256, the server answers in kind
+output=$("$CLIENT" -u user -p secret -s "127.0.0.1:$port") || fail "stun-client with SHA-256 failed"
+case $output in
+"127.0.0.1:"*) ;;
+*) fail "stun-client -s printed '$output', expected the server to see us at 127.0.0.1" ;;
+esac
+
+if "$CLIENT" -u user -p wrong -s "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-client with SHA-256 and a wrong password succeeded"
+fi
+grep -q "credential check" "$err" || fail "stun-client -s with a wrong password didn't mention the credential check: $(cat "$err")"
+
 # a wrong password can't check the answer: the server's unsigned 401
 # fails the request, and the client says the credential check did it
 if "$CLIENT" -u user -p wrong "127.0.0.1:$port" > /dev/null 2> "$err"; then

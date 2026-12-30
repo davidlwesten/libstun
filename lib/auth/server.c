@@ -26,20 +26,42 @@ bool stun_auth_username(stun_attribute_iterator_t const *attributes,
 
 stun_auth_verdict_t
 stun_auth_short_term_server_check(stun_attribute_iterator_t const *attributes,
-                                  stun_const_view_t key) {
+                                  stun_const_view_t key,
+                                  stun_integrity_t *integrity) {
   assert(attributes);
+  assert(integrity);
 
   stun_auth_found_t const found = stun_auth_collect(attributes);
 
-  if (!found.has_username || !found.has_integrity) {
+  if (!found.has_username ||
+      (!found.has_integrity && !found.has_integrity_sha256)) {
     return STUN_AUTH_BAD_REQUEST;
   }
 
-  // an empty key signs nothing, and no MESSAGE-INTEGRITY checks with it
-  if (key.size == 0 || !stun_integrity_check(&found.integrity, key)) {
+  // an empty key signs nothing, and no HMAC checks with it
+  if (key.size == 0) {
     return STUN_AUTH_UNAUTHENTICATED;
   }
 
+  // the stronger one when there are both, as RFC 8489 says, and a truncated
+  // one is a usage's to allow, never ours
+  if (found.has_integrity_sha256) {
+    if (found.integrity_sha256.hmac.size != STUN_HMAC_SHA256_SIZE ||
+        !stun_integrity_sha256_check(&found.integrity_sha256, key)) {
+      return STUN_AUTH_UNAUTHENTICATED;
+    }
+
+    *integrity =
+        (stun_integrity_t){.key = key, .algorithms = STUN_INTEGRITY_SHA256};
+    return STUN_AUTH_VERIFIED;
+  }
+
+  if (!stun_integrity_check(&found.integrity, key)) {
+    return STUN_AUTH_UNAUTHENTICATED;
+  }
+
+  *integrity =
+      (stun_integrity_t){.key = key, .algorithms = STUN_INTEGRITY_SHA1};
   return STUN_AUTH_VERIFIED;
 }
 

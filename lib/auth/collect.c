@@ -31,6 +31,9 @@ stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator) {
     } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY) {
       found.integrity = next.value.message_integrity;
       found.has_integrity = true;
+    } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256) {
+      found.integrity_sha256 = next.value.message_integrity_sha256;
+      found.has_integrity_sha256 = true;
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       if (found.error_code == 0) {
         found.error_code = next.value.error_code;
@@ -39,4 +42,14 @@ stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator) {
   }
 
   return found;
+}
+
+bool stun_auth_is_algorithm(stun_integrity_algorithm_t algorithm) {
+  switch (algorithm) {
+  case STUN_INTEGRITY_SHA1:
+  case STUN_INTEGRITY_SHA256:
+    return true;
+  }
+
+  return false;
 }

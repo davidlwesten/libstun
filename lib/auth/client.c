@@ -18,9 +18,10 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
   assert(transaction);
   assert(body);
 
-  if (client->password.size == 0) {
-    // an empty key is "don't sign" to the builder, and nothing could check
-    // the request later
+  // the agent would refuse to sign too, but only after USERNAME went into
+  // the body
+  if (client->password.size == 0 ||
+      !stun_auth_is_algorithm(client->algorithm)) {
     return STUN_RESULT_INVALID;
   }
 
@@ -37,7 +38,7 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
   }
 
   stun_integrity_t const integrity = {.key = client->password,
-                                      .algorithms = STUN_INTEGRITY_SHA1};
+                                      .algorithms = (uint8_t)client->algorithm};
   return stun_agent_request(agent, transaction, method, retransmit, integrity,
                             body);
 }
@@ -56,12 +57,23 @@ stun_auth_short_term_client_check(stun_auth_short_term_client_t const *client,
 
   stun_auth_found_t const found = stun_auth_collect(attributes);
 
-  if (!found.has_integrity ||
-      !stun_integrity_check(&found.integrity, client->password)) {
-    return STUN_AUTH_UNVERIFIED;
+  // the answer is signed as the request was, and only so: RFC 8489's
+  // server answers with the one it checked
+  bool verified = false;
+  switch (client->algorithm) {
+  case STUN_INTEGRITY_SHA1:
+    verified = found.has_integrity && !found.has_integrity_sha256 &&
+               stun_integrity_check(&found.integrity, client->password);
+    break;
+  case STUN_INTEGRITY_SHA256:
+    verified =
+        found.has_integrity_sha256 && !found.has_integrity &&
+        found.integrity_sha256.hmac.size == STUN_HMAC_SHA256_SIZE &&
+        stun_integrity_sha256_check(&found.integrity_sha256, client->password);
+    break;
   }
 
-  return STUN_AUTH_VERIFIED;
+  return verified ? STUN_AUTH_VERIFIED : STUN_AUTH_UNVERIFIED;
 }
 
 // what the request in the transaction's buffer carried; nothing, when
