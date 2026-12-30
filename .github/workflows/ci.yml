@@ -33,3 +33,13 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      # libstun the way a parent project would build it, against the checkout
+      - name: Configure consumer
+        run: cmake -S test/consumer -B build/consumer -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DFETCHCONTENT_SOURCE_DIR_STUN=${{ github.workspace }}
+
+      - name: Build consumer
+        run: cmake --build build/consumer --parallel
+
+      - name: Run consumer
+        run: ./build/consumer/stun-consumer
