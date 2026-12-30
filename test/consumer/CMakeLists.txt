@@ -24,8 +24,8 @@ FetchContent_Declare(stun
 FetchContent_MakeAvailable(stun)
 
 # None of libstun's test or example targets may exist in a parent's build
-foreach(target stun_sanitized stun_sanitizers stun_header_c11 unit_tests
-               sim_tests stun-client stun-server stun-nat)
+foreach(target stun_sanitized stun_sanitizers unit_tests sim_tests
+               stun-client stun-server stun-nat)
   if(TARGET ${target})
     message(FATAL_ERROR "libstun defined ${target} as a subproject")
   endif()

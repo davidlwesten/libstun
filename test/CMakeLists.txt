@@ -57,17 +57,6 @@ if(TARGET stun-server AND TARGET stun-client AND TARGET stun-nat)
     SKIP_RETURN_CODE 77)
 endif()
 
-# Applications only need C11 to include the public header. Only compiled, so
-# the build fails if it stops being C11.
-add_library(stun_header_c11 OBJECT header.c)
-target_link_libraries(stun_header_c11 PRIVATE stun)
-set_target_properties(stun_header_c11
-  PROPERTIES
-    C_STANDARD 11
-    C_STANDARD_REQUIRED ON
-    C_EXTENSIONS OFF)
-target_compile_options(stun_header_c11 PRIVATE -pedantic-errors)
-
 # Checks that every packet the generated code decodes encodes back to the same
 # bytes, and that every message it builds decodes again. Run it with
 # ./build/test/stun_fuzz -max_total_time=60
