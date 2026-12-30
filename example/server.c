@@ -241,33 +241,38 @@ static void short_term_request(stun_event_t const *event,
   }
 }
 
+// the one user's key under `algorithm`
+static bool lookup_key(void *ctx,
+                       stun_const_view_t username,
+                       stun_password_algorithm_t algorithm,
+                       uint8_t key[STUN_LONG_TERM_KEY_SHA256_SIZE],
+                       size_t *size) {
+  long_term_t const *const long_term = (long_term_t const *)ctx;
+  if (!is_user(&long_term->user, username)) {
+    return false;
+  }
+
+  // an empty password derives no key, and so checks nothing
+  return stun_long_term_key(algorithm, username, long_term->server.realm,
+                            long_term->user.password, key,
+                            size) == STUN_RESULT_OK;
+}
+
 static void long_term_request(stun_event_t const *event,
                               app_t *app,
                               exchange_t *exchange,
                               void *ctx) {
-  long_term_t const *const long_term = (long_term_t const *)ctx;
-  stun_const_view_t username = {};
-  uint8_t derived_key[STUN_LONG_TERM_KEY_SHA256_SIZE];
-  stun_const_view_t key = {};
-  if (stun_auth_username(event->request.attributes, &username) &&
-      is_user(&long_term->user, username)) {
-    // an empty password derives no key, and an empty key checks nothing
-    size_t size;
-    auto const derived = stun_long_term_key(
-        STUN_PASSWORD_ALGORITHM_MD5, username, long_term->server.realm,
-        long_term->user.password, derived_key, &size);
-    if (derived == STUN_RESULT_OK) {
-      key = (stun_const_view_t){.size = size, .data = derived_key};
-    }
-  }
-
+  long_term_t *const long_term = (long_term_t *)ctx;
   stun_time_ms_t const current = now();
+  uint8_t key[STUN_LONG_TERM_KEY_SHA256_SIZE];
+  stun_integrity_t integrity;
   auto const verdict = stun_auth_long_term_server_check(
-      &long_term->server, event->request.attributes, key, current);
+      &long_term->server, event->request.attributes,
+      (stun_auth_key_lookup_t){.fn = lookup_key, .ctx = long_term}, current,
+      key, &integrity);
 
   if (verdict == STUN_AUTH_VERIFIED) {
-    answer(event, app, exchange,
-           (stun_integrity_t){.key = key, .algorithms = STUN_INTEGRITY_SHA1});
+    answer(event, app, exchange, integrity);
     return;
   }
 

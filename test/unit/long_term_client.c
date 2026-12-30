@@ -100,6 +100,44 @@ static bool fill(void * /*ctx*/, size_t size, uint8_t data[]) {
 
 static stun_rng_t const RNG = {.fill = fill};
 
+// what a legacy server offers
+static stun_const_view_t const NO_ALGORITHMS = {};
+
+// what the last verified check said to sign the answer with
+static stun_integrity_t checked;
+static uint8_t checked_key[STUN_LONG_TERM_KEY_SHA256_SIZE];
+
+// the key a check's lookup finds, none when empty, and what it was asked
+static struct {
+  stun_const_view_t key;
+  size_t calls;
+  stun_const_view_t username;
+  stun_password_algorithm_t algorithm;
+} looked;
+
+static bool lookup(void * /*ctx*/,
+                   stun_const_view_t username,
+                   stun_password_algorithm_t algorithm,
+                   uint8_t key[STUN_LONG_TERM_KEY_SHA256_SIZE],
+                   size_t *size) {
+  ++looked.calls;
+  looked.username = username;
+  looked.algorithm = algorithm;
+  if (looked.key.size == 0) {
+    return false;
+  }
+
+  memcpy(key, looked.key.data, looked.key.size);
+  *size = looked.key.size;
+  return true;
+}
+
+// a lookup that finds `key`
+static stun_auth_key_lookup_t giving(stun_const_view_t key) {
+  looked = (typeof(looked)){.key = key};
+  return (stun_auth_key_lookup_t){.fn = lookup};
+}
+
 static stun_retransmit_config_t retransmit;
 
 static void begin() {
@@ -185,8 +223,8 @@ static stun_const_view_t make_nonce(uint8_t bytes[STUN_AUTH_NONCE_SIZE],
                                     stun_const_view_t secret,
                                     stun_time_ms_t expiry) {
   stun_view_t out = {.size = STUN_AUTH_NONCE_SIZE, .data = bytes};
-  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_nonce_make(secret, expiry, RNG, out));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK, stun_auth_nonce_make(secret, NO_ALGORITHMS,
+                                                         expiry, RNG, out));
   return (stun_const_view_t){.size = STUN_AUTH_NONCE_SIZE, .data = bytes};
 }
 
@@ -309,7 +347,8 @@ static void test_long_term_handshake() {
   TEST_ASSERT_EQUAL(STUN_AUTH_VERIFIED,
                     stun_auth_long_term_server_check(
                         &LONG_TERM, signed_request.request.attributes,
-                        key_for(USER, REALM, PASSWORD), NOW));
+                        giving(key_for(USER, REALM, PASSWORD)), NOW,
+                        checked_key, &checked));
 
   server_succeed();
 
@@ -632,7 +671,8 @@ static void test_long_term_wrong_password() {
   TEST_ASSERT_EQUAL(STUN_AUTH_UNAUTHENTICATED,
                     stun_auth_long_term_server_check(
                         &LONG_TERM, refused_request.request.attributes,
-                        key_for(USER, REALM, PASSWORD), NOW));
+                        giving(key_for(USER, REALM, PASSWORD)), NOW,
+                        checked_key, &checked));
   server_reject(STUN_AUTH_UNAUTHENTICATED);
 
   auto const refused = client_receive();

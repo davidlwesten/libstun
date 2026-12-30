@@ -34,6 +34,16 @@ stun_auth_found_t stun_auth_collect(stun_attribute_iterator_t const *iterator) {
     } else if (next.value.type == STUN_ATTRIBUTE_MESSAGE_INTEGRITY_SHA256) {
       found.integrity_sha256 = next.value.message_integrity_sha256;
       found.has_integrity_sha256 = true;
+    } else if (next.value.type == STUN_ATTRIBUTE_PASSWORD_ALGORITHMS) {
+      if (!found.has_password_algorithms) {
+        found.password_algorithms = next.value.password_algorithms;
+        found.has_password_algorithms = true;
+      }
+    } else if (next.value.type == STUN_ATTRIBUTE_PASSWORD_ALGORITHM) {
+      if (!found.has_password_algorithm) {
+        found.password_algorithm = next.value.password_algorithm;
+        found.has_password_algorithm = true;
+      }
     } else if (next.value.type == STUN_ATTRIBUTE_ERROR_CODE) {
       if (found.error_code == 0) {
         found.error_code = next.value.error_code;
@@ -52,4 +62,20 @@ bool stun_auth_is_algorithm(stun_integrity_algorithm_t algorithm) {
   }
 
   return false;
+}
+
+bool stun_auth_integrity_checks(stun_auth_found_t const *found,
+                                stun_const_view_t key) {
+  if (key.size == 0) {
+    return false;
+  }
+
+  // the stronger one when there are both, as RFC 8489 says, and a truncated
+  // one is a usage's to allow, never ours
+  if (found->has_integrity_sha256) {
+    return found->integrity_sha256.hmac.size == STUN_HMAC_SHA256_SIZE &&
+           stun_integrity_sha256_check(&found->integrity_sha256, key);
+  }
+
+  return found->has_integrity && stun_integrity_check(&found->integrity, key);
 }

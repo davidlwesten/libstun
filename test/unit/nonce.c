@@ -40,6 +40,9 @@ static bool no_fill(void * /*ctx*/, size_t /*size*/, uint8_t /*data*/[]) {
 
 static stun_rng_t const RNG = {.fill = fill};
 
+// what a legacy server offers
+static stun_const_view_t const NO_ALGORITHMS = {};
+
 static stun_view_t out_to(uint8_t bytes[], size_t size) {
   return (stun_view_t){.size = size, .data = bytes};
 }
@@ -52,7 +55,7 @@ static stun_const_view_t as_const(uint8_t const bytes[], size_t size) {
 static void
 make_into(uint8_t bytes[], stun_const_view_t secret, stun_time_ms_t expiry) {
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
-                    stun_auth_nonce_make(secret, expiry, RNG,
+                    stun_auth_nonce_make(secret, NO_ALGORITHMS, expiry, RNG,
                                          out_to(bytes, STUN_AUTH_NONCE_SIZE)));
 }
 
@@ -61,12 +64,17 @@ static void test_nonce_made_then_checked() {
   make_into(bytes, SECRET, EXPIRY);
 
   stun_const_view_t const nonce = as_const(bytes, sizeof(bytes));
-  TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, NOW));
-  TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, EXPIRY - 1));
+  TEST_ASSERT_TRUE(
+      stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME, NOW));
+  TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME,
+                                         EXPIRY - 1));
 
-  // the whole thing is lowercase hex, the expiry and salt's 32 characters
-  // and the HMAC's 40
-  for (size_t i = 0; i < sizeof(bytes); ++i) {
+  // a legacy server's cookie, no features set, then lowercase hex: the
+  // expiry and salt's 32 characters and the HMAC's 40
+  TEST_ASSERT_EQUAL_CHAR_ARRAY("obMatJos2AAAA", bytes,
+                               STUN_AUTH_NONCE_COOKIE_SIZE);
+  TEST_ASSERT_EQUAL_UINT32(0, stun_auth_nonce_features(nonce));
+  for (size_t i = STUN_AUTH_NONCE_COOKIE_SIZE; i < sizeof(bytes); ++i) {
     uint8_t const c = bytes[i];
     char where[64];
     snprintf(where, sizeof(where), "character %zu isn't lowercase hex", i);
@@ -80,8 +88,10 @@ static void test_nonce_expired() {
   make_into(bytes, SECRET, EXPIRY);
 
   stun_const_view_t const nonce = as_const(bytes, sizeof(bytes));
-  TEST_ASSERT_FALSE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, EXPIRY));
-  TEST_ASSERT_FALSE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, EXPIRY + 1));
+  TEST_ASSERT_FALSE(
+      stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME, EXPIRY));
+  TEST_ASSERT_FALSE(stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce,
+                                          LIFETIME, EXPIRY + 1));
 }
 
 static void test_nonce_one_character_changed() {
@@ -98,7 +108,8 @@ static void test_nonce_one_character_changed() {
     char where[64];
     snprintf(where, sizeof(where), "character %zu changed still checked", i);
     TEST_ASSERT_FALSE_MESSAGE(
-        stun_auth_nonce_check(SECRET, nonce, LIFETIME, NOW), where);
+        stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME, NOW),
+        where);
   }
 }
 
@@ -112,13 +123,13 @@ static void test_nonce_not_lowercase_hex() {
   memcpy(lower, bytes, sizeof(lower));
   lower[0] = 'z';
   TEST_ASSERT_FALSE(stun_auth_nonce_check(
-      SECRET, as_const(lower, sizeof(lower)), LIFETIME, NOW));
+      SECRET, NO_ALGORITHMS, as_const(lower, sizeof(lower)), LIFETIME, NOW));
 
   uint8_t upper[STUN_AUTH_NONCE_SIZE];
   memcpy(upper, bytes, sizeof(upper));
   upper[0] = 'A';
   TEST_ASSERT_FALSE(stun_auth_nonce_check(
-      SECRET, as_const(upper, sizeof(upper)), LIFETIME, NOW));
+      SECRET, NO_ALGORITHMS, as_const(upper, sizeof(upper)), LIFETIME, NOW));
 }
 
 static void test_nonce_wrong_length() {
@@ -126,11 +137,12 @@ static void test_nonce_wrong_length() {
   make_into(bytes, SECRET, EXPIRY);
 
   TEST_ASSERT_FALSE(stun_auth_nonce_check(
-      SECRET, as_const(bytes, STUN_AUTH_NONCE_SIZE - 1), LIFETIME, NOW));
+      SECRET, NO_ALGORITHMS, as_const(bytes, STUN_AUTH_NONCE_SIZE - 1),
+      LIFETIME, NOW));
   TEST_ASSERT_FALSE(stun_auth_nonce_check(
-      SECRET, as_const(bytes, sizeof(bytes)), LIFETIME, NOW));
-  TEST_ASSERT_FALSE(
-      stun_auth_nonce_check(SECRET, as_const(bytes, 0), LIFETIME, NOW));
+      SECRET, NO_ALGORITHMS, as_const(bytes, sizeof(bytes)), LIFETIME, NOW));
+  TEST_ASSERT_FALSE(stun_auth_nonce_check(SECRET, NO_ALGORITHMS,
+                                          as_const(bytes, 0), LIFETIME, NOW));
 }
 
 static void test_nonce_another_secret() {
@@ -138,16 +150,17 @@ static void test_nonce_another_secret() {
   make_into(bytes, SECRET, EXPIRY);
 
   stun_const_view_t const nonce = as_const(bytes, sizeof(bytes));
-  TEST_ASSERT_FALSE(stun_auth_nonce_check(ANOTHER, nonce, LIFETIME, NOW));
+  TEST_ASSERT_FALSE(
+      stun_auth_nonce_check(ANOTHER, NO_ALGORITHMS, nonce, LIFETIME, NOW));
 
   uint8_t other[STUN_AUTH_NONCE_SIZE];
   make_into(other, ANOTHER, EXPIRY);
 
   stun_const_view_t const made_with_other = as_const(other, sizeof(other));
-  TEST_ASSERT_FALSE(
-      stun_auth_nonce_check(SECRET, made_with_other, LIFETIME, NOW));
-  TEST_ASSERT_TRUE(
-      stun_auth_nonce_check(ANOTHER, made_with_other, LIFETIME, NOW));
+  TEST_ASSERT_FALSE(stun_auth_nonce_check(SECRET, NO_ALGORITHMS,
+                                          made_with_other, LIFETIME, NOW));
+  TEST_ASSERT_TRUE(stun_auth_nonce_check(ANOTHER, NO_ALGORITHMS,
+                                         made_with_other, LIFETIME, NOW));
 }
 
 static void test_nonce_same_time_differs() {
@@ -159,10 +172,10 @@ static void test_nonce_same_time_differs() {
   make_into(second, SECRET, EXPIRY);
 
   TEST_ASSERT_TRUE(memcmp(first, second, sizeof(first)) != 0);
-  TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, as_const(first, sizeof(first)),
-                                         LIFETIME, NOW));
   TEST_ASSERT_TRUE(stun_auth_nonce_check(
-      SECRET, as_const(second, sizeof(second)), LIFETIME, NOW));
+      SECRET, NO_ALGORITHMS, as_const(first, sizeof(first)), LIFETIME, NOW));
+  TEST_ASSERT_TRUE(stun_auth_nonce_check(
+      SECRET, NO_ALGORITHMS, as_const(second, sizeof(second)), LIFETIME, NOW));
 }
 
 static void test_nonce_expiry_too_far() {
@@ -174,22 +187,83 @@ static void test_nonce_expiry_too_far() {
   make_into(bytes, SECRET, NOW + LIFETIME + 1);
 
   stun_const_view_t const nonce = as_const(bytes, sizeof(bytes));
-  TEST_ASSERT_FALSE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, NOW));
+  TEST_ASSERT_FALSE(
+      stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME, NOW));
 
   // once the clock catches up to a lifetime's difference it's in date
-  TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, nonce, LIFETIME, NOW + 1));
+  TEST_ASSERT_TRUE(
+      stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME, NOW + 1));
+}
+
+// SHA-256 then MD5, as a server offering both sends them
+static uint8_t const BOTH_BYTES[] = {0, 2, 0, 0, 0, 1, 0, 0};
+static stun_const_view_t const BOTH = {.size = sizeof(BOTH_BYTES),
+                                       .data = BOTH_BYTES};
+
+static void test_nonce_with_algorithms() {
+  uint8_t bytes[STUN_AUTH_NONCE_SIZE];
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_auth_nonce_make(SECRET, BOTH, EXPIRY, RNG,
+                                         out_to(bytes, sizeof(bytes))));
+  stun_const_view_t const nonce = as_const(bytes, sizeof(bytes));
+
+  // bit 0 set, the most significant of the 24
+  TEST_ASSERT_EQUAL_CHAR_ARRAY("obMatJos2gAAA", bytes,
+                               STUN_AUTH_NONCE_COOKIE_SIZE);
+  TEST_ASSERT_EQUAL_UINT32(STUN_AUTH_FEATURE_PASSWORD_ALGORITHMS,
+                           stun_auth_nonce_features(nonce));
+  TEST_ASSERT_TRUE(stun_auth_nonce_check(SECRET, BOTH, nonce, LIFETIME, NOW));
+
+  // the list is part of what it was made for: none, or another, fails
+  TEST_ASSERT_FALSE(
+      stun_auth_nonce_check(SECRET, NO_ALGORITHMS, nonce, LIFETIME, NOW));
+  uint8_t const md5_only[] = {0, 1, 0, 0};
+  TEST_ASSERT_FALSE(stun_auth_nonce_check(
+      SECRET, as_const(md5_only, sizeof(md5_only)), nonce, LIFETIME, NOW));
+
+  // and a legacy nonce doesn't pass for a server that now offers some
+  uint8_t legacy[STUN_AUTH_NONCE_SIZE];
+  make_into(legacy, SECRET, EXPIRY);
+  TEST_ASSERT_FALSE(stun_auth_nonce_check(
+      SECRET, BOTH, as_const(legacy, sizeof(legacy)), LIFETIME, NOW));
+}
+
+static void test_nonce_features_of_any_server() {
+  // username anonymity too, bit 1
+  uint8_t const both[] = "obMatJos2wAAAanything";
+  TEST_ASSERT_EQUAL_UINT32(
+      STUN_AUTH_FEATURE_PASSWORD_ALGORITHMS |
+          STUN_AUTH_FEATURE_USERNAME_ANONYMITY,
+      stun_auth_nonce_features(as_const(both, sizeof(both) - 1)));
+
+  // a cookie and nothing after it
+  uint8_t const bare[] = "obMatJos2gAAA";
+  TEST_ASSERT_EQUAL_UINT32(
+      STUN_AUTH_FEATURE_PASSWORD_ALGORITHMS,
+      stun_auth_nonce_features(as_const(bare, sizeof(bare) - 1)));
+
+  // no cookie, a cut-off one, or one that isn't base64
+  uint8_t const plain[] = "f//499k954d6OL34oL9FSTvy64sA";
+  TEST_ASSERT_EQUAL_UINT32(
+      0, stun_auth_nonce_features(as_const(plain, sizeof(plain) - 1)));
+  TEST_ASSERT_EQUAL_UINT32(
+      0, stun_auth_nonce_features(as_const(bare, sizeof(bare) - 2)));
+  uint8_t const not_base64[] = "obMatJos2g*AA";
+  TEST_ASSERT_EQUAL_UINT32(0, stun_auth_nonce_features(as_const(
+                                  not_base64, sizeof(not_base64) - 1)));
 }
 
 static void test_nonce_make_failures() {
   uint8_t bytes[STUN_AUTH_NONCE_SIZE];
 
   stun_view_t tight = out_to(bytes, STUN_AUTH_NONCE_SIZE - 1);
-  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
-                    stun_auth_nonce_make(SECRET, EXPIRY, RNG, tight));
+  TEST_ASSERT_EQUAL(
+      STUN_RESULT_NO_SPACE,
+      stun_auth_nonce_make(SECRET, NO_ALGORITHMS, EXPIRY, RNG, tight));
 
   stun_rng_t const broken = {.fill = no_fill};
   TEST_ASSERT_EQUAL(STUN_RESULT_CALLBACK,
-                    stun_auth_nonce_make(SECRET, EXPIRY, broken,
+                    stun_auth_nonce_make(SECRET, NO_ALGORITHMS, EXPIRY, broken,
                                          out_to(bytes, sizeof(bytes))));
 }
 
@@ -202,5 +276,7 @@ void nonce_tests() {
   RUN_TEST(test_nonce_another_secret);
   RUN_TEST(test_nonce_same_time_differs);
   RUN_TEST(test_nonce_expiry_too_far);
+  RUN_TEST(test_nonce_with_algorithms);
+  RUN_TEST(test_nonce_features_of_any_server);
   RUN_TEST(test_nonce_make_failures);
 }

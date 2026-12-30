@@ -2,6 +2,8 @@
 
 #include "stun_wire_gen.h"
 
+#include <assert.h>
+
 // whether the entries, each padded, add up to the value
 static bool frames(stun_const_view_t value) {
   struct stun_wire_password_algorithms wire;
@@ -44,4 +46,25 @@ stun_attribute_build_password_algorithms(stun_attribute_t const *attribute,
   auto const status =
       stun_wire_password_algorithms_encode(&wire, out.data, out.size, &written);
   return (stun_attribute_write_result_t){.status = status, .written = written};
+}
+
+stun_const_view_t stun_attribute_encode_password_algorithms(
+    size_t count,
+    stun_password_algorithm_t const algorithms[count],
+    stun_view_t out) {
+  // an entry is laid out as a PASSWORD-ALGORITHM value is, so each is
+  // encoded as one
+  size_t offset = 0;
+  for (size_t i = 0; i < count; ++i) {
+    struct stun_wire_password_algorithm const entry = {
+        .algorithm = algorithms[i],
+    };
+    size_t written = 0;
+    [[maybe_unused]] auto const status = stun_wire_password_algorithm_encode(
+        &entry, out.data + offset, out.size - offset, &written);
+    assert(status == STUN_WIRE_OK);
+    offset += written;
+  }
+
+  return (stun_const_view_t){.size = offset, .data = out.data};
 }

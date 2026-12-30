@@ -94,6 +94,21 @@ stun_attribute_build_password_algorithms(stun_attribute_t const *attribute,
                                          stun_view_t out);
 
 /**
+ * @brief Encode a PASSWORD-ALGORITHMS value listing `algorithms`, none
+ *        with parameters
+ *
+ * @param[in]  count      How many there are, at least one
+ * @param[in]  algorithms The algorithms, in order
+ * @param[out] out        Where the value goes, 4 bytes for each
+ *
+ * @returns The value, in `out`
+ */
+stun_const_view_t stun_attribute_encode_password_algorithms(
+    size_t count,
+    stun_password_algorithm_t const algorithms[count],
+    stun_view_t out);
+
+/**
  * @brief Parse a PASSWORD-ALGORITHM
  */
 stun_attribute_read_result_t

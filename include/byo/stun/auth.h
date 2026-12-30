@@ -203,12 +203,25 @@ stun_auth_short_term_server_reject(stun_agent_t *agent,
                                    stun_message_t const *message,
                                    stun_auth_verdict_t verdict);
 
+/** @brief The password algorithms a long-term server offers, each a bit
+ *         of a set */
+enum {
+  STUN_AUTH_ALGORITHM_SHA256 = 1 << 0,
+  STUN_AUTH_ALGORITHM_MD5 = 1 << 1,
+};
+
 /**
  * @brief A long-term server: what it challenges with, and what its
  *        nonces are keyed with
  *
- * The application fills all three in and keeps the bytes the two views
- * borrow valid while the server is in use.
+ * The application fills all of it in and keeps the bytes the two views
+ * borrow valid while the server is in use. With no algorithms it's a
+ * legacy server: MD5 keys and MESSAGE-INTEGRITY, as RFC 5389 has it. With
+ * some, its challenges list them in PASSWORD-ALGORITHMS, SHA-256 first, as
+ * RFC 8489 keeps MD5 for legacy systems, and a request that uses one is
+ * answered with MESSAGE-INTEGRITY-SHA256; a client that doesn't is still
+ * served as a legacy one. Changing the algorithms
+ * makes the nonces handed out before stale.
  */
 typedef struct stun_auth_long_term_server {
   /// The REALM this server's challenges carry
@@ -220,49 +233,87 @@ typedef struct stun_auth_long_term_server {
   /// How long the NONCEs its challenges carry stay valid; must be
   /// positive
   stun_duration_ms_t lifetime;
+  /// The password algorithms it offers, STUN_AUTH_ALGORITHM_* bits; none
+  /// for a legacy server
+  uint8_t algorithms;
 } stun_auth_long_term_server_t;
 
 /**
- * @brief How a request to a long-term server stands against `key`, which
- *        the application looked up for its username
+ * @brief How a long-term server finds a user's key
  *
- * The key is one stun_long_term_key derived for the username, the
- * server's realm and the user's password, or a stored one that came from
- * that; a request under another REALM fails its HMAC. A request this
- * verifies is answered like any other, with the same key:
- * stun_agent_success_response or stun_agent_error_response. Any other is
- * answered with stun_auth_long_term_server_reject.
+ * Called by the check once the request has a USERNAME, REALM and NONCE,
+ * and an algorithm from the server's offer, or MD5 from a legacy client.
+ * Like the username, the algorithm proves nothing until the check says
+ * STUN_AUTH_VERIFIED.
+ */
+typedef struct stun_auth_key_lookup {
+  /// Writes the key `username` has under `algorithm` into `key`, as
+  /// stun_long_term_key derives it with the server's realm, or a stored
+  /// one that came from that, and its size into `size`, at most
+  /// STUN_LONG_TERM_KEY_SHA256_SIZE; false for a user with none
+  bool (*fn)(void *ctx,
+             stun_const_view_t username,
+             stun_password_algorithm_t algorithm,
+             uint8_t key[STUN_LONG_TERM_KEY_SHA256_SIZE],
+             size_t *size);
+  /// Passed to `fn`
+  void *ctx;
+} stun_auth_key_lookup_t;
+
+/**
+ * @brief How a request to a long-term server stands, against the key
+ *        `lookup` finds for its username
  *
- * @param[in] server     The long-term server the request came in on
- * @param[in] attributes The request's attributes, from its event, not
- *                       walked yet
- * @param[in] key        The looked-up key, empty when the username has none
- * @param[in] now        The current time, the agent's clock
+ * MESSAGE-INTEGRITY-SHA256 is checked when the request carries it, at its
+ * full size, else MESSAGE-INTEGRITY; a request under another REALM fails
+ * its HMAC. A request this verifies is answered like any other, signed
+ * with `integrity`: stun_agent_success_response or
+ * stun_agent_error_response. Any other is answered with
+ * stun_auth_long_term_server_reject.
+ *
+ * @param[in]  server     The long-term server the request came in on
+ * @param[in]  attributes The request's attributes, from its event, not
+ *                        walked yet
+ * @param[in]  lookup     How to find the username's key
+ * @param[in]  now        The current time, the agent's clock
+ * @param[out] key        Where the key goes, which `integrity` borrows
+ * @param[out] integrity  What to sign the answer with, set for
+ *                        STUN_AUTH_VERIFIED only: the key, and
+ *                        STUN_INTEGRITY_SHA256 for a request that uses the
+ *                        server's algorithms, STUN_INTEGRITY_SHA1 for a
+ *                        legacy one
  *
  * @returns In the order the checks come in:
- *          - STUN_AUTH_UNAUTHENTICATED: no MESSAGE-INTEGRITY, or one that
- *            doesn't check with the key, an empty one checking nothing
+ *          - STUN_AUTH_UNAUTHENTICATED: neither integrity attribute
  *          - STUN_AUTH_BAD_REQUEST: no USERNAME, REALM or NONCE to go
- *            with MESSAGE-INTEGRITY
- *          - STUN_AUTH_STALE_NONCE: the NONCE isn't the server's, or has
- *            expired
+ *            with it; or, under a NONCE that offered algorithms, a
+ *            PASSWORD-ALGORITHM or PASSWORD-ALGORITHMS without the other,
+ *            a PASSWORD-ALGORITHMS other than the server's, or a
+ *            PASSWORD-ALGORITHM it doesn't offer
+ *          - STUN_AUTH_UNAUTHENTICATED: `lookup` finds no key, or the one
+ *            checked doesn't check with it
+ *          - STUN_AUTH_STALE_NONCE: the NONCE isn't one the server made
+ *            for its algorithms, or has expired
  *          - STUN_AUTH_VERIFIED: it carries everything and it checks
  */
 STUN_NODISCARD stun_auth_verdict_t
 stun_auth_long_term_server_check(stun_auth_long_term_server_t const *server,
                                  stun_attribute_iterator_t const *attributes,
-                                 stun_const_view_t key,
-                                 stun_time_ms_t now);
+                                 stun_auth_key_lookup_t lookup,
+                                 stun_time_ms_t now,
+                                 uint8_t key[STUN_LONG_TERM_KEY_SHA256_SIZE],
+                                 stun_integrity_t *integrity);
 
 /**
  * @brief Answer a request the long-term check turned down, unsigned
  *
  * STUN_AUTH_BAD_REQUEST is answered with 400 alone;
  * STUN_AUTH_UNAUTHENTICATED and STUN_AUTH_STALE_NONCE with 401 and 438,
- * carrying the server's REALM and a fresh NONCE that expires at `now`
- * plus the server's lifetime. These are written after the body's
- * attributes, so the body may carry attributes of its own, e.g. a
- * SOFTWARE, but not an ERROR-CODE, REALM or NONCE.
+ * carrying the server's REALM, a fresh NONCE that expires at `now` plus
+ * the server's lifetime, and the PASSWORD-ALGORITHMS it offers, if any.
+ * These are written after the body's attributes, so the body may carry
+ * attributes of its own, e.g. a SOFTWARE, but not an ERROR-CODE, REALM,
+ * NONCE or PASSWORD-ALGORITHMS.
  *
  * @param[in]     server      The long-term server the request came in on
  * @param[in]     agent       The agent the request came in on
