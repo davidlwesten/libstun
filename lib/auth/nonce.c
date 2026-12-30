@@ -1,6 +1,6 @@
 #include "nonce.h"
 
-#include "../hmac_sha1.h"
+#include "../hmac.h"
 
 #include <assert.h>
 #include <string.h>

@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "hmac_sha1.h"
+#include "hmac.h"
 #include "runner.h"
 
 // RFC 2202's test cases for HMAC-SHA1, and the padding's edges

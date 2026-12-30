@@ -31,10 +31,12 @@ function(stun_add_library target)
       auth/nonce.c
       auth/server.c
       crc32.c
-      hmac_sha1.c
+      hmac.c
       integrity.c
       message.c
       retransmit.c
+      sha.c
+      sha1.c
       transport.c
       stun_wire_gen.c)
 

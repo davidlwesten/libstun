@@ -2,7 +2,7 @@
 
 #include <assert.h>
 
-#include "hmac_sha1.h"
+#include "hmac.h"
 #include "stun_wire_gen.h"
 
 // the attribute's type, length and value
