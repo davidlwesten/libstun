@@ -61,26 +61,28 @@ endif()
 # The wire format is generated from stun.pkt by pktc
 # (https://github.com/davidlwesten/pktc). The output is checked in, so pktc is
 # only needed to change the schema. When it's installed, editing the schema
-# regenerates the code as part of the build, along with pktc's libFuzzer harness
-# for it (test/stun_wire_fuzz.c).
-find_program(PKTC_EXECUTABLE pktc)
-if(PKTC_EXECUTABLE)
-  # pktc writes everything into one directory, so generate into the build tree
-  # and copy the harness to the tests
-  set(PKTC_OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pktc)
-  add_custom_command(
-    OUTPUT
-      ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.c
-      ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.h
-      ${PROJECT_SOURCE_DIR}/test/stun_wire_fuzz.c
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${PKTC_OUTPUT}
-    COMMAND ${PKTC_EXECUTABLE} --fuzz -o ${PKTC_OUTPUT}
-            ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
-    COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_gen.c
-            ${PKTC_OUTPUT}/stun_wire_gen.h ${CMAKE_CURRENT_SOURCE_DIR}
-    COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_fuzz.c
-            ${PROJECT_SOURCE_DIR}/test
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
-    COMMENT "Generating the wire format from stun.pkt"
-    VERBATIM)
+# regenerates the code as part of a top-level build, along with pktc's
+# libFuzzer harness for it (test/stun_wire_fuzz.c).
+if(PROJECT_IS_TOP_LEVEL)
+  find_program(PKTC_EXECUTABLE pktc)
+  if(PKTC_EXECUTABLE)
+    # pktc writes everything into one directory, so generate into the build
+    # tree and copy the harness to the tests
+    set(PKTC_OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pktc)
+    add_custom_command(
+      OUTPUT
+        ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.h
+        ${PROJECT_SOURCE_DIR}/test/stun_wire_fuzz.c
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${PKTC_OUTPUT}
+      COMMAND ${PKTC_EXECUTABLE} --fuzz -o ${PKTC_OUTPUT}
+              ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
+      COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_gen.c
+              ${PKTC_OUTPUT}/stun_wire_gen.h ${CMAKE_CURRENT_SOURCE_DIR}
+      COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_fuzz.c
+              ${PROJECT_SOURCE_DIR}/test
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
+      COMMENT "Generating the wire format from stun.pkt"
+      VERBATIM)
+  endif()
 endif()
