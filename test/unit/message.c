@@ -720,8 +720,8 @@ static void test_message_build_write_rejects_unsupported_types() {
                     stun_message_builder_write(&builder, &fingerprint));
 
   stun_attribute_t const unknown = {
-      .type = STUN_ATTRIBUTE_UNKNOWN,
-      .unknown = {.wire_type = 0x7FFF},
+      .type = STUN_ATTRIBUTE_OTHER,
+      .other = {.wire_type = 0x7FFF},
   };
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &unknown));
@@ -1178,7 +1178,7 @@ static void test_message_summarizes_a_parsed_request() {
   // SOFTWARE, PRIORITY and ICE-CONTROLLED as unknown, USERNAME,
   // MESSAGE-INTEGRITY and FINGERPRINT, and nothing else
   uint32_t const expected_present = (1u << STUN_ATTRIBUTE_SOFTWARE) |
-                                    (1u << STUN_ATTRIBUTE_UNKNOWN) |
+                                    (1u << STUN_ATTRIBUTE_OTHER) |
                                     (1u << STUN_ATTRIBUTE_USERNAME) |
                                     (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY) |
                                     (1u << STUN_ATTRIBUTE_FINGERPRINT);
@@ -1296,7 +1296,7 @@ static void test_message_ignores_attributes_after_integrity() {
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
 
   uint32_t const expected_present =
-      (1u << STUN_ATTRIBUTE_UNKNOWN) | (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY);
+      (1u << STUN_ATTRIBUTE_OTHER) | (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY);
   TEST_ASSERT_EQUAL_UINT32(expected_present, parsed.header.present);
   TEST_ASSERT_FALSE(stun_message_has(&parsed.header, STUN_ATTRIBUTE_SOFTWARE));
 

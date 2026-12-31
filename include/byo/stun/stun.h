@@ -98,13 +98,13 @@ stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
 /**
  * @brief The types of attribute we know
  *
- * Attributes of other types come as STUN_ATTRIBUTE_UNKNOWN, with their wire
+ * Attributes of other types come as STUN_ATTRIBUTE_OTHER, with their wire
  * type. So far the agent can send SOFTWARE, USERNAME, REALM, NONCE,
  * PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM, XOR-MAPPED-ADDRESS, ERROR-CODE,
  * UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and ALTERNATE-DOMAIN.
  */
 typedef enum stun_attribute_type {
-  STUN_ATTRIBUTE_UNKNOWN = 0,
+  STUN_ATTRIBUTE_OTHER = 0,
   STUN_ATTRIBUTE_ERROR_CODE,
   STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS,
   STUN_ATTRIBUTE_SOFTWARE,
@@ -151,7 +151,7 @@ enum {
 
 typedef struct stun_unknown_attributes {
   size_t count;
-  /// Wire types, as in unknown.wire_type, not stun_attribute_type_t values
+  /// Wire types, as in other.wire_type, not stun_attribute_type_t values
   uint16_t types[STUN_UNKNOWN_ATTRIBUTES_MAX];
 } stun_unknown_attributes_t;
 
@@ -187,7 +187,7 @@ typedef struct stun_attribute {
       uint16_t wire_type;
       /// True if the type is comprehension-required (below 0x8000)
       bool required;
-    } unknown;
+    } other;
     /// See stun_xor_address_t
     stun_xor_address_t xor_mapped_address;
     stun_socket_address_t mapped_address;
@@ -311,7 +311,7 @@ typedef struct stun_message {
 
 /** @brief Whether a message has an attribute of `type`
  *
- * Only what the iterator yields counts, STUN_ATTRIBUTE_UNKNOWN for any
+ * Only what the iterator yields counts, STUN_ATTRIBUTE_OTHER for any
  * unknown type, so an attribute after MESSAGE-INTEGRITY other than
  * FINGERPRINT isn't there. A message that wasn't parsed has no attributes.
  */

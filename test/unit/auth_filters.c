@@ -843,8 +843,8 @@ static void test_client_request_limits() {
   TEST_ASSERT_EQUAL(
       STUN_RESULT_INVALID,
       stun_message_builder_write(
-          &broken_body, &(stun_attribute_t){.type = STUN_ATTRIBUTE_UNKNOWN,
-                                            .unknown = {.wire_type = 0x7FFF}}));
+          &broken_body, &(stun_attribute_t){.type = STUN_ATTRIBUTE_OTHER,
+                                            .other = {.wire_type = 0x7FFF}}));
 
   // the failures left nothing in flight
   send_user_request();

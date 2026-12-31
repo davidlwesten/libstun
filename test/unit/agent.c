@@ -472,9 +472,9 @@ static void test_agent_response_with_unknown_comprehension_required() {
 
   auto next = stun_attribute_next(event.response.attributes);
   TEST_ASSERT_TRUE(next.has_value);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
-  TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.unknown.wire_type);
-  TEST_ASSERT_TRUE(next.value.unknown.required);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.other.wire_type);
+  TEST_ASSERT_TRUE(next.value.other.required);
 
   expect_idle(10);
   stun_agent_end(agent);
@@ -894,15 +894,15 @@ static void test_agent_request_with_unknown_types() {
 
   auto next = stun_attribute_next(event.request.attributes);
   TEST_ASSERT_TRUE(next.has_value);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
-  TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.unknown.wire_type);
-  TEST_ASSERT_TRUE(next.value.unknown.required);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.other.wire_type);
+  TEST_ASSERT_TRUE(next.value.other.required);
 
   next = stun_attribute_next(event.request.attributes);
   TEST_ASSERT_TRUE(next.has_value);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, next.value.type);
-  TEST_ASSERT_EQUAL_UINT16(0x8000, next.value.unknown.wire_type);
-  TEST_ASSERT_FALSE(next.value.unknown.required);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
+  TEST_ASSERT_EQUAL_UINT16(0x8000, next.value.other.wire_type);
+  TEST_ASSERT_FALSE(next.value.other.required);
 
   next = stun_attribute_next(event.request.attributes);
   TEST_ASSERT_FALSE(next.has_value);
@@ -1855,7 +1855,7 @@ static void test_agent_passes_on_signed_request() {
   // and ICE-CONTROLLED as unknown, USERNAME, MESSAGE-INTEGRITY and
   // FINGERPRINT, and PRIORITY as the only comprehension-required unknown
   uint32_t const expected_present = (1u << STUN_ATTRIBUTE_SOFTWARE) |
-                                    (1u << STUN_ATTRIBUTE_UNKNOWN) |
+                                    (1u << STUN_ATTRIBUTE_OTHER) |
                                     (1u << STUN_ATTRIBUTE_USERNAME) |
                                     (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY) |
                                     (1u << STUN_ATTRIBUTE_FINGERPRINT);

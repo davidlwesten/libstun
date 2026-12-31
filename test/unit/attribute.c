@@ -39,8 +39,8 @@ static stun_attribute_t read_attribute(stun_attribute_reader_t *reader) {
 }
 
 static void expect_unknown(stun_attribute_t attribute, uint16_t wire_type) {
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_UNKNOWN, attribute.type);
-  TEST_ASSERT_EQUAL_HEX16(wire_type, attribute.unknown.wire_type);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, attribute.type);
+  TEST_ASSERT_EQUAL_HEX16(wire_type, attribute.other.wire_type);
 }
 
 // how reading all of `data` ends
@@ -108,7 +108,7 @@ static void test_reader_rejects_bad_framing() {
 }
 
 static void test_reader_unknown_types() {
-  // every unknown type is yielded as `unknown` with its wire type
+  // every unknown type is yielded as `other` with its wire type
   uint8_t const all[] = {0x00, 0x00, 0, 0,  // lowest comprehension-required
                          0x7F, 0xFF, 0, 0,  // highest comprehension-required
                          0x80, 0x00, 0, 0,  // lowest optional

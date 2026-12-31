@@ -124,14 +124,14 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
 
 // which of our types a type on the wire is
 static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
-  // the first row is STUN_ATTRIBUTE_UNKNOWN's, which has no wire type
+  // the first row is STUN_ATTRIBUTE_OTHER's, which has no wire type
   for (size_t type = 1; type < TYPE_COUNT; ++type) {
     if (DESCRIPTORS[type].wire_type == wire_type) {
       return (stun_attribute_type_t)type;
     }
   }
 
-  return STUN_ATTRIBUTE_UNKNOWN;
+  return STUN_ATTRIBUTE_OTHER;
 }
 
 static bool is_comprehension_required(uint16_t wire_type) {
@@ -217,14 +217,14 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
 
   // there's nothing to parse a type we don't know with; it comes through with
   // its wire type for the application to judge
-  if (type == STUN_ATTRIBUTE_UNKNOWN) {
+  if (type == STUN_ATTRIBUTE_OTHER) {
     reader->offset = next;
     return (stun_attribute_read_result_t){
         .status = STUN_ATTRIBUTE_READ_ATTRIBUTE,
         .attribute =
             {
                 .type = type,
-                .unknown =
+                .other =
                     {
                         .wire_type = wire.type,
                         .required = is_comprehension_required(wire.type),
