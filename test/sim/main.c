@@ -3,8 +3,8 @@
 void client_scenario_tests();
 void server_scenario_tests();
 
-void setUp(void) {}
-void tearDown(void) {}
+void setUp() {}
+void tearDown() {}
 
 int main(int argc, char *argv[]) {
   if (!test_runner_init(argc, argv)) {
