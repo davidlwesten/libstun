@@ -185,8 +185,8 @@ typedef struct stun_attribute {
   union {
     struct {
       uint16_t wire_type;
-      /// True if the type is comprehension-required (below 0x8000)
-      bool required;
+      /// Points into the message, without padding
+      stun_const_view_t value;
     } other;
     /// See stun_xor_address_t
     stun_xor_address_t xor_mapped_address;
@@ -234,6 +234,13 @@ typedef struct stun_attribute {
     stun_message_integrity_t message_integrity_sha256;
   };
 } stun_attribute_t;
+
+/** @brief Whether an attribute of `wire_type` must be understood, below
+ *         0x8000, or may be ignored
+ */
+static inline bool stun_attribute_comprehension_required(uint16_t wire_type) {
+  return wire_type < 0x8000;
+}
 
 typedef struct stun_optional_attribute {
   bool has_value;

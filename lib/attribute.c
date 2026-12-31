@@ -134,12 +134,6 @@ static stun_attribute_type_t type_from_wire(uint16_t wire_type) {
   return STUN_ATTRIBUTE_OTHER;
 }
 
-static bool is_comprehension_required(uint16_t wire_type) {
-  // types from here up are comprehension-optional
-  constexpr uint16_t COMPREHENSION_OPTIONAL = 0x8000;
-  return wire_type < COMPREHENSION_OPTIONAL;
-}
-
 // whether an attribute of `type` is read in `section`, or skipped
 static bool is_read_in(stun_attribute_section_t section,
                        stun_attribute_type_t type) {
@@ -216,7 +210,7 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
   }
 
   // there's nothing to parse a type we don't know with; it comes through with
-  // its wire type for the application to judge
+  // its wire type and value for the application to judge
   if (type == STUN_ATTRIBUTE_OTHER) {
     reader->offset = next;
     return (stun_attribute_read_result_t){
@@ -227,7 +221,8 @@ stun_attribute_reader_next(stun_attribute_reader_t *reader) {
                 .other =
                     {
                         .wire_type = wire.type,
-                        .required = is_comprehension_required(wire.type),
+                        .value = {.size = wire.value.len,
+                                  .data = wire.value.ptr},
                     },
             },
     };

@@ -177,7 +177,7 @@ other attributes and checks it with its key, using `stun_integrity_check` or
 `stun_integrity_sha256_check`.
 
 A server answers a request with comprehension-required types it doesn't
-understand (`other.required`) with 420 and UNKNOWN-ATTRIBUTES listing
+understand (`stun_attribute_comprehension_required`) with 420 and UNKNOWN-ATTRIBUTES listing
 them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.
 
 A response or indication can carry unknown comprehension-required types too;

@@ -112,7 +112,8 @@ stun_message_parse(stun_const_view_t datagram,
     if (read.status == STUN_ATTRIBUTE_READ_ATTRIBUTE) {
       present |= 1u << (unsigned)read.attribute.type;
       if (read.attribute.type == STUN_ATTRIBUTE_OTHER &&
-          read.attribute.other.required) {
+          stun_attribute_comprehension_required(
+              read.attribute.other.wire_type)) {
         record_unknown(&unknown, read.attribute.other.wire_type);
       }
     }

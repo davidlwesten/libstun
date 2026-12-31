@@ -122,6 +122,25 @@ static void test_reader_unknown_types() {
                     stun_attribute_reader_next(&it).status);
 }
 
+static void test_reader_other_value() {
+  // the value without its padding, pointing into the message
+  uint8_t const other[] = {0x80, 0x2C, 0, 3, 'a', 'b', 'c', 0};
+  auto it =
+      reader(STUN_CLASS_REQUEST, STUN_METHOD_BINDING, sizeof(other), other);
+  auto const attribute = read_attribute(&it);
+  expect_unknown(attribute, 0x802C);
+  TEST_ASSERT_EQUAL_size_t(3, attribute.other.value.size);
+  TEST_ASSERT_EQUAL_PTR(message + STUN_WIRE_HEADER_MIN_SIZE + 4,
+                        attribute.other.value.data);
+}
+
+static void test_comprehension_required() {
+  TEST_ASSERT_TRUE(stun_attribute_comprehension_required(0x0000));
+  TEST_ASSERT_TRUE(stun_attribute_comprehension_required(0x7FFF));
+  TEST_ASSERT_FALSE(stun_attribute_comprehension_required(0x8000));
+  TEST_ASSERT_FALSE(stun_attribute_comprehension_required(0xFFFF));
+}
+
 static void test_reader_accepts_any_attributes_for_any_class() {
   uint8_t const software[] = {SOFTWARE};
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_READ_END,
@@ -778,6 +797,8 @@ void attribute_tests() {
   RUN_TEST(test_reader_no_attributes);
   RUN_TEST(test_reader_rejects_bad_framing);
   RUN_TEST(test_reader_unknown_types);
+  RUN_TEST(test_reader_other_value);
+  RUN_TEST(test_comprehension_required);
   RUN_TEST(test_reader_accepts_any_attributes_for_any_class);
   RUN_TEST(test_reader_nothing_after_fingerprint);
   RUN_TEST(test_attribute_mapped_address_v4);

@@ -474,7 +474,8 @@ static void test_agent_response_with_unknown_comprehension_required() {
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
   TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.other.wire_type);
-  TEST_ASSERT_TRUE(next.value.other.required);
+  TEST_ASSERT_TRUE(
+      stun_attribute_comprehension_required(next.value.other.wire_type));
 
   expect_idle(10);
   stun_agent_end(agent);
@@ -896,13 +897,15 @@ static void test_agent_request_with_unknown_types() {
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
   TEST_ASSERT_EQUAL_UINT16(0x7FFF, next.value.other.wire_type);
-  TEST_ASSERT_TRUE(next.value.other.required);
+  TEST_ASSERT_TRUE(
+      stun_attribute_comprehension_required(next.value.other.wire_type));
 
   next = stun_attribute_next(event.request.attributes);
   TEST_ASSERT_TRUE(next.has_value);
   TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
   TEST_ASSERT_EQUAL_UINT16(0x8000, next.value.other.wire_type);
-  TEST_ASSERT_FALSE(next.value.other.required);
+  TEST_ASSERT_FALSE(
+      stun_attribute_comprehension_required(next.value.other.wire_type));
 
   next = stun_attribute_next(event.request.attributes);
   TEST_ASSERT_FALSE(next.has_value);
