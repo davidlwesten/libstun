@@ -236,7 +236,7 @@ enforce it.
 
 ## Examples
 
-`example/` has three programs that use the library over a UDP socket. The
+`example/` has programs that use the library over a UDP socket. The
 client takes the server's address or hostname, with an optional port:
 
 ```sh
@@ -244,7 +244,19 @@ client takes the server's address or hostname, with an optional port:
 ./build/example/stun-client 192.0.2.1:3478
 ```
 
-The second classifies the NAT in front of us. With one server it reports
+Two more clients sign their request. The short-term one signs with `-u`
+and `-p`, under MESSAGE-INTEGRITY by default, which ICE agents expect, or
+MESSAGE-INTEGRITY-SHA256 with `-i sha256`. The long-term one sends its
+first request bare and signs the retry under the realm, nonce and
+password algorithm the server's 401 names:
+
+```sh
+./build/example/stun-short-term-client -u user -p secret stun.example.org
+./build/example/stun-short-term-client -u user -p secret -i sha256 stun.example.org
+./build/example/stun-long-term-client -u user -p secret stun.example.org
+```
+
+`stun-nat` classifies the NAT in front of us. With one server it reports
 the mapped address, with two it asks both over the same socket and compares
 what they saw, the way RFC 3489 does. `-4` and `-6` pick the address family,
 without either it follows the servers:
@@ -255,7 +267,7 @@ without either it follows the servers:
 ./build/example/stun-nat -6 '[2001:db8::1]:13478'
 ```
 
-The third is a server that answers every Binding request with the address it
+`stun-server` is a server that answers every Binding request with the address it
 came from, on port 3478 by default. Port 0 picks a free one and prints it to
 stdout as `listening on port N`:
 
@@ -267,18 +279,18 @@ stdout as `listening on port N`:
 
 With `-u` and `-p` it requires short-term credentials, and with `-r` as
 well long-term ones in that realm. A long-term server offers SHA-256 and
-MD5 keys in PASSWORD-ALGORITHMS, and prints the key and signature of each
-request it verifies; `-k` names the algorithms it offers, `none` serving
-only clients that predate them. The client's `-l` follows the server:
+MD5 keys in PASSWORD-ALGORITHMS; `-k` names the algorithms it offers,
+`none` serving only clients that predate them. The long-term client
+follows the server:
 
 ```sh
 ./build/example/stun-server -u user -p secret -r example.org
 ./build/example/stun-server -u user -p secret -r example.org -k md5
-./build/example/stun-client -u user -p secret -l stun.example.org
+./build/example/stun-long-term-client -u user -p secret stun.example.org
 ```
 
 With `-a`, it answers every request with 300 (Try Alternate) and that
-address in ALTERNATE-SERVER. The client prints where it was sent and stops:
+address in ALTERNATE-SERVER. The clients print where it was sent and stop:
 following a redirect is the application's choice, and only one whose 300
 passed its credential check should be followed.
 

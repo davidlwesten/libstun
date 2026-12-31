@@ -1,15 +1,18 @@
 #!/bin/sh
 # Runs the example programs against each other: starts stun-server on free
-# ports and checks that stun-client and stun-nat can talk to it, with and
+# ports and checks that the clients and stun-nat can talk to it, with and
 # without short-term and long-term credentials.
 #
-# Usage: examples.sh <stun-server> <stun-client> <stun-nat>
+# Usage: examples.sh <stun-server> <stun-client> <stun-short-term-client>
+#                    <stun-long-term-client> <stun-nat>
 
 set -u
 
 SERVER=$1
 CLIENT=$2
-NAT=$3
+SHORT=$3
+LONG=$4
+NAT=$5
 
 fail() {
   echo "FAIL: $1" >&2
@@ -87,30 +90,30 @@ esac
 # a server that requires short-term credentials
 start_server -u user -p secret 0
 
-output=$("$CLIENT" -u user -p secret "127.0.0.1:$port") || fail "stun-client with the right credentials failed"
+output=$("$SHORT" -u user -p secret "127.0.0.1:$port") || fail "stun-short-term-client with the right credentials failed"
 case $output in
 "127.0.0.1:"*) ;;
-*) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
+*) fail "stun-short-term-client printed '$output', expected the server to see us at 127.0.0.1" ;;
 esac
 
 # signed with MESSAGE-INTEGRITY-SHA256, the server answers in kind
-output=$("$CLIENT" -u user -p secret -s "127.0.0.1:$port") || fail "stun-client with SHA-256 failed"
+output=$("$SHORT" -u user -p secret -i sha256 "127.0.0.1:$port") || fail "stun-short-term-client with SHA-256 failed"
 case $output in
 "127.0.0.1:"*) ;;
-*) fail "stun-client -s printed '$output', expected the server to see us at 127.0.0.1" ;;
+*) fail "stun-short-term-client -i sha256 printed '$output', expected the server to see us at 127.0.0.1" ;;
 esac
 
-if "$CLIENT" -u user -p wrong -s "127.0.0.1:$port" > /dev/null 2> "$err"; then
-  fail "stun-client with SHA-256 and a wrong password succeeded"
+if "$SHORT" -u user -p wrong -i sha256 "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-short-term-client with SHA-256 and a wrong password succeeded"
 fi
-grep -q "credential check" "$err" || fail "stun-client -s with a wrong password didn't mention the credential check: $(cat "$err")"
+grep -q "credential check" "$err" || fail "stun-short-term-client -i sha256 with a wrong password didn't mention the credential check: $(cat "$err")"
 
 # a wrong password can't check the answer: the server's unsigned 401
 # fails the request, and the client says the credential check did it
-if "$CLIENT" -u user -p wrong "127.0.0.1:$port" > /dev/null 2> "$err"; then
-  fail "stun-client with a wrong password succeeded"
+if "$SHORT" -u user -p wrong "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-short-term-client with a wrong password succeeded"
 fi
-grep -q "credential check" "$err" || fail "stun-client with a wrong password didn't mention the credential check: $(cat "$err")"
+grep -q "credential check" "$err" || fail "stun-short-term-client with a wrong password didn't mention the credential check: $(cat "$err")"
 
 # no credentials at all is rejected with 400
 if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
@@ -122,10 +125,10 @@ grep -q 400 "$err" || fail "stun-client without credentials didn't mention 400: 
 long_term_with() {
   start_server -u user -p secret -r example.org -k "$1" 0
 
-  output=$("$CLIENT" -u user -p secret -l "127.0.0.1:$port") || fail "stun-client against a server offering $1 failed"
+  output=$("$LONG" -u user -p secret "127.0.0.1:$port") || fail "stun-long-term-client against a server offering $1 failed"
   case $output in
   "127.0.0.1:"*) ;;
-  *) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
+  *) fail "stun-long-term-client printed '$output', expected the server to see us at 127.0.0.1" ;;
   esac
 }
 
@@ -142,10 +145,10 @@ start_server -u user -p secret -r example.org 0
 # a wrong password: the challenge is learned and the retry signed under
 # it, but the same realm comes back refused, which is the end of the
 # road, and the client says so rather than retrying forever
-if "$CLIENT" -u user -p wrong -l "127.0.0.1:$port" > /dev/null 2> "$err"; then
-  fail "stun-client with a wrong long-term password succeeded"
+if "$LONG" -u user -p wrong "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-long-term-client with a wrong long-term password succeeded"
 fi
-grep -q refused "$err" || fail "stun-client with a wrong long-term password didn't report the refusal: $(cat "$err")"
+grep -q refused "$err" || fail "stun-long-term-client with a wrong long-term password didn't report the refusal: $(cat "$err")"
 
 # without credentials a long-term server just keeps challenging: the
 # unsigned answer to the bare request comes back as a 401
@@ -163,9 +166,9 @@ fi
 grep -q "sends us to 192.0.2.1:3479" "$err" || fail "stun-client didn't report the alternate: $(cat "$err")"
 
 start_server -u user -p secret -a '[2001:db8::1]:3479' 0
-if "$CLIENT" -u user -p secret "127.0.0.1:$port" > /dev/null 2> "$err"; then
-  fail "stun-client succeeded against a redirecting short-term server"
+if "$SHORT" -u user -p secret "127.0.0.1:$port" > /dev/null 2> "$err"; then
+  fail "stun-short-term-client succeeded against a redirecting short-term server"
 fi
-grep -q "sends us to \[2001:db8::1\]:3479" "$err" || fail "stun-client didn't report the signed alternate: $(cat "$err")"
+grep -q "sends us to \[2001:db8::1\]:3479" "$err" || fail "stun-short-term-client didn't report the signed alternate: $(cat "$err")"
 
 exit 0

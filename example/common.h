@@ -87,3 +87,48 @@ typedef struct credentials {
   char const *user;
   char const *password;
 } credentials_t;
+
+// The 576-byte IPv4 packet a UDP request should stay within when the path
+// MTU is unknown, less the 20-byte IP and 8-byte UDP headers; IPv6 allows
+// more, and a challenge too large for it fails the send with NO_SPACE
+static constexpr size_t MAX_REQUEST_SIZE = 576 - 20 - 8;
+
+// Where a client's exchange with its server stands
+typedef enum client_state {
+  WAITING,
+  SUCCEEDED,
+  FAILED,
+} client_state_t;
+
+// A client's socket, connected so only its server's datagrams arrive, and
+// the agent running its exchange
+typedef struct client {
+  int socket;
+  stun_agent_t *agent;
+  /// how requests to the server are retransmitted
+  stun_retransmit_config_t retransmit;
+} client_t;
+
+// Connect to a server argument and begin an agent, false after printing
+// why it couldn't
+bool client_begin(char const *server, client_t *client);
+
+// End the agent and close the socket
+void client_end(client_t *client);
+
+// What a client does with an answer; WAITING when it sent the request
+// again
+typedef client_state_t (*response_handler_t)(stun_event_t const *event,
+                                             void *ctx);
+
+// Drive the agent until `on_response` ends the exchange the first request
+// started, or report why the request couldn't go out
+client_state_t client_run(client_t *client,
+                          stun_result_t first,
+                          response_handler_t on_response,
+                          void *ctx);
+
+// Print a Binding answer's mapped address to stdout, or why it has none to
+// stderr; true for the address
+bool print_answer(stun_message_t const *message,
+                  stun_attribute_iterator_t *attributes);

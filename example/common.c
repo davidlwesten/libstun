@@ -209,3 +209,133 @@ binding_answer_t read_binding_answer(stun_message_t const *message,
 
   return answer;
 }
+
+bool client_begin(char const *argument, client_t *client) {
+  server_t server;
+  parse_server(argument, &server);
+
+  endpoint_t const endpoint = resolve(&server, AF_UNSPEC, false);
+  int const fd = udp_socket(endpoint.address.ss_family);
+  if (connect(fd, (struct sockaddr const *)&endpoint.address,
+              endpoint.length) == -1) {
+    perror("connect");
+    close(fd);
+    return false;
+  }
+
+  stun_agent_t *const agent =
+      stun_agent_begin((stun_config_t){.rng = {.fill = fill}});
+  if (!agent) {
+    fprintf(stderr, "out of memory\n");
+    close(fd);
+    return false;
+  }
+
+  *client = (client_t){
+      .socket = fd,
+      .agent = agent,
+      .retransmit = {.rto = STUN_RETRANSMIT_DEFAULT_RTO,
+                     .attempts = STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
+                     .last_wait = STUN_RETRANSMIT_DEFAULT_LAST_WAIT},
+  };
+  return true;
+}
+
+void client_end(client_t *client) {
+  stun_agent_end(client->agent);
+  close(client->socket);
+}
+
+// handle an event from either poll or receive
+static client_state_t handle_event(client_t const *client,
+                                   stun_event_t const *event,
+                                   response_handler_t on_response,
+                                   void *ctx) {
+  switch (event->type) {
+  case STUN_EVENT_SEND: {
+    auto const message = event->send.transaction->message;
+    if (send(client->socket, message.data, message.size, 0) == -1) {
+      // the retransmission is already scheduled
+      perror("send");
+    }
+    return WAITING;
+  }
+  case STUN_EVENT_RESPONSE:
+    return on_response(event, ctx);
+  case STUN_EVENT_FAILURE:
+    fprintf(stderr, "no usable answer from the server\n");
+    return FAILED;
+  default:
+    return WAITING;
+  }
+}
+
+client_state_t client_run(client_t *client,
+                          stun_result_t first,
+                          response_handler_t on_response,
+                          void *ctx) {
+  if (first != STUN_RESULT_OK) {
+    fprintf(stderr, "request: %s\n", result_name(first));
+    return FAILED;
+  }
+
+  client_state_t state = WAITING;
+  while (state == WAITING) {
+    static uint8_t data[MAX_DATAGRAM_SIZE];
+    size_t size;
+    if (wait_readable(client->socket, stun_agent_deadline(client->agent)) &&
+        read_datagram(client->socket, sizeof(data), data, &size)) {
+      auto const event = stun_agent_receive(
+          client->agent, (stun_const_view_t){.size = size, .data = data});
+      if (event.has_value) {
+        state = handle_event(client, &event.value, on_response, ctx);
+      }
+    }
+
+    stun_optional_event_t event;
+    while (state == WAITING &&
+           (event = stun_agent_poll(client->agent, now())).has_value) {
+      state = handle_event(client, &event.value, on_response, ctx);
+    }
+  }
+
+  return state;
+}
+
+bool print_answer(stun_message_t const *message,
+                  stun_attribute_iterator_t *attributes) {
+  auto const answer = read_binding_answer(message, attributes);
+
+  if (answer.has_unknown) {
+    fprintf(stderr,
+            "the server's answer has a comprehension-required attribute it "
+            "doesn't know: 0x%04X\n",
+            answer.unknown_type);
+    return false;
+  }
+
+  if (answer.success && !answer.has_mapped) {
+    fprintf(stderr, "the server's answer has no mapped address\n");
+    return false;
+  }
+
+  if (!answer.success && answer.error_code == 0) {
+    fprintf(stderr, "the server answered with an error but no code\n");
+    return false;
+  }
+
+  if (answer.error_code == STUN_ERROR_CODE_TRY_ALTERNATE &&
+      answer.has_alternate) {
+    fprintf(stderr, "the server sends us to ");
+    print_address(stderr, &answer.alternate);
+    return false;
+  }
+
+  if (!answer.success) {
+    fprintf(stderr, "the server answered with error %u\n", answer.error_code);
+    return false;
+  }
+
+  print_address(stdout, &answer.mapped);
+  return true;
+}

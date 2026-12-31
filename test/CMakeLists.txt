@@ -50,6 +50,8 @@ if(TARGET stun-server AND TARGET stun-client AND TARGET stun-nat)
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/e2e/examples.sh
       $<TARGET_FILE:stun-server>
       $<TARGET_FILE:stun-client>
+      $<TARGET_FILE:stun-short-term-client>
+      $<TARGET_FILE:stun-long-term-client>
       $<TARGET_FILE:stun-nat>)
   # a client that gets no answer gives up after 39.5 s
   set_tests_properties(examples PROPERTIES
