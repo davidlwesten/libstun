@@ -90,6 +90,69 @@ static void test_message_build_interleaves_class_and_method() {
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 }
 
+static void test_message_build_other() {
+  uint8_t buffer[48];
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const optional = {
+      .type = STUN_ATTRIBUTE_OTHER,
+      .other = {.wire_type = 0x802C, .value = {sizeof(value), value}},
+  };
+  stun_attribute_t const required = {
+      .type = STUN_ATTRIBUTE_OTHER,
+      .other = {.wire_type = 0x0003},
+  };
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &optional));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &required));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
+  TEST_ASSERT_EQUAL_size_t(40, builder.size);
+
+  // "abc" padded to 4 bytes, then an empty value
+  uint8_t const body[] = {0x80, 0x2C, 0, 3, 'a', 'b', 'c', 0, 0x00, 0x03, 0, 0};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(body, buffer + STUN_WIRE_HEADER_MIN_SIZE,
+                                sizeof(body));
+
+  // both parse back
+  auto const parsed = stun_message_parse(
+      (stun_const_view_t){.size = builder.size, .data = buffer}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  auto next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
+  TEST_ASSERT_EQUAL_HEX16(0x802C, next.value.other.wire_type);
+  TEST_ASSERT_EQUAL_size_t(sizeof(value), next.value.other.value.size);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(value, next.value.other.value.data,
+                                sizeof(value));
+
+  next = stun_attribute_next(&attributes);
+  TEST_ASSERT_TRUE(next.has_value);
+  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_OTHER, next.value.type);
+  TEST_ASSERT_EQUAL_HEX16(0x0003, next.value.other.wire_type);
+  TEST_ASSERT_EQUAL_size_t(0, next.value.other.value.size);
+}
+
+static void test_message_build_other_no_space() {
+  // room for the header and the attribute's, but not its value
+  uint8_t buffer[28];
+  uint8_t const value[8] = {};
+  stun_attribute_t const other = {
+      .type = STUN_ATTRIBUTE_OTHER,
+      .other = {.wire_type = 0x802C, .value = {sizeof(value), value}},
+  };
+
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_NO_SPACE,
+                    stun_message_builder_write(&builder, &other));
+  TEST_ASSERT_EQUAL_size_t(STUN_WIRE_HEADER_MIN_SIZE, builder.size);
+}
+
 static void test_attribute_rewind() {
   uint8_t buffer[48];
   uint8_t const value[] = {'a', 'b', 'c'};
@@ -749,12 +812,13 @@ static void test_message_build_write_rejects_unsupported_types() {
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &fingerprint));
 
-  stun_attribute_t const unknown = {
+  // SOFTWARE's wire type, which has to go through its own checks
+  stun_attribute_t const typed = {
       .type = STUN_ATTRIBUTE_OTHER,
-      .other = {.wire_type = 0x7FFF},
+      .other = {.wire_type = 0x8022},
   };
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_message_builder_write(&builder, &unknown));
+                    stun_message_builder_write(&builder, &typed));
 
   stun_attribute_t const mapped = {
       .type = STUN_ATTRIBUTE_MAPPED_ADDRESS,
@@ -1329,6 +1393,8 @@ void message_tests() {
   RUN_TEST(test_message_build);
   RUN_TEST(test_message_build_interleaves_class_and_method);
   RUN_TEST(test_attribute_rewind);
+  RUN_TEST(test_message_build_other);
+  RUN_TEST(test_message_build_other_no_space);
   RUN_TEST(test_message_build_software);
   RUN_TEST(test_message_build_username);
   RUN_TEST(test_message_build_username_max_fits);

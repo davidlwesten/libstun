@@ -5,6 +5,7 @@
 #include "view.h"
 
 #include <assert.h>
+#include <string.h>
 
 // what `attribute` means, or STUN_ATTRIBUTE_READ_INVALID if it doesn't parse
 typedef stun_attribute_read_result_t
@@ -254,6 +255,25 @@ stun_attribute_build(stun_attribute_t const *attribute,
                      stun_view_t out) {
   assert(attribute);
   assert(wire_type);
+
+  // sent as given, unless libstun types it and would skip its checks
+  if (attribute->type == STUN_ATTRIBUTE_OTHER) {
+    auto const other = attribute->other;
+    if (type_from_wire(other.wire_type) != STUN_ATTRIBUTE_OTHER) {
+      return (stun_attribute_write_result_t){.status = STUN_WIRE_INVALID};
+    }
+
+    if (other.value.size > out.size) {
+      return (stun_attribute_write_result_t){.status = STUN_WIRE_NOSPACE};
+    }
+
+    if (other.value.size > 0) {
+      memcpy(out.data, other.value.data, other.value.size);
+    }
+    *wire_type = other.wire_type;
+    return (stun_attribute_write_result_t){.status = STUN_WIRE_OK,
+                                           .written = other.value.size};
+  }
 
   // a type outside the enum can't be sent either
   if ((size_t)attribute->type >= TYPE_COUNT ||

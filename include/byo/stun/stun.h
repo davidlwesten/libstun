@@ -99,9 +99,10 @@ stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
  * @brief The types of attribute we know
  *
  * Attributes of other types come as STUN_ATTRIBUTE_OTHER, with their wire
- * type. So far the agent can send SOFTWARE, USERNAME, REALM, NONCE,
- * PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM, XOR-MAPPED-ADDRESS, ERROR-CODE,
- * UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and ALTERNATE-DOMAIN.
+ * type and value, and can be sent that way. So far the agent can send
+ * SOFTWARE, USERNAME, REALM, NONCE, PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM,
+ * XOR-MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and
+ * ALTERNATE-DOMAIN.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_OTHER = 0,
@@ -520,9 +521,11 @@ stun_message_builder_t stun_transaction_init(stun_transaction_t *transaction,
  * @brief Append an attribute to a message body
  *
  * The attribute is copied into the buffer, read only during the call, and
- * none may point into it. The types a body can hold are SOFTWARE, USERNAME,
- * REALM, NONCE, XOR-MAPPED-ADDRESS (value in wire form, see
- * stun_xor_address_encode), ERROR-CODE and UNKNOWN-ATTRIBUTES.
+ * none may point into it. The types a body can hold are those
+ * stun_attribute_type_t says the agent can send, XOR-MAPPED-ADDRESS's value
+ * in wire form (see stun_xor_address_encode), and STUN_ATTRIBUTE_OTHER: an
+ * extension's attribute, whose value is written as given, unchecked, and
+ * padded with zeros.
  *
  * @param[in,out] builder   The body being built
  * @param[in]     attribute The attribute to append
@@ -531,7 +534,8 @@ stun_message_builder_t stun_transaction_init(stun_transaction_t *transaction,
  *          - STUN_RESULT_INVALID: a type a body can't hold, or a value that
  *            can't be built: an ERROR-CODE outside 300 to 699, a value
  *            longer than its limit, an XOR-MAPPED-ADDRESS family that is
- *            neither IPv4 nor IPv6
+ *            neither IPv4 nor IPv6, or an other attribute of a wire type
+ *            libstun has its own member for
  *          - STUN_RESULT_NO_SPACE: it doesn't fit in the buffer
  *
  * A body that wasn't written is unchanged, but bytes past it may have been.

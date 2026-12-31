@@ -189,6 +189,11 @@ A response or indication can carry unknown comprehension-required types too;
 it's the application's to decide what to do with them. The example clients
 treat such a response as failed, as RFC 8489 says.
 
+An extension's attributes, such as RFC 5780's or TURN's, come as
+`STUN_ATTRIBUTE_OTHER` with their wire type and a view of their value, for
+the application to parse. It sends one the same way, and the builder writes
+the value as given, padded to 4 bytes.
+
 ### Authentication
 
 MESSAGE-INTEGRITY and MESSAGE-INTEGRITY-SHA256 are HMACs over the message

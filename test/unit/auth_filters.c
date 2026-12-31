@@ -844,7 +844,7 @@ static void test_client_request_limits() {
       STUN_RESULT_INVALID,
       stun_message_builder_write(
           &broken_body, &(stun_attribute_t){.type = STUN_ATTRIBUTE_OTHER,
-                                            .other = {.wire_type = 0x7FFF}}));
+                                            .other = {.wire_type = 0x8022}}));
 
   // the failures left nothing in flight
   send_user_request();
