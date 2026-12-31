@@ -318,10 +318,6 @@ typedef struct stun_message {
   stun_transaction_id_t transaction_id;
   /// The types the iterator yields, read with stun_message_has
   uint32_t present;
-  /// The comprehension-required unknown wire types, each once, in order of
-  /// first appearance, keeping the first STUN_UNKNOWN_ATTRIBUTES_MAX: what a
-  /// 420 answer lists. Same rule as stun_message_has.
-  stun_unknown_attributes_t unknown;
 } stun_message_t;
 
 /** @brief Whether a message has an attribute of `type`

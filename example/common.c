@@ -186,14 +186,16 @@ binding_answer_t read_binding_answer(stun_message_t const *message,
                                      stun_attribute_iterator_t *attributes) {
   binding_answer_t answer = {
       .success = message->message_class == STUN_CLASS_SUCCESS,
-      .has_unknown = message->unknown.count > 0,
-      .unknown_type = message->unknown.types[0],
   };
 
   for (auto next = stun_attribute_next(attributes); next.has_value;
        next = stun_attribute_next(attributes)) {
-    if (answer.success &&
-        next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
+    if (!answer.has_unknown && next.value.type == STUN_ATTRIBUTE_OTHER &&
+        stun_attribute_comprehension_required(next.value.other.wire_type)) {
+      answer.has_unknown = true;
+      answer.unknown_type = next.value.other.wire_type;
+    } else if (answer.success &&
+               next.value.type == STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS) {
       answer.has_mapped = true;
       answer.mapped = stun_xor_address_decode(next.value.xor_mapped_address,
                                               message->transaction_id);

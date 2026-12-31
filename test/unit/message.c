@@ -1214,59 +1214,14 @@ static void test_message_summarizes_a_parsed_request() {
                                     (1u << STUN_ATTRIBUTE_FINGERPRINT);
   TEST_ASSERT_EQUAL_UINT32(expected_present, parsed.header.present);
 
-  // PRIORITY is comprehension-required, ICE-CONTROLLED isn't
-  TEST_ASSERT_EQUAL_size_t(1, parsed.header.unknown.count);
-  TEST_ASSERT_EQUAL_HEX16(0x0024, parsed.header.unknown.types[0]);
-
   TEST_ASSERT_TRUE(stun_message_has(&parsed.header, STUN_ATTRIBUTE_USERNAME));
   TEST_ASSERT_FALSE(
       stun_message_has(&parsed.header, STUN_ATTRIBUTE_XOR_MAPPED_ADDRESS));
 }
 
-static void test_message_unknown_list_deduplicates_and_ignores_optional() {
-  uint8_t const data[] = {SUCCESS(32),
-                          // PRIORITY
-                          0x00, 0x24, 0, 4, 1, 2, 3, 4,
-                          // a comprehension-required type we don't know
-                          0x7F, 0xFF, 0, 4, 5, 6, 7, 8,
-                          // PRIORITY again
-                          0x00, 0x24, 0, 4, 1, 2, 3, 4,
-                          // ICE-CONTROLLED, comprehension-optional
-                          0x80, 0x29, 0, 4, 1, 2, 3, 4};
-  auto const parsed = parse(sizeof(data), data);
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-
-  // each required type once, in order of first appearance
-  TEST_ASSERT_EQUAL_size_t(2, parsed.header.unknown.count);
-  TEST_ASSERT_EQUAL_HEX16(0x0024, parsed.header.unknown.types[0]);
-  TEST_ASSERT_EQUAL_HEX16(0x7FFF, parsed.header.unknown.types[1]);
-}
-
-static void test_message_unknown_list_keeps_the_first_max() {
-  // nine distinct comprehension-required types, only the first eight kept
-  uint8_t data[20 + 9 * 8] = {};
-  uint8_t const header[] = {REQUEST(9 * 8)};
-  memcpy(data, header, sizeof(header));
-  for (size_t i = 0; i < 9; i++) {
-    uint8_t *const at = data + STUN_WIRE_HEADER_MIN_SIZE + i * 8;
-    at[0] = 0x00;
-    at[1] = (uint8_t)(0x30 + i);
-    at[3] = 4;
-    memset(at + 4, (int)i, 4);
-  }
-
-  auto const parsed = parse(sizeof(data), data);
-  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
-  TEST_ASSERT_EQUAL_size_t(STUN_UNKNOWN_ATTRIBUTES_MAX,
-                           parsed.header.unknown.count);
-  for (size_t i = 0; i < STUN_UNKNOWN_ATTRIBUTES_MAX; i++) {
-    TEST_ASSERT_EQUAL_HEX16(0x30 + i, parsed.header.unknown.types[i]);
-  }
-}
-
 static void test_message_ignores_attributes_after_integrity() {
   // anything after MESSAGE-INTEGRITY other than FINGERPRINT is skipped, so it
-  // goes into neither the summary nor the unknown list
+  // isn't in the summary
   uint8_t const data[] = {
       REQUEST(48),
       // PRIORITY
@@ -1329,9 +1284,6 @@ static void test_message_ignores_attributes_after_integrity() {
       (1u << STUN_ATTRIBUTE_OTHER) | (1u << STUN_ATTRIBUTE_MESSAGE_INTEGRITY);
   TEST_ASSERT_EQUAL_UINT32(expected_present, parsed.header.present);
   TEST_ASSERT_FALSE(stun_message_has(&parsed.header, STUN_ATTRIBUTE_SOFTWARE));
-
-  TEST_ASSERT_EQUAL_size_t(1, parsed.header.unknown.count);
-  TEST_ASSERT_EQUAL_HEX16(0x0024, parsed.header.unknown.types[0]);
 }
 
 static void test_message_broken_by_attribute_after_fingerprint() {
@@ -1421,8 +1373,6 @@ void message_tests() {
   RUN_TEST(test_message_mapped_and_xor_mapped_address);
   RUN_TEST(test_message_fingerprint);
   RUN_TEST(test_message_summarizes_a_parsed_request);
-  RUN_TEST(test_message_unknown_list_deduplicates_and_ignores_optional);
-  RUN_TEST(test_message_unknown_list_keeps_the_first_max);
   RUN_TEST(test_message_ignores_attributes_after_integrity);
   RUN_TEST(test_message_broken_by_attribute_after_fingerprint);
 }

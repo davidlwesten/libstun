@@ -162,6 +162,31 @@ static stun_result_t redirect(stun_event_t const *event,
   return result;
 }
 
+// the request's comprehension-required types, each once, up to what a 420
+// lists: this server understands none that libstun doesn't
+static stun_unknown_attributes_t
+unknown_types(stun_attribute_iterator_t *attributes) {
+  stun_unknown_attributes_t unknown = {};
+  for (auto next = stun_attribute_next(attributes); next.has_value;
+       next = stun_attribute_next(attributes)) {
+    if (next.value.type != STUN_ATTRIBUTE_OTHER ||
+        !stun_attribute_comprehension_required(next.value.other.wire_type)) {
+      continue;
+    }
+
+    bool listed = false;
+    for (size_t i = 0; i < unknown.count; i++) {
+      listed = listed || unknown.types[i] == next.value.other.wire_type;
+    }
+
+    if (!listed && unknown.count < STUN_UNKNOWN_ATTRIBUTES_MAX) {
+      unknown.types[unknown.count++] = next.value.other.wire_type;
+    }
+  }
+
+  return unknown;
+}
+
 // answer a request that passed its checks, signed as `integrity` says: a 420
 // for comprehension-required attributes we don't know, else the reply
 static void answer(stun_event_t const *event,
@@ -170,14 +195,17 @@ static void answer(stun_event_t const *event,
                    stun_integrity_t integrity) {
   stun_result_t result;
 
-  if (event->request.message.unknown.count > 0) {
+  auto const unknown = unknown_types(event->request.attributes);
+  // the reply reads the attributes from the first
+  stun_attribute_rewind(event->request.attributes);
+  if (unknown.count > 0) {
     stun_attribute_t const error_code = {
         .type = STUN_ATTRIBUTE_ERROR_CODE,
         .error_code = STUN_ERROR_CODE_UNKNOWN_ATTRIBUTE,
     };
     stun_attribute_t const unknown_attributes = {
         .type = STUN_ATTRIBUTE_UNKNOWN_ATTRIBUTES,
-        .unknown_attributes = event->request.message.unknown,
+        .unknown_attributes = unknown,
     };
     result = stun_message_builder_write(&exchange->body, &error_code);
     if (result == STUN_RESULT_OK) {

@@ -1855,8 +1855,8 @@ static void test_agent_passes_on_signed_request() {
   TEST_ASSERT_EQUAL(STUN_EVENT_REQUEST, last_received.value.type);
 
   // the event's message summarizes what parsing found: SOFTWARE, PRIORITY
-  // and ICE-CONTROLLED as unknown, USERNAME, MESSAGE-INTEGRITY and
-  // FINGERPRINT, and PRIORITY as the only comprehension-required unknown
+  // and ICE-CONTROLLED as other, USERNAME, MESSAGE-INTEGRITY and
+  // FINGERPRINT
   uint32_t const expected_present = (1u << STUN_ATTRIBUTE_SOFTWARE) |
                                     (1u << STUN_ATTRIBUTE_OTHER) |
                                     (1u << STUN_ATTRIBUTE_USERNAME) |
@@ -1864,10 +1864,6 @@ static void test_agent_passes_on_signed_request() {
                                     (1u << STUN_ATTRIBUTE_FINGERPRINT);
   TEST_ASSERT_EQUAL_UINT32(expected_present,
                            last_received.value.request.message.present);
-  TEST_ASSERT_EQUAL_size_t(1,
-                           last_received.value.request.message.unknown.count);
-  TEST_ASSERT_EQUAL_HEX16(0x0024,
-                          last_received.value.request.message.unknown.types[0]);
 
   // whether it's signed with the right key is for the application to judge
   auto const integrity =

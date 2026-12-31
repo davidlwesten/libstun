@@ -60,20 +60,6 @@ bool stun_message_read_header(
   return true;
 }
 
-// record a wire type in the list once, up to its limit
-static void record_unknown(stun_unknown_attributes_t *unknown,
-                           uint16_t wire_type) {
-  for (size_t i = 0; i < unknown->count; i++) {
-    if (unknown->types[i] == wire_type) {
-      return;
-    }
-  }
-
-  if (unknown->count < STUN_UNKNOWN_ATTRIBUTES_MAX) {
-    unknown->types[unknown->count++] = wire_type;
-  }
-}
-
 stun_message_parse_result_t
 stun_message_parse(stun_const_view_t datagram,
                    stun_attribute_iterator_t *attributes) {
@@ -106,16 +92,10 @@ stun_message_parse(stun_const_view_t datagram,
   auto reader = stun_attribute_reader_init(&header, datagram);
   stun_attribute_read_result_t read;
   uint32_t present = 0;
-  stun_unknown_attributes_t unknown = {.count = 0};
   do {
     read = stun_attribute_reader_next(&reader);
     if (read.status == STUN_ATTRIBUTE_READ_ATTRIBUTE) {
       present |= 1u << (unsigned)read.attribute.type;
-      if (read.attribute.type == STUN_ATTRIBUTE_OTHER &&
-          stun_attribute_comprehension_required(
-              read.attribute.other.wire_type)) {
-        record_unknown(&unknown, read.attribute.other.wire_type);
-      }
     }
   } while (read.status == STUN_ATTRIBUTE_READ_ATTRIBUTE);
 
@@ -124,7 +104,6 @@ stun_message_parse(stun_const_view_t datagram,
   }
 
   header.present = present;
-  header.unknown = unknown;
 
   *attributes = (stun_attribute_iterator_t){
       .reader = stun_attribute_reader_init(&header, datagram),

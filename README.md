@@ -176,9 +176,14 @@ application finds MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256 among the
 other attributes and checks it with its key, using `stun_integrity_check` or
 `stun_integrity_sha256_check`.
 
-A server answers a request with comprehension-required types it doesn't
-understand (`stun_attribute_comprehension_required`) with 420 and UNKNOWN-ATTRIBUTES listing
-them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.
+Which attributes are understood is the application's to say, since only
+it knows which of libstun's `STUN_ATTRIBUTE_OTHER` types it handles. A
+server walks a request's attributes, and answers one with
+comprehension-required types it doesn't understand
+(`stun_attribute_comprehension_required`) with 420 and UNKNOWN-ATTRIBUTES
+listing them, each once, up to `STUN_UNKNOWN_ATTRIBUTES_MAX`.
+`stun_attribute_rewind` starts the attributes over for whatever reads them
+next.
 
 A response or indication can carry unknown comprehension-required types too;
 it's the application's to decide what to do with them. The example clients
