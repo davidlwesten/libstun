@@ -118,16 +118,26 @@ if "$CLIENT" "127.0.0.1:$port" > /dev/null 2> "$err"; then
 fi
 grep -q 400 "$err" || fail "stun-client without credentials didn't mention 400: $(cat "$err")"
 
-# a server that requires long-term credentials: the client's bare first
-# request is challenged, and the retry under the learned realm and nonce
-# is accepted
-start_server -u user -p secret -r example.org 0
+# a long-term client against a server offering `$1` comes through
+long_term_with() {
+  start_server -u user -p secret -r example.org -k "$1" 0
 
-output=$("$CLIENT" -u user -p secret -l "127.0.0.1:$port") || fail "stun-client with the right long-term credentials failed"
-case $output in
-"127.0.0.1:"*) ;;
-*) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
-esac
+  output=$("$CLIENT" -u user -p secret -l "127.0.0.1:$port") || fail "stun-client against a server offering $1 failed"
+  case $output in
+  "127.0.0.1:"*) ;;
+  *) fail "stun-client printed '$output', expected the server to see us at 127.0.0.1" ;;
+  esac
+}
+
+# the client's bare first request is challenged, and the retry under the
+# learned realm and nonce is accepted, whichever algorithms the server
+# offers, legacy servers that offer none included
+long_term_with sha256,md5
+long_term_with md5
+long_term_with none
+
+# the default server offers both
+start_server -u user -p secret -r example.org 0
 
 # a wrong password: the challenge is learned and the retry signed under
 # it, but the same realm comes back refused, which is the end of the

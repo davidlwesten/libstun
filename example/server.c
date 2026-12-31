@@ -320,7 +320,8 @@ static void poll_events(app_t *app) {
 
 static void usage(char const *program) {
   fprintf(stderr,
-          "usage: %s [-u user -p password [-r realm]] [-a alternate] [port]\n",
+          "usage: %s [-u user -p password [-r realm [-k algorithms]]]\n"
+          "       [-a alternate] [port]\n",
           program);
   fprintf(stderr,
           "       the password is used byte for byte, with no Unicode\n"
@@ -328,6 +329,9 @@ static void usage(char const *program) {
           "       with a realm, credentials are long-term: requests get\n"
           "       challenged until they carry the realm, a nonce of\n"
           "       this server's, and a signature under all three\n"
+          "       the algorithms it offers to derive long-term keys with:\n"
+          "       sha256, md5, or sha256,md5, the default; none serves\n"
+          "       only clients that predate them\n"
           "       with an alternate, host:port, requests are answered 300\n"
           "       (Try Alternate), sending clients there\n");
 }
@@ -414,7 +418,8 @@ static void short_term_mode(app_t *app, credentials_t const *credentials) {
 
 static void long_term_mode(app_t *app,
                            credentials_t const *credentials,
-                           char const *realm) {
+                           char const *realm,
+                           uint8_t algorithms) {
   long_term_t long_term = {
       .user =
           {
@@ -427,6 +432,7 @@ static void long_term_mode(app_t *app,
               .secret = {.size = sizeof(long_term.secret),
                          .data = long_term.secret},
               .lifetime = 60000,
+              .algorithms = algorithms,
           },
   };
 
@@ -441,12 +447,56 @@ static void long_term_mode(app_t *app,
   serve(app);
 }
 
+// the set `list` names, sha256 and md5 comma-separated, or none; false
+// for anything else
+static bool parse_algorithms(char const *list, uint8_t *algorithms) {
+  if (strcmp(list, "none") == 0) {
+    *algorithms = 0;
+    return true;
+  }
+
+  struct {
+    char const *name;
+    uint8_t bit;
+  } const names[] = {
+      {"sha256", STUN_AUTH_ALGORITHM_SHA256},
+      {"md5", STUN_AUTH_ALGORITHM_MD5},
+  };
+  uint8_t set = 0;
+  char const *rest = list;
+  while (true) {
+    size_t const length = strcspn(rest, ",");
+    bool known = false;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+      if (length == strlen(names[i].name) &&
+          strncmp(rest, names[i].name, length) == 0) {
+        set |= names[i].bit;
+        known = true;
+      }
+    }
+
+    if (!known) {
+      return false;
+    }
+
+    if (rest[length] == '\0') {
+      break;
+    }
+
+    rest += length + 1;
+  }
+
+  *algorithms = set;
+  return true;
+}
+
 int main(int argc, char *argv[]) {
   credentials_t credentials = {};
   char const *realm = nullptr;
+  char const *algorithm_list = nullptr;
   char const *alternate = nullptr;
   int opt;
-  while ((opt = getopt(argc, argv, "u:p:r:a:")) != -1) {
+  while ((opt = getopt(argc, argv, "u:p:r:k:a:")) != -1) {
     switch (opt) {
     case 'u':
       credentials.user = optarg;
@@ -457,6 +507,9 @@ int main(int argc, char *argv[]) {
     case 'r':
       realm = optarg;
       break;
+    case 'k':
+      algorithm_list = optarg;
+      break;
     case 'a':
       alternate = optarg;
       break;
@@ -466,10 +519,14 @@ int main(int argc, char *argv[]) {
     }
   }
 
-  // the user and password come together, and a realm only with them
+  // the user and password come together, a realm only with them, and
+  // algorithms only with a realm
+  uint8_t algorithms = STUN_AUTH_ALGORITHM_SHA256 | STUN_AUTH_ALGORITHM_MD5;
   bool const complete =
       (credentials.user == nullptr) == (credentials.password == nullptr) &&
-      (realm == nullptr || credentials.password != nullptr);
+      (realm == nullptr || credentials.password != nullptr) &&
+      (algorithm_list == nullptr ||
+       (realm != nullptr && parse_algorithms(algorithm_list, &algorithms)));
   if (!complete || argc - optind > 1) {
     usage(argv[0]);
     return EXIT_FAILURE;
@@ -514,7 +571,7 @@ int main(int argc, char *argv[]) {
 
   // each mode serves until the socket fails
   if (realm != nullptr) {
-    long_term_mode(&app, &credentials, realm);
+    long_term_mode(&app, &credentials, realm, algorithms);
   } else if (credentials.password != nullptr) {
     short_term_mode(&app, &credentials);
   } else {

@@ -265,6 +265,18 @@ stdout as `listening on port N`:
 ./build/example/stun-server 0
 ```
 
+With `-u` and `-p` it requires short-term credentials, and with `-r` as
+well long-term ones in that realm. A long-term server offers SHA-256 and
+MD5 keys in PASSWORD-ALGORITHMS, and prints the key and signature of each
+request it verifies; `-k` names the algorithms it offers, `none` serving
+only clients that predate them. The client's `-l` follows the server:
+
+```sh
+./build/example/stun-server -u user -p secret -r example.org
+./build/example/stun-server -u user -p secret -r example.org -k md5
+./build/example/stun-client -u user -p secret -l stun.example.org
+```
+
 With `-a`, it answers every request with 300 (Try Alternate) and that
 address in ALTERNATE-SERVER. The client prints where it was sent and stops:
 following a redirect is the application's choice, and only one whose 300
