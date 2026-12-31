@@ -13,7 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
-stun_time_ms_t now(void) {
+stun_time_ms_t now() {
   struct timespec ts = {};
   [[maybe_unused]] int const result = clock_gettime(CLOCK_MONOTONIC, &ts);
   assert(result == 0);

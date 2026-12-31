@@ -14,7 +14,7 @@
 static constexpr size_t MAX_DATAGRAM_SIZE = 1500;
 
 // Monotonic milliseconds, the clock the agent runs on
-stun_time_ms_t now(void);
+stun_time_ms_t now();
 
 // The stun_rng callback, reading getrandom
 bool fill(void *ctx, size_t size, uint8_t data[]);
