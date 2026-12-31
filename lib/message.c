@@ -338,3 +338,11 @@ stun_attribute_next(stun_attribute_iterator_t *iterator) {
       .value = read.attribute,
   };
 }
+
+void stun_attribute_rewind(stun_attribute_iterator_t *iterator) {
+  assert(iterator);
+
+  auto const header = iterator->reader.header;
+  auto const message = iterator->reader.message;
+  iterator->reader = stun_attribute_reader_init(&header, message);
+}

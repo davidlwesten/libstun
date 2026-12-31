@@ -258,12 +258,20 @@ typedef struct stun_attribute_iterator stun_attribute_iterator_t;
 /**
  * @brief Get the next attribute
  *
- * The iterator only moves forward, so each attribute is read once.
+ * The iterator only moves forward; stun_attribute_rewind starts it over.
  *
  * @returns The attribute, or nothing after the last one
  */
 stun_optional_attribute_t
 stun_attribute_next(stun_attribute_iterator_t *iterator);
+
+/**
+ * @brief Start over at the first attribute
+ *
+ * So the attributes can be walked more than once, e.g. once for the types
+ * the application doesn't understand and again to read the ones it does.
+ */
+void stun_attribute_rewind(stun_attribute_iterator_t *iterator);
 
 /**
  * @brief The error codes RFC 8489 defines

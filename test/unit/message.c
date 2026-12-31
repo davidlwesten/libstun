@@ -90,6 +90,36 @@ static void test_message_build_interleaves_class_and_method() {
   TEST_ASSERT_EQUAL_HEX8(0x11, buffer[1]);
 }
 
+static void test_attribute_rewind() {
+  uint8_t buffer[48];
+  uint8_t const value[] = {'a', 'b', 'c'};
+  stun_attribute_t const software = {
+      .type = STUN_ATTRIBUTE_SOFTWARE,
+      .software = {sizeof(value), value},
+  };
+  auto builder =
+      begin(buffer, sizeof(buffer), STUN_CLASS_REQUEST, STUN_METHOD_BINDING);
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_write(&builder, &software));
+  TEST_ASSERT_EQUAL(STUN_RESULT_OK,
+                    stun_message_builder_end(&builder, (stun_integrity_t){}));
+  auto const parsed = stun_message_parse(
+      (stun_const_view_t){.size = builder.size, .data = buffer}, &attributes);
+  TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
+
+  // walked to the end, then from the start again, with nothing changed
+  for (int pass = 0; pass < 2; pass++) {
+    auto next = stun_attribute_next(&attributes);
+    TEST_ASSERT_TRUE(next.has_value);
+    TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_SOFTWARE, next.value.type);
+    next = stun_attribute_next(&attributes);
+    TEST_ASSERT_TRUE(next.has_value);
+    TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_FINGERPRINT, next.value.type);
+    TEST_ASSERT_FALSE(stun_attribute_next(&attributes).has_value);
+    stun_attribute_rewind(&attributes);
+  }
+}
+
 static void test_message_build_software() {
   uint8_t buffer[48];
   uint8_t const value[] = {'a', 'b', 'c'};
@@ -1346,6 +1376,7 @@ static void test_message_broken_by_attribute_after_fingerprint() {
 void message_tests() {
   RUN_TEST(test_message_build);
   RUN_TEST(test_message_build_interleaves_class_and_method);
+  RUN_TEST(test_attribute_rewind);
   RUN_TEST(test_message_build_software);
   RUN_TEST(test_message_build_username);
   RUN_TEST(test_message_build_username_max_fits);
