@@ -11,7 +11,7 @@ stun_auth_short_term_client_request(stun_auth_short_term_client_t const *client,
                                     stun_agent_t *agent,
                                     stun_transaction_t *transaction,
                                     stun_method_type_t method,
-                                    stun_retransmit_config_t const *retransmit,
+                                    stun_retransmit_config_t retransmit,
                                     stun_message_builder_t *body) {
   assert(client);
   assert(agent);
@@ -87,7 +87,7 @@ stun_auth_long_term_client_request(stun_auth_long_term_client_t const *client,
                                    stun_agent_t *agent,
                                    stun_transaction_t *transaction,
                                    stun_method_type_t method,
-                                   stun_retransmit_config_t const *retransmit,
+                                   stun_retransmit_config_t retransmit,
                                    stun_message_builder_t *body) {
   assert(client);
   assert(agent);

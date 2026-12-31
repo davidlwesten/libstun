@@ -120,7 +120,7 @@ static stun_result_t long_term_send(app_t *app,
   auto body = stun_transaction_init(transaction, app->long_term.buffer, app);
   return stun_auth_long_term_client_request(&app->long_term.client, app->agent,
                                             transaction, STUN_METHOD_BINDING,
-                                            &app->retransmit, &body);
+                                            app->retransmit, &body);
 }
 
 // send again with what the challenge taught
@@ -281,7 +281,7 @@ plain_mode(app_t *app, stun_transaction_t *transaction, stun_view_t buffer) {
   auto const body = stun_transaction_init(transaction, buffer, app);
   app->mode = PLAIN;
   return start(app, stun_agent_request(app->agent, transaction,
-                                       STUN_METHOD_BINDING, &app->retransmit,
+                                       STUN_METHOD_BINDING, app->retransmit,
                                        (stun_const_view_t){}, &body));
 }
 
@@ -298,7 +298,7 @@ static state_t short_term_mode(app_t *app,
   auto body = stun_transaction_init(transaction, buffer, app);
   return start(app, stun_auth_short_term_client_request(
                         &app->short_term, app->agent, transaction,
-                        STUN_METHOD_BINDING, &app->retransmit, &body));
+                        STUN_METHOD_BINDING, app->retransmit, &body));
 }
 
 static state_t long_term_mode(app_t *app,

@@ -68,7 +68,7 @@ stun_result_t sim_client_request(sim_client_t *client,
                                           transaction->ctx);
   auto const result =
       stun_agent_request(client->agent, transaction, STUN_METHOD_BINDING,
-                         &client->retransmit, (stun_const_view_t){}, &body);
+                         client->retransmit, (stun_const_view_t){}, &body);
 
   if (result == STUN_RESULT_OK) {
     client->slots[slot] = SIM_SLOT_REQUESTED;

@@ -145,7 +145,7 @@ static void send_request(stun_const_view_t key,
   auto const b1 = body(&request_transaction, count, attributes);
   TEST_ASSERT_EQUAL(STUN_RESULT_OK,
                     stun_agent_request(client, &request_transaction,
-                                       STUN_METHOD_BINDING, &retransmit, key,
+                                       STUN_METHOD_BINDING, retransmit, key,
                                        &b1));
   send_to_wire(client, &request_transaction, request_wire, &request_size);
 }

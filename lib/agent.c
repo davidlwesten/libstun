@@ -172,13 +172,12 @@ static stun_result_t send(stun_agent_t *agent,
 stun_result_t stun_agent_request(stun_agent_t *agent,
                                  stun_transaction_t *transaction,
                                  stun_method_type_t method,
-                                 stun_retransmit_config_t const *retransmit,
+                                 stun_retransmit_config_t retransmit,
                                  stun_const_view_t integrity_key,
                                  stun_message_builder_t const *body) {
-  assert(retransmit);
 
   return send(agent, transaction, body, STUN_CLASS_REQUEST, method, nullptr,
-              integrity_key, *retransmit, STUN_TRANSPORT_RELIABLE);
+              integrity_key, retransmit, STUN_TRANSPORT_RELIABLE);
 }
 
 stun_result_t stun_agent_indication(stun_agent_t *agent,

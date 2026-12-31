@@ -36,7 +36,7 @@ int main(void) {
                                          STUN_RETRANSMIT_DEFAULT_ATTEMPTS,
                                          STUN_RETRANSMIT_DEFAULT_LAST_WAIT};
 
-  if (stun_agent_request(agent, &transaction, STUN_METHOD_BINDING, &retransmit,
+  if (stun_agent_request(agent, &transaction, STUN_METHOD_BINDING, retransmit,
                          (stun_const_view_t){0, NULL},
                          &body) != STUN_RESULT_OK) {
     return 1;

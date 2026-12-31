@@ -510,8 +510,7 @@ stun_message_builder_write(stun_message_builder_t *builder,
  * @param[in]     agent         The agent to send through
  * @param[in,out] transaction   A transaction that isn't in flight
  * @param[in]     method        The request's method
- * @param[in]     retransmit    How the request is retransmitted; read during
- *                              the call
+ * @param[in]     retransmit    How the request is retransmitted
  * @param[in]     integrity_key Signs the message with MESSAGE-INTEGRITY;
  *                              empty means it isn't signed
  * @param[in]     body          The body stun_transaction_init returned for
@@ -526,7 +525,7 @@ STUN_NODISCARD stun_result_t
 stun_agent_request(stun_agent_t *agent,
                    stun_transaction_t *transaction,
                    stun_method_type_t method,
-                   stun_retransmit_config_t const *retransmit,
+                   stun_retransmit_config_t retransmit,
                    stun_const_view_t integrity_key,
                    stun_message_builder_t const *body);
 
