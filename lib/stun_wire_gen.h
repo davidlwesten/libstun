@@ -307,7 +307,8 @@ constexpr size_t STUN_WIRE_MESSAGE_INTEGRITY_SHA256_MAX_SIZE = 32;
 stun_wire_status stun_wire_header_decode(struct stun_wire_header *out,
                                          const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_header_encode(const struct stun_wire_header *in,
                                          uint8_t *buf, size_t cap,
                                          size_t *written);
@@ -320,12 +321,14 @@ size_t stun_wire_header_encoded_size(const struct stun_wire_header *in);
 stun_wire_status stun_wire_message_decode(struct stun_wire_message *out,
                                           const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_message_encode(const struct stun_wire_message *in,
                                           uint8_t *buf, size_t cap,
                                           size_t *written);
 
-/* Exact number of bytes stun_wire_message_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_message_encode will write, if it
+ * succeeds. */
 size_t stun_wire_message_encoded_size(const struct stun_wire_message *in);
 
 /* Decode one Address. Views in *out borrow buf: keep buf alive and
@@ -333,12 +336,14 @@ size_t stun_wire_message_encoded_size(const struct stun_wire_message *in);
 stun_wire_status stun_wire_address_decode(struct stun_wire_address *out,
                                           const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_address_encode(const struct stun_wire_address *in,
                                           uint8_t *buf, size_t cap,
                                           size_t *written);
 
-/* Exact number of bytes stun_wire_address_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_address_encode will write, if it
+ * succeeds. */
 size_t stun_wire_address_encoded_size(const struct stun_wire_address *in);
 
 /* Decode one Fingerprint. Views in *out borrow buf: keep buf alive and
@@ -346,12 +351,14 @@ size_t stun_wire_address_encoded_size(const struct stun_wire_address *in);
 stun_wire_status stun_wire_fingerprint_decode(
     struct stun_wire_fingerprint *out, const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_fingerprint_encode(
     const struct stun_wire_fingerprint *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_fingerprint_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_fingerprint_encode will write, if it
+ * succeeds. */
 size_t stun_wire_fingerprint_encoded_size(
     const struct stun_wire_fingerprint *in);
 
@@ -360,12 +367,14 @@ size_t stun_wire_fingerprint_encoded_size(
 stun_wire_status stun_wire_error_code_decode(struct stun_wire_error_code *out,
                                              const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_error_code_encode(
     const struct stun_wire_error_code *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_error_code_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_error_code_encode will write, if it
+ * succeeds. */
 size_t stun_wire_error_code_encoded_size(
     const struct stun_wire_error_code *in);
 
@@ -374,12 +383,14 @@ size_t stun_wire_error_code_encoded_size(
 stun_wire_status stun_wire_software_decode(struct stun_wire_software *out,
                                            const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_software_encode(const struct stun_wire_software *in,
                                            uint8_t *buf, size_t cap,
                                            size_t *written);
 
-/* Exact number of bytes stun_wire_software_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_software_encode will write, if it
+ * succeeds. */
 size_t stun_wire_software_encoded_size(const struct stun_wire_software *in);
 
 /* Decode one Username. Views in *out borrow buf: keep buf alive and
@@ -387,12 +398,14 @@ size_t stun_wire_software_encoded_size(const struct stun_wire_software *in);
 stun_wire_status stun_wire_username_decode(struct stun_wire_username *out,
                                            const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_username_encode(const struct stun_wire_username *in,
                                            uint8_t *buf, size_t cap,
                                            size_t *written);
 
-/* Exact number of bytes stun_wire_username_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_username_encode will write, if it
+ * succeeds. */
 size_t stun_wire_username_encoded_size(const struct stun_wire_username *in);
 
 /* Decode one Realm. Views in *out borrow buf: keep buf alive and
@@ -400,7 +413,8 @@ size_t stun_wire_username_encoded_size(const struct stun_wire_username *in);
 stun_wire_status stun_wire_realm_decode(struct stun_wire_realm *out,
                                         const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_realm_encode(const struct stun_wire_realm *in,
                                         uint8_t *buf, size_t cap,
                                         size_t *written);
@@ -413,7 +427,8 @@ size_t stun_wire_realm_encoded_size(const struct stun_wire_realm *in);
 stun_wire_status stun_wire_nonce_decode(struct stun_wire_nonce *out,
                                         const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_nonce_encode(const struct stun_wire_nonce *in,
                                         uint8_t *buf, size_t cap,
                                         size_t *written);
@@ -426,12 +441,14 @@ size_t stun_wire_nonce_encoded_size(const struct stun_wire_nonce *in);
 stun_wire_status stun_wire_alternate_domain_decode(
     struct stun_wire_alternate_domain *out, const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_alternate_domain_encode(
     const struct stun_wire_alternate_domain *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_alternate_domain_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_alternate_domain_encode will write, if it
+ * succeeds. */
 size_t stun_wire_alternate_domain_encoded_size(
     const struct stun_wire_alternate_domain *in);
 
@@ -440,12 +457,14 @@ size_t stun_wire_alternate_domain_encoded_size(
 stun_wire_status stun_wire_unknown_attributes_decode(
     struct stun_wire_unknown_attributes *out, const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_unknown_attributes_encode(
     const struct stun_wire_unknown_attributes *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_unknown_attributes_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_unknown_attributes_encode will write, if it
+ * succeeds. */
 size_t stun_wire_unknown_attributes_encoded_size(
     const struct stun_wire_unknown_attributes *in);
 
@@ -454,12 +473,14 @@ size_t stun_wire_unknown_attributes_encoded_size(
 stun_wire_status stun_wire_password_algorithms_decode(
     struct stun_wire_password_algorithms *out, const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_password_algorithms_encode(
     const struct stun_wire_password_algorithms *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_password_algorithms_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_password_algorithms_encode will write, if it
+ * succeeds. */
 size_t stun_wire_password_algorithms_encoded_size(
     const struct stun_wire_password_algorithms *in);
 
@@ -468,12 +489,14 @@ size_t stun_wire_password_algorithms_encoded_size(
 stun_wire_status stun_wire_password_algorithm_decode(
     struct stun_wire_password_algorithm *out, const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_password_algorithm_encode(
     const struct stun_wire_password_algorithm *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_password_algorithm_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_password_algorithm_encode will write, if it
+ * succeeds. */
 size_t stun_wire_password_algorithm_encoded_size(
     const struct stun_wire_password_algorithm *in);
 
@@ -482,12 +505,14 @@ size_t stun_wire_password_algorithm_encoded_size(
 stun_wire_status stun_wire_message_integrity_decode(
     struct stun_wire_message_integrity *out, const uint8_t *buf, size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_message_integrity_encode(
     const struct stun_wire_message_integrity *in, uint8_t *buf, size_t cap,
     size_t *written);
 
-/* Exact number of bytes stun_wire_message_integrity_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_message_integrity_encode will write, if it
+ * succeeds. */
 size_t stun_wire_message_integrity_encoded_size(
     const struct stun_wire_message_integrity *in);
 
@@ -497,12 +522,14 @@ stun_wire_status stun_wire_message_integrity_sha256_decode(
     struct stun_wire_message_integrity_sha256 *out, const uint8_t *buf,
     size_t len);
 
-/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length. */
+/* Encode into buf[0..cap). On STUN_WIRE_OK, *written is the encoded length.
+ * Views in *in must not overlap buf. */
 stun_wire_status stun_wire_message_integrity_sha256_encode(
     const struct stun_wire_message_integrity_sha256 *in, uint8_t *buf,
     size_t cap, size_t *written);
 
-/* Exact number of bytes stun_wire_message_integrity_sha256_encode will write, if it succeeds. */
+/* Exact number of bytes stun_wire_message_integrity_sha256_encode will write,
+ * if it succeeds. */
 size_t stun_wire_message_integrity_sha256_encoded_size(
     const struct stun_wire_message_integrity_sha256 *in);
 

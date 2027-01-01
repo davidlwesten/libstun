@@ -131,15 +131,18 @@ static void walk_alternate_domain(const struct stun_wire_alternate_domain *v) {
     walk_bytes(&v->name);
 }
 
-static void walk_unknown_attributes(const struct stun_wire_unknown_attributes *v) {
+static void walk_unknown_attributes(
+    const struct stun_wire_unknown_attributes *v) {
     walk_bytes(&v->types);
 }
 
-static void walk_password_algorithm_entry(const struct stun_wire_password_algorithm_entry *v) {
+static void walk_password_algorithm_entry(
+    const struct stun_wire_password_algorithm_entry *v) {
     walk_bytes(&v->parameters);
 }
 
-static void walk_password_algorithms(const struct stun_wire_password_algorithms *v) {
+static void walk_password_algorithms(
+    const struct stun_wire_password_algorithms *v) {
     {
         struct stun_wire_password_algorithm_entry_iter it;
         struct stun_wire_password_algorithm_entry item;
@@ -149,15 +152,18 @@ static void walk_password_algorithms(const struct stun_wire_password_algorithms 
     }
 }
 
-static void walk_password_algorithm(const struct stun_wire_password_algorithm *v) {
+static void walk_password_algorithm(
+    const struct stun_wire_password_algorithm *v) {
     walk_bytes(&v->parameters);
 }
 
-static void walk_message_integrity(const struct stun_wire_message_integrity *v) {
+static void walk_message_integrity(
+    const struct stun_wire_message_integrity *v) {
     (void)v;
 }
 
-static void walk_message_integrity_sha256(const struct stun_wire_message_integrity_sha256 *v) {
+static void walk_message_integrity_sha256(
+    const struct stun_wire_message_integrity_sha256 *v) {
     (void)v;
 }
 
@@ -218,7 +224,8 @@ static void build_address(struct src *in, struct stun_wire_address *v) {
     }
 }
 
-static void build_fingerprint(struct src *in, struct stun_wire_fingerprint *v) {
+static void build_fingerprint(struct src *in,
+                              struct stun_wire_fingerprint *v) {
     v->crc = (uint32_t)(take_u32(in) & 0xffffffff);
 }
 
@@ -244,20 +251,24 @@ static void build_nonce(struct src *in, struct stun_wire_nonce *v) {
     take_bytes(in, &v->value, SIZE_MAX);
 }
 
-static void build_alternate_domain(struct src *in, struct stun_wire_alternate_domain *v) {
+static void build_alternate_domain(struct src *in,
+                                   struct stun_wire_alternate_domain *v) {
     take_bytes(in, &v->name, SIZE_MAX);
 }
 
-static void build_unknown_attributes(struct src *in, struct stun_wire_unknown_attributes *v) {
+static void build_unknown_attributes(struct src *in,
+                                     struct stun_wire_unknown_attributes *v) {
     take_bytes(in, &v->types, SIZE_MAX);
 }
 
-static void build_password_algorithm_entry(struct src *in, struct stun_wire_password_algorithm_entry *v) {
+static void build_password_algorithm_entry(
+    struct src *in, struct stun_wire_password_algorithm_entry *v) {
     v->algorithm = (uint16_t)(take_u32(in) & 0xffff);
     take_bytes(in, &v->parameters, 0xffff);
 }
 
-static void build_password_algorithms(struct src *in, struct stun_wire_password_algorithms *v) {
+static void build_password_algorithms(
+    struct src *in, struct stun_wire_password_algorithms *v) {
     {
         size_t n = take_u8(in) % 4;
         struct stun_wire_password_algorithm_entry *items = arena_alloc(n * sizeof *items);
@@ -270,16 +281,19 @@ static void build_password_algorithms(struct src *in, struct stun_wire_password_
     }
 }
 
-static void build_password_algorithm(struct src *in, struct stun_wire_password_algorithm *v) {
+static void build_password_algorithm(struct src *in,
+                                     struct stun_wire_password_algorithm *v) {
     v->algorithm = (uint16_t)(take_u32(in) & 0xffff);
     take_bytes(in, &v->parameters, 0xffff);
 }
 
-static void build_message_integrity(struct src *in, struct stun_wire_message_integrity *v) {
+static void build_message_integrity(struct src *in,
+                                    struct stun_wire_message_integrity *v) {
     take_raw(in, v->hmac, 20);
 }
 
-static void build_message_integrity_sha256(struct src *in, struct stun_wire_message_integrity_sha256 *v) {
+static void build_message_integrity_sha256(
+    struct src *in, struct stun_wire_message_integrity_sha256 *v) {
     take_raw(in, v->hmac, 32);
 }
 
@@ -294,7 +308,8 @@ static void decode_header(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_header_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_header_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_header_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -321,13 +336,14 @@ static void encode_header(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_header_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_header_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_header back;
     if (stun_wire_header_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_header_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_header_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -344,7 +360,8 @@ static void decode_message(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_message_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_message_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_message_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -371,13 +388,14 @@ static void encode_message(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_message_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_message_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_message back;
     if (stun_wire_message_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_message_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_message_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -397,7 +415,8 @@ static void decode_address(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_address_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_address_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_address_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -405,8 +424,8 @@ static void decode_address(const uint8_t *buf, size_t size) {
     struct stun_wire_address again;
     if (stun_wire_address_decode(&again, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_address_encode(&again, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_address_encode(&again, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -428,13 +447,14 @@ static void encode_address(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_address_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_address_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_address back;
     if (stun_wire_address_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_address_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_address_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -451,7 +471,8 @@ static void decode_fingerprint(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_fingerprint_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_fingerprint_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_fingerprint_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -478,13 +499,14 @@ static void encode_fingerprint(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_fingerprint_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_fingerprint_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_fingerprint back;
     if (stun_wire_fingerprint_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_fingerprint_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_fingerprint_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -504,7 +526,8 @@ static void decode_error_code(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_error_code_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_error_code_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_error_code_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -512,8 +535,8 @@ static void decode_error_code(const uint8_t *buf, size_t size) {
     struct stun_wire_error_code again;
     if (stun_wire_error_code_decode(&again, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_error_code_encode(&again, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_error_code_encode(&again, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -530,13 +553,14 @@ static void encode_error_code(const uint8_t *data, size_t len) {
     size_t n = 0;
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_error_code_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_error_code_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_error_code back;
     if (stun_wire_error_code_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_error_code_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_error_code_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -553,7 +577,8 @@ static void decode_software(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_software_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_software_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_software_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -580,13 +605,14 @@ static void encode_software(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_software_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_software_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_software back;
     if (stun_wire_software_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_software_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_software_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -603,7 +629,8 @@ static void decode_username(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_username_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_username_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_username_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -630,13 +657,14 @@ static void encode_username(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_username_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_username_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_username back;
     if (stun_wire_username_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_username_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_username_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -685,8 +713,8 @@ static void encode_realm(const uint8_t *data, size_t len) {
     struct stun_wire_realm back;
     if (stun_wire_realm_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_realm_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_realm_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -735,8 +763,8 @@ static void encode_nonce(const uint8_t *data, size_t len) {
     struct stun_wire_nonce back;
     if (stun_wire_nonce_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_nonce_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_nonce_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -753,7 +781,8 @@ static void decode_alternate_domain(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_alternate_domain_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_alternate_domain_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_alternate_domain_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -780,13 +809,14 @@ static void encode_alternate_domain(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_alternate_domain_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_alternate_domain_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_alternate_domain back;
     if (stun_wire_alternate_domain_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_alternate_domain_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_alternate_domain_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -803,7 +833,8 @@ static void decode_unknown_attributes(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_unknown_attributes_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_unknown_attributes_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_unknown_attributes_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -825,13 +856,14 @@ static void encode_unknown_attributes(const uint8_t *data, size_t len) {
     size_t n = 0;
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_unknown_attributes_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_unknown_attributes_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_unknown_attributes back;
     if (stun_wire_unknown_attributes_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_unknown_attributes_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_unknown_attributes_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -848,7 +880,8 @@ static void decode_password_algorithms(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_password_algorithms_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_password_algorithms_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_password_algorithms_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -870,13 +903,14 @@ static void encode_password_algorithms(const uint8_t *data, size_t len) {
     size_t n = 0;
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_password_algorithms_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_password_algorithms_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_password_algorithms back;
     if (stun_wire_password_algorithms_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_password_algorithms_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_password_algorithms_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -896,7 +930,8 @@ static void decode_password_algorithm(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_password_algorithm_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_password_algorithm_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_password_algorithm_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -904,8 +939,8 @@ static void decode_password_algorithm(const uint8_t *buf, size_t size) {
     struct stun_wire_password_algorithm again;
     if (stun_wire_password_algorithm_decode(&again, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_password_algorithm_encode(&again, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_password_algorithm_encode(&again, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -927,13 +962,14 @@ static void encode_password_algorithm(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_password_algorithm_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_password_algorithm_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_password_algorithm back;
     if (stun_wire_password_algorithm_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_password_algorithm_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_password_algorithm_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -950,7 +986,8 @@ static void decode_message_integrity(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_message_integrity_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_message_integrity_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_message_integrity_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -977,13 +1014,14 @@ static void encode_message_integrity(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_message_integrity_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_message_integrity_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_message_integrity back;
     if (stun_wire_message_integrity_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_message_integrity_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_message_integrity_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);
@@ -1000,7 +1038,8 @@ static void decode_message_integrity_sha256(const uint8_t *buf, size_t size) {
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
     size_t n = 0;
-    if (stun_wire_message_integrity_sha256_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_message_integrity_sha256_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     if (size != 0 &&
         stun_wire_message_integrity_sha256_encode(&msg, b, size - 1, &n) != STUN_WIRE_NOSPACE)
@@ -1027,13 +1066,14 @@ static void encode_message_integrity_sha256(const uint8_t *data, size_t len) {
     }
     uint8_t *a = malloc(size != 0 ? size : 1);
     uint8_t *b = malloc(size != 0 ? size : 1);
-    if (stun_wire_message_integrity_sha256_encode(&msg, a, size, &n) != STUN_WIRE_OK || n != size)
+    if (stun_wire_message_integrity_sha256_encode(&msg, a, size, &n) != STUN_WIRE_OK ||
+        n != size)
         abort();
     struct stun_wire_message_integrity_sha256 back;
     if (stun_wire_message_integrity_sha256_decode(&back, a, size) != STUN_WIRE_OK)
         abort();
-    if (stun_wire_message_integrity_sha256_encode(&back, b, size, &n) != STUN_WIRE_OK || n != size ||
-        memcmp(a, b, size) != 0)
+    if (stun_wire_message_integrity_sha256_encode(&back, b, size, &n) != STUN_WIRE_OK ||
+        n != size || memcmp(a, b, size) != 0)
         abort();
     free(a);
     free(b);

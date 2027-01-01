@@ -1,6 +1,6 @@
-// STUN wire format (RFC 8489). Generates stun_wire_gen.h and stun_wire_gen.c
-// with pktc, see lib/CMakeLists.txt. message.h builds on it, so nothing else
-// uses the generated code.
+// STUN wire format (RFC 8489). Generates stun_wire_gen.h, stun_wire_core.h
+// and stun_wire_gen.c with pktc, see lib/CMakeLists.txt. message.h builds on
+// it, so nothing else uses the generated code.
 protocol stun_wire;
 endian big;
 

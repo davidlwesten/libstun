@@ -79,12 +79,14 @@ if(PROJECT_IS_TOP_LEVEL)
       OUTPUT
         ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.c
         ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_core.h
         ${PROJECT_SOURCE_DIR}/test/stun_wire_fuzz.c
       COMMAND ${CMAKE_COMMAND} -E make_directory ${PKTC_OUTPUT}
       COMMAND ${PKTC_EXECUTABLE} --fuzz -o ${PKTC_OUTPUT}
               ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
       COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_gen.c
-              ${PKTC_OUTPUT}/stun_wire_gen.h ${CMAKE_CURRENT_SOURCE_DIR}
+              ${PKTC_OUTPUT}/stun_wire_gen.h ${PKTC_OUTPUT}/stun_wire_core.h
+              ${CMAKE_CURRENT_SOURCE_DIR}
       COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_fuzz.c
               ${PROJECT_SOURCE_DIR}/test
       DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
