@@ -68,9 +68,9 @@ if(STUN_BUILD_FUZZER)
   endif()
 
   add_executable(stun_fuzz stun_wire_fuzz.c
-    ${PROJECT_SOURCE_DIR}/lib/stun_wire_gen.c)
+    ${PROJECT_SOURCE_DIR}/lib/wire/stun_wire_gen.c)
   target_compile_features(stun_fuzz PRIVATE c_std_23)
-  target_include_directories(stun_fuzz PRIVATE ${PROJECT_SOURCE_DIR}/lib)
+  target_link_libraries(stun_fuzz PRIVATE stun_wire)
   target_compile_options(stun_fuzz
     PRIVATE
       -g

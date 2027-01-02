@@ -1,2 +1,2 @@
-lib/stun_wire_gen.*
+lib/wire/stun_wire_gen.*
 test/stun_wire_fuzz.c

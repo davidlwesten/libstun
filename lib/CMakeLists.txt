@@ -42,14 +42,20 @@ function(stun_add_library target)
       sha1.c
       sha256.c
       transport.c
-      stun_wire_gen.c)
+      wire/stun_wire_gen.c)
 
   target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}/include)
   # for the attributes, which live in a directory of their own
   target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
-  target_link_libraries(${target} PRIVATE stun_warnings)
+  target_link_libraries(${target} PRIVATE stun_warnings stun_wire)
 endfunction()
+
+# The generated wire layer, for a parent's BPF program or pktc schema that
+# extends stun.pkt. Its core header is not a stable API, so pin the commit.
+add_library(stun_wire INTERFACE)
+target_include_directories(stun_wire INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/wire)
+add_library(stun::wire ALIAS stun_wire)
 
 stun_add_library(stun)
 
@@ -64,7 +70,7 @@ if(STUN_BUILD_TESTS)
   target_link_libraries(stun_sanitized PUBLIC stun_sanitizers)
 endif()
 
-# The wire format is generated from stun.pkt by pktc
+# The wire format is generated from wire/stun.pkt by pktc
 # (https://github.com/davidlwesten/pktc). The output is checked in, so pktc is
 # only needed to change the schema. When it's installed, editing the schema
 # regenerates the code as part of a top-level build, along with pktc's
@@ -77,19 +83,19 @@ if(PROJECT_IS_TOP_LEVEL)
     set(PKTC_OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/pktc)
     add_custom_command(
       OUTPUT
-        ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_gen.h
-        ${CMAKE_CURRENT_SOURCE_DIR}/stun_wire_core.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/wire/stun_wire_gen.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/wire/stun_wire_gen.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/wire/stun_wire_core.h
         ${PROJECT_SOURCE_DIR}/test/stun_wire_fuzz.c
       COMMAND ${CMAKE_COMMAND} -E make_directory ${PKTC_OUTPUT}
       COMMAND ${PKTC_EXECUTABLE} --fuzz -o ${PKTC_OUTPUT}
-              ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
+              ${CMAKE_CURRENT_SOURCE_DIR}/wire/stun.pkt
       COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_gen.c
               ${PKTC_OUTPUT}/stun_wire_gen.h ${PKTC_OUTPUT}/stun_wire_core.h
-              ${CMAKE_CURRENT_SOURCE_DIR}
+              ${CMAKE_CURRENT_SOURCE_DIR}/wire
       COMMAND ${CMAKE_COMMAND} -E copy ${PKTC_OUTPUT}/stun_wire_fuzz.c
               ${PROJECT_SOURCE_DIR}/test
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stun.pkt
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/wire/stun.pkt
       COMMENT "Generating the wire format from stun.pkt"
       VERBATIM)
   endif()

@@ -330,7 +330,7 @@ UndefinedBehaviorSanitizer. Without network access,
 
 [Unity]: https://github.com/ThrowTheSwitch/Unity
 
-The wire format is generated from `lib/stun.pkt` by [pktc], along with a
+The wire format is generated from `lib/wire/stun.pkt` by [pktc], along with a
 libFuzzer harness for it. To build and run the harness (clang only):
 
 ```sh

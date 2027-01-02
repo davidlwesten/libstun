@@ -10,7 +10,7 @@ stun_add_test_executable(sim_tests
   sim.c
 )
 
-target_link_libraries(sim_tests PRIVATE stun_warnings)
+target_link_libraries(sim_tests PRIVATE stun_warnings stun_wire)
 
 set_source_files_properties(server.c PROPERTIES
   INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/lib)
