@@ -365,8 +365,8 @@ though building the library needs C23.
 
 MIT, see [LICENSE](LICENSE).
 
-`lib/crc32.c` comes from RFC 1952's sample CRC code and keeps that RFC's
-copyright notice, which has to be passed on with it.
+`lib/wire/stun_crc32.h` comes from Stephan Brumme's CRC-32 code and keeps
+its zlib license notice, which has to stay with the source.
 
 `lib/hmac_sha1.c` comes from RFC 6234's sample SHA-1 and HMAC code and
 keeps its BSD license notice, which has to be passed on with it, in

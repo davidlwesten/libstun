@@ -1,3 +1,4 @@
+// clang-format off
 // //////////////////////////////////////////////////////////
 // Crc32.cpp
 // Copyright (c) 2011-2019 Stephan Brumme. All rights reserved.
@@ -15,26 +16,44 @@
 //    If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
 // 2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
 // 3. This notice may not be removed or altered from any source distribution.
+// clang-format on
+//
+// Modified: crc32_halfbyte became stun_crc32, a static inline C function
+// in a header, so a BPF program can include it too; it takes no running CRC,
+// indexes the bytes instead of moving a pointer, for the verifier to bound
+// the loop, and its table and names follow libstun's style.
 
-/// compute CRC32 (half-byte algoritm)
-uint32_t crc32_halfbyte(const void* data, size_t length, uint32_t previousCrc32)
-{
-  uint32_t crc = ~previousCrc32; // same as previousCrc32 ^ 0xFFFFFFFF
-  const uint8_t* current = (const uint8_t*) data;
+#ifndef STUN_CRC32_H
+#define STUN_CRC32_H
 
-  /// look-up table for half-byte, same as crc32Lookup[0][16*i]
-  static const uint32_t Crc32Lookup16[16] =
-  {
-    0x00000000,0x1DB71064,0x3B6E20C8,0x26D930AC,0x76DC4190,0x6B6B51F4,0x4DB26158,0x5005713C,
-    0xEDB88320,0xF00F9344,0xD6D6A3E8,0xCB61B38C,0x9B64C2B0,0x86D3D2D4,0xA00AE278,0xBDBDF21C
+#include <stddef.h>
+#include <stdint.h>
+
+/**
+ * @brief What a FINGERPRINT's CRC-32 is XORed with
+ *
+ * So that it doesn't match a CRC-32 that another protocol's packets carry in
+ * the same place.
+ */
+constexpr uint32_t STUN_FINGERPRINT_XOR = 0x5354554E;
+
+/**
+ * @brief The CRC-32 of `size` bytes at `bytes`, as ITU V.42 defines it
+ */
+static inline uint32_t stun_crc32(size_t size, uint8_t const *bytes) {
+  // the CRC of each half-byte
+  static uint32_t const LOOKUP[16] = {
+      0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4,
+      0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C,
+      0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C,
   };
 
-  while (length-- != 0)
-  {
-    crc = Crc32Lookup16[(crc ^  *current      ) & 0x0F] ^ (crc >> 4);
-    crc = Crc32Lookup16[(crc ^ (*current >> 4)) & 0x0F] ^ (crc >> 4);
-    current++;
+  uint32_t crc = ~UINT32_C(0);
+  for (size_t i = 0; i < size; i++) {
+    crc = LOOKUP[(crc ^ bytes[i]) & 0x0F] ^ (crc >> 4);
+    crc = LOOKUP[(crc ^ (bytes[i] >> 4)) & 0x0F] ^ (crc >> 4);
   }
-
-  return ~crc; // same as crc ^ 0xFFFFFFFF
+  return ~crc;
 }
+
+#endif

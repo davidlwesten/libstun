@@ -33,7 +33,6 @@ function(stun_add_library target)
       auth/md5.c
       auth/nonce.c
       auth/server.c
-      crc32.c
       hmac.c
       integrity.c
       message.c

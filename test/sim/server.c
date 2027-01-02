@@ -1,7 +1,7 @@
 #include "server.h"
 
 #include "attributes/attributes.h"
-#include "crc32.h"
+#include "stun_crc32.h"
 #include "stun_wire_gen.h"
 
 #include <string.h>
@@ -47,9 +47,7 @@ static void build_response(uint8_t const transaction_id[12],
       STUN_WIRE_OK,
       stun_wire_message_encode(&msg, out, SIM_RESPONSE_MAX_SIZE, &written));
 
-  auto const crc =
-      stun_crc32((stun_const_view_t){.size = written - 8, .data = out}) ^
-      STUN_FINGERPRINT_XOR;
+  auto const crc = stun_crc32(written - 8, out) ^ STUN_FINGERPRINT_XOR;
   struct stun_wire_fingerprint fp = {.crc = crc};
   size_t fp_written = 0;
   TEST_ASSERT_EQUAL(STUN_WIRE_OK, stun_wire_fingerprint_encode(
@@ -68,9 +66,7 @@ static void check_fingerprint(size_t size, uint8_t const data[size]) {
       STUN_WIRE_ATTRIBUTE_TYPE_FINGERPRINT, attr_type,
       "a request that doesn't end in a FINGERPRINT");
 
-  auto const expected =
-      stun_crc32((stun_const_view_t){.size = size - 8, .data = data}) ^
-      STUN_FINGERPRINT_XOR;
+  auto const expected = stun_crc32(size - 8, data) ^ STUN_FINGERPRINT_XOR;
   auto const actual =
       ((uint32_t)data[size - 4] << 24) | ((uint32_t)data[size - 3] << 16) |
       ((uint32_t)data[size - 2] << 8) | (uint32_t)data[size - 1];

@@ -1,10 +1,10 @@
 #include <unity.h>
 
-#include "crc32.h"
 #include "runner.h"
+#include "stun_crc32.h"
 
 static uint32_t crc32_of(size_t size, uint8_t const data[]) {
-  return stun_crc32((stun_const_view_t){.size = size, .data = data});
+  return stun_crc32(size, data);
 }
 
 static void test_crc32_check_value() {
