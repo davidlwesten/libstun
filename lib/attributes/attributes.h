@@ -171,6 +171,16 @@ stun_attribute_parse_mapped_address(stun_wire_attribute_t const *attribute,
                                     stun_attribute_reader_t const *reader);
 
 /**
+ * @brief Build a MAPPED-ADDRESS's value, without its attribute header or
+ *        padding
+ *
+ * @returns STUN_WIRE_OK, or STUN_WIRE_NOSPACE if it doesn't fit in `out`
+ */
+stun_attribute_write_result_t
+stun_attribute_build_mapped_address(stun_attribute_t const *attribute,
+                                    stun_view_t out);
+
+/**
  * @brief Parse an XOR-MAPPED-ADDRESS, keeping its value in wire form
  */
 stun_attribute_read_result_t

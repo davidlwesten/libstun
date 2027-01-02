@@ -643,12 +643,21 @@ static stun_attribute_t alternate(stun_socket_address_t address) {
   };
 }
 
-// ALTERNATE-SERVER goes out as written, not XORed, and parses back
-static void expect_alternate_server(stun_socket_address_t address,
-                                    size_t size,
-                                    uint8_t const expected[size]) {
+// the address an ALTERNATE-SERVER or MAPPED-ADDRESS holds
+static stun_socket_address_t const *
+address_in(stun_attribute_t const *attribute) {
+  return attribute->type == STUN_ATTRIBUTE_ALTERNATE_SERVER
+             ? &attribute->alternate_server
+             : &attribute->mapped_address;
+}
+
+// an ALTERNATE-SERVER or MAPPED-ADDRESS goes out as written, not XORed, and
+// parses back
+static void expect_address(stun_attribute_t attribute,
+                           size_t size,
+                           uint8_t const expected[size]) {
   uint8_t buffer[64];
-  auto const attribute = alternate(address);
+  auto const address = *address_in(&attribute);
 
   auto builder =
       begin(buffer, sizeof(buffer), STUN_CLASS_ERROR, STUN_METHOD_BINDING);
@@ -664,10 +673,10 @@ static void expect_alternate_server(stun_socket_address_t address,
   TEST_ASSERT_EQUAL(STUN_MESSAGE_PARSE_VALID, parsed.status);
   auto const next = stun_attribute_next(&attributes);
   TEST_ASSERT_TRUE(next.has_value);
-  TEST_ASSERT_EQUAL(STUN_ATTRIBUTE_ALTERNATE_SERVER, next.value.type);
-  TEST_ASSERT_EQUAL_MEMORY(&address.ip, &next.value.alternate_server.ip,
+  TEST_ASSERT_EQUAL(attribute.type, next.value.type);
+  TEST_ASSERT_EQUAL_MEMORY(&address.ip, &address_in(&next.value)->ip,
                            sizeof(address.ip));
-  TEST_ASSERT_EQUAL_UINT16(address.port, next.value.alternate_server.port);
+  TEST_ASSERT_EQUAL_UINT16(address.port, address_in(&next.value)->port);
 }
 
 static void test_message_build_alternate_server_ipv4() {
@@ -676,7 +685,7 @@ static void test_message_build_alternate_server_ipv4() {
       .port = 32853,
   };
   uint8_t const expected[] = {ALTERNATE_SERVER_V4};
-  expect_alternate_server(address, sizeof(expected), expected);
+  expect_address(alternate(address), sizeof(expected), expected);
 }
 
 static void test_message_build_alternate_server_ipv6() {
@@ -686,7 +695,29 @@ static void test_message_build_alternate_server_ipv6() {
       .port = 32853,
   };
   uint8_t const expected[] = {ALTERNATE_SERVER_V6};
-  expect_alternate_server(address, sizeof(expected), expected);
+  expect_address(alternate(address), sizeof(expected), expected);
+}
+
+static void test_message_build_mapped_address_ipv4() {
+  stun_attribute_t const attribute = {
+      .type = STUN_ATTRIBUTE_MAPPED_ADDRESS,
+      .mapped_address = {.ip = {{[10] = 0xFF, 0xFF, 192, 0, 2, 1}},
+                         .port = 32853},
+  };
+  uint8_t const expected[] = {MAPPED_ADDRESS_V4};
+  expect_address(attribute, sizeof(expected), expected);
+}
+
+static void test_message_build_mapped_address_ipv6() {
+  stun_attribute_t const attribute = {
+      .type = STUN_ATTRIBUTE_MAPPED_ADDRESS,
+      .mapped_address = {.ip = {{0x20, 0x01, 0x0D, 0xB8, 0x12, 0x34, 0x56, 0x78,
+                                 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                 0x77}},
+                         .port = 32853},
+  };
+  uint8_t const expected[] = {MAPPED_ADDRESS_V6};
+  expect_address(attribute, sizeof(expected), expected);
 }
 
 static void test_message_build_alternate_server_that_doesnt_fit() {
@@ -820,12 +851,12 @@ static void test_message_build_write_rejects_unsupported_types() {
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
                     stun_message_builder_write(&builder, &typed));
 
-  stun_attribute_t const mapped = {
-      .type = STUN_ATTRIBUTE_MAPPED_ADDRESS,
-      .mapped_address = {.port = 32853},
+  // added by signing, not written
+  stun_attribute_t const integrity = {
+      .type = STUN_ATTRIBUTE_MESSAGE_INTEGRITY,
   };
   TEST_ASSERT_EQUAL(STUN_RESULT_INVALID,
-                    stun_message_builder_write(&builder, &mapped));
+                    stun_message_builder_write(&builder, &integrity));
 
   // a type outside the enum, which must not append as an empty value
   stun_attribute_t const out_of_range = {
@@ -1415,6 +1446,8 @@ void message_tests() {
   RUN_TEST(test_message_build_alternate_server_ipv4);
   RUN_TEST(test_message_build_alternate_server_ipv6);
   RUN_TEST(test_message_build_alternate_server_that_doesnt_fit);
+  RUN_TEST(test_message_build_mapped_address_ipv4);
+  RUN_TEST(test_message_build_mapped_address_ipv6);
   RUN_TEST(test_message_build_alternate_domain);
   RUN_TEST(test_message_build_alternate_domain_too_long);
   RUN_TEST(test_message_build_password_algorithms);

@@ -20,3 +20,9 @@ stun_attribute_parse_mapped_address(stun_wire_attribute_t const *attribute,
           },
   };
 }
+
+stun_attribute_write_result_t
+stun_attribute_build_mapped_address(stun_attribute_t const *attribute,
+                                    stun_view_t out) {
+  return stun_attribute_encode_address(attribute->mapped_address, out);
+}

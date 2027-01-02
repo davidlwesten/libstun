@@ -101,8 +101,8 @@ stun_socket_address_t stun_xor_address_decode(stun_xor_address_t address,
  * Attributes of other types come as STUN_ATTRIBUTE_OTHER, with their wire
  * type and value, and can be sent that way. So far the agent can send
  * SOFTWARE, USERNAME, REALM, NONCE, PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM,
- * XOR-MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES, ALTERNATE-SERVER and
- * ALTERNATE-DOMAIN.
+ * XOR-MAPPED-ADDRESS, MAPPED-ADDRESS, ERROR-CODE, UNKNOWN-ATTRIBUTES,
+ * ALTERNATE-SERVER and ALTERNATE-DOMAIN.
  */
 typedef enum stun_attribute_type {
   STUN_ATTRIBUTE_OTHER = 0,

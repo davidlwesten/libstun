@@ -59,7 +59,7 @@ static descriptor_t const DESCRIPTORS[TYPE_COUNT] = {
         {
             STUN_WIRE_ATTRIBUTE_TYPE_MAPPED_ADDRESS,
             stun_attribute_parse_mapped_address,
-            nullptr,
+            stun_attribute_build_mapped_address,
         },
     [STUN_ATTRIBUTE_MESSAGE_INTEGRITY] =
         {
